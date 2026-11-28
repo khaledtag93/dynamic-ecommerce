@@ -1,5 +1,9 @@
 # Flowra — Phase 1 Production Closure Register
 
+## 2026-11-28 — Commercial V1 alignment (CURRENT scope overlay)
+
+Owner-approved D01–D10 and R0–R7 sequencing are in the [canonical Product Roadmap](PRODUCT_ROADMAP_2026-09-24.md#2026-11-28--commercial-v1-owner-approved-strategic-direction-current); [CURRENT_PHASE](../CURRENT_PHASE.md) owns the active step. This register remains the authoritative release-gate and scope-disposition evidence, not a second product plan. G01–G10 are not closed by strategy approval. Dedicated first-customer installation, commerce/retail core, optional modules subject to explicit inclusion or safe exclusion. No implicit deferral of existing exposed functions, no new feature expansion. Phone OTP/social login scope and other unresolved product policies remain open. D07 prohibits automatic historical simulated Growth replay, but #12 implementation/acceptance is open. R1 safety first, R2 Email/Forgot Password next; preserve P0 and existing C1-A stateful pack. **NO-GO**; no app or environment changes.
+
 ## 2026-10-17 — Owner roadmap addition: Merchant Data Import & Migration (PLAN ONLY)
 
 - **Tracking:** [Issue #10 — Merchant Data Import, Migration & Onboarding Center](https://github.com/khaledtag93/dynamic-ecommerce/issues/10). Owner requested this be placed in the correct implementation order; this entry authorizes **planning only**, not implementation or environment writes.

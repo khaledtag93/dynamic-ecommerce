@@ -6,8 +6,9 @@ Production-oriented Laravel e-commerce platform built to be reusable across diff
 
 - **Official baseline:** V42
 - **Baseline focus:** Cost Calculator refactor + Arabic/English translation updates
-- **Current phase:** V42 production hardening
-- **Current working baseline:** GitHub branch `v42-clean-baseline` (promote to `main` after hardening)
+- **Current phase:** Flowra Commercial V1 — R1 technical/QAS readiness (Production NO-GO)
+- **Current working branch:** `sec03-framework-upgrade`; production release from `main` only after applicable gates and separate approval.
+- **Canonical strategy:** [Product Roadmap (owner-approved D01–D10, 2026-11-28)](docs/PRODUCT_ROADMAP_2026-09-24.md#2026-11-28--commercial-v1-owner-approved-strategic-direction-current). See `CURRENT_PHASE.md` for the active step.
 
 See:
 - `PROJECT_MASTER_STATUS.md`

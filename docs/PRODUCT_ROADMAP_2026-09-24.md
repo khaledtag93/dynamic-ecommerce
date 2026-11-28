@@ -1,4 +1,55 @@
 # Dynamic — Product roadmap
+
+## 2026-11-28 — Commercial V1: owner-approved strategic direction (CURRENT)
+
+**Authority:** Owner approved D01–D10 on 2026-11-28 (Africa/Cairo). Working branch: `sec03-framework-upgrade`. This section supersedes conflicting historical product sequencing below, not the detailed acceptance cases or release gates. Historical roadmap is retained for traceability.
+
+| ID | Approved decision |
+|---|---|
+| D01 | First objective: Commercial V1 with a real first customer; full SaaS is not a launch prerequisite. |
+| D02 | Retain the current architecture and technology stack; improve proven gaps, not speculative rewrites. |
+| D03 | Commerce and retail operations are the core product. |
+| D04 | Start with a dedicated installation per customer and evaluate operating costs. |
+| D05 | Freeze unnecessary expansion; complete existing modules within the approved release scope. |
+| D06 | Communication & Identity is the first functional workstream after QAS safety/readiness. |
+| D07 | Historical simulated Growth emails must never automatically become real sends. |
+| D08 | Secure email verification link is the initial direction; phone OTP and social login remain scope decisions. |
+| D09 | No unaccepted functionality may be released unless explicitly excluded and safely isolated. |
+| D10 | One canonical GitHub plan and one active primary workstream at a time. |
+
+### Product and scope
+
+Flowra is a bilingual unified commerce and retail management platform, initially targeting small/medium retailers operating online and/or physical stores. Target customer profile and pricing are hypotheses to validate with the first pilot; D01–D10 are the approved strategic commitments, not a finalized commercial contract.
+
+- **Core V1 direction:** storefront/catalog, customer accounts, cart/checkout, orders/delivery/returns/refunds, payment options, inventory/purchasing, POS/cash shifts, customers and operational profit/cost reporting; security, permissions, branding, EN/AR, email, deployment, backup and recovery are shared foundations.
+- **Supporting capabilities:** Helpdesk, Growth, Workforce and WhatsApp are assessed against customer needs and actual acceptance. Inclusion/limits require explicit scope decisions; safe isolation must cover routes/actions/jobs/providers/data access, not only menu visibility. Import currently creates drafts only; do not advertise full import. Finance is operational reporting, not statutory accounting/GL or fiscal invoicing without separate proof.
+- **Later expansion:** full SaaS/multi-tenancy, mobile apps, advanced AI/automation, expanded HR/payroll/accounting, multi-warehouse and advanced merchant migration. Keep extensibility; do not implement speculative dependencies now. Existing unfinished surfaces cannot be silently deferred or called complete. G01 scope remains OPEN until detailed scope decisions and exclusions are recorded.
+- **Keep:** Laravel 13, Livewire 4, PHP 8.3 baseline, MySQL, Blade/JS, modular monolith/service layer, GitHub CI. **Improve where evidence demands:** queue/scheduler, communications, provider boundaries, release/recovery, security and UX. No framework rewrite, microservices or hosting migration without demonstrated need. Hostinger capacity and per-customer operating costs require measurement; provider, pricing, licensing/IP and repository visibility require separate decisions.
+
+### Single execution sequence (R0–R7; coordination layer, not a replacement QA plan)
+
+| Stage | Scope and exit |
+|---|---|
+| R0 — Strategic alignment | D01–D10 recorded; remaining scope questions tracked in G01. |
+| R1 — Technical/QAS recovery | Revalidate exact source/CI/security evidence; separately authorized read-only QAS identity, deployed SHA, isolation and preflight; no promotion without separate approval. |
+| R2 — Communication & Identity | After R1 safety gates: focused Email/Forgot Password first, then approved transactional/operational email and identity/WhatsApp scope; satisfy relevant C1/C3 cases and provider isolation. |
+| R3 — Core commerce (C1) | Existing C1-A pack remains first authorized stateful commerce pack; cart/checkout/payment/order/return/delivery and account cases, exact money/stock and ownership evidence. |
+| R4 — Merchant operations (C2) | Purchasing/receiving/inventory/POS/cash/profit reconciliation and applicable physical device checks. |
+| R5 — Supporting modules (C3/C4) | Growth, support, settings, roles, Workforce per explicit V1 scope; accept or safely exclude. |
+| R6 — Commercial release (C5) | Close applicable G01–G10, page DoD, performance, credential rotation, restore, clean install/upgrade, release branch, exact CI/QAS, operational runbooks and owner GO. |
+| R7 — First customer pilot | Separately authorized launch on a dedicated installation, measured costs and support; learn from real customer needs before expansion. |
+
+C1–C5 cases, [production closure register](PHASE1_PRODUCTION_CLOSURE_REGISTER_2026-10-17_AR.md), [testing roadmap](FLOWRA_TESTING_ACCEPTANCE_ROADMAP_2026-10-17_AR.md), and [project rules](../PROJECT_RULES.md) remain authoritative for acceptance. R2 is a dependency/unblock and focused closure, not permission to skip P0/C1-A gates or run stateful QAS cases out of authorization. EN/AR, UI/UX, permissions, security, performance and tests accompany each slice; R6 verifies the whole release. NOW/NEXT/BACKLOG/FUTURE: one bounded slice, record new ideas, reopen accepted work only for a real defect, impact or requirement.
+
+### Communication decision boundaries
+
+- Keep global QAS mail isolation until independently verified; Mailtrap Email Testing/Sandbox is a candidate, not a purchased/configured/approved provider. Evaluate commercial sending independently. No live mail/SMS/WhatsApp, global SMTP switch, credentials or provider calls under this documentation authorization.
+- D07 resolves only automatic historical simulated replay policy in [#12](https://github.com/khaledtag93/dynamic-ecommerce/issues/12): no implicit real sends. Terminal sent-state behavior, atomic claim/idempotency implementation, transition tests and QAS acceptance remain open. No status changes, replay, or implementation authorized here.
+- D08 selects signed secure verification links as the initial direction, not numeric email OTP, and does not itself approve enforcement at registration/checkout, resend policy or code changes. Phone OTP/SMS/social login scope remains open; do not build them automatically. [Session revocation #9](https://github.com/khaledtag93/dynamic-ecommerce/issues/9) remains a separate decision.
+- Reuse existing Laravel Mail/Notifications, notification center, growth and WhatsApp services; separate marketing from account/transactional messaging. Establish safe route and delivery evidence before real sending, including retry/deduplication and applicable sender-domain authentication.
+
+**Authorization:** documentation only. No app code, tests, workflow, branch policy, QAS/Production, deploy, SSH, DB, configuration, secret, provider or external message changes. D07/D08 are product direction, not implementation or operational approval. Release remains NO-GO.
+
 Date: 2026-09-24
 Working branch: `v42-clean-baseline`
 

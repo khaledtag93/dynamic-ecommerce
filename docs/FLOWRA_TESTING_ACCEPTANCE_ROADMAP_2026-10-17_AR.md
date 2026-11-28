@@ -1,5 +1,9 @@
 # Flowra — Testing & Acceptance Execution Roadmap (Master)
 
+## 2026-11-28 — Commercial V1 sequencing overlay (CURRENT)
+
+The owner-approved [Product Roadmap D01–D10 / R0–R7](PRODUCT_ROADMAP_2026-09-24.md#2026-11-28--commercial-v1-owner-approved-strategic-direction-current) coordinates work; this document retains the C1–C5 case ledger and gates. R1 source revalidation and separately authorized QAS preflight precede R2 Communication & Identity (Email/Forgot Password first). P0 safety and outbound isolation still gate any stateful test; C1-A remains the first authorized stateful **commerce** pack, unchanged fixture caps. No tests are newly accepted, no previously evidenced tests repeated without impact, and no new provider/DB/queue/production authorization. Follow [CURRENT_PHASE](../CURRENT_PHASE.md) for the one active slice. Phase 1 NO-GO.
+
 **Date:** 2026-10-17 (Africa/Cairo)  
 **Repository / working branch:** `khaledtag93/dynamic-ecommerce` / `sec03-framework-upgrade`  
 **Mode:** DOCUMENTATION + TEST DESIGN ONLY. **Release decision: Phase 1 NO-GO.**  

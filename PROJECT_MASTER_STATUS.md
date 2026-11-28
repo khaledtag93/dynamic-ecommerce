@@ -1,5 +1,13 @@
 # MASTER PROJECT STATUS
 
+## 2026-11-28 — Commercial V1 strategic alignment (CURRENT)
+
+Owner approved D01–D10. The [canonical Product Roadmap](docs/PRODUCT_ROADMAP_2026-09-24.md#2026-11-28--commercial-v1-owner-approved-strategic-direction-current) records decisions, proposed scope boundaries and R0–R7 sequence; [CURRENT_PHASE.md](CURRENT_PHASE.md) owns the one active next step. The [Phase 1 closure register](docs/PHASE1_PRODUCTION_CLOSURE_REGISTER_2026-10-17_AR.md) and [C1–C5 acceptance roadmap](docs/FLOWRA_TESTING_ACCEPTANCE_ROADMAP_2026-10-17_AR.md) retain evidence gates and cases, not competing plans.
+
+- **Verified pre-documentation source:** [`089b966c0e7f796b974ad56f28213e7a8314c619`](https://github.com/khaledtag93/dynamic-ecommerce/commit/089b966c0e7f796b974ad56f28213e7a8314c619) / [Hardening CI #41353763292](https://github.com/khaledtag93/dynamic-ecommerce/actions/runs/41353763292), completed/success on 2026-11-01: 1,063 PHPUnit tests / 20,318 assertions; PHP audit and npm audit (0 vulnerabilities), JS and frontend build passed then. This is historical exact-source evidence, not a fresh 2026-11-28 audit. The documentation commit requires its own exact-HEAD CI result.
+- Last recorded QAS checkout `0b54e9f16670ca7ae1fae8cc5a0cabd4bdff349e` (operator report, not freshly verified); application source was eight commits ahead of that checkout before this documentation change. Production not checked. M3 BLOCKED / M4 PARTIAL-BLOCKED / C1-A #2 BLOCKED; QAS #3–#6 and Growth #12 acceptance remain OPEN. Production **NO-GO**.
+- Strategic alignment recorded; detailed scope/acceptance not closed. R1 source-only baseline revalidation next; R2 Email/Forgot Password after authorized QAS safety. D07/D08 approved direction only; no provider or application implementation. Existing features preserved; no production release, issue closure or runtime action. Older status entries remain historical.
+
 ## M3/M4 Growth concurrency/atomic-claim entrypoint audit — source-only (2026-10-17)
 
 - [Bounded Growth entrypoint review](docs/GROWTH_ENTRYPOINT_ATOMIC_CLAIM_SOURCE_AUDIT_2026-10-17_AR.md): scheduled `growth:run` uses `withoutOverlapping`, but `GrowthController::runNow` and `retryDelivery` are independent call paths. Inspected `processDuePending`/`send`/`SendGrowthDeliveryJob` do not show an atomic per-delivery claim or terminal-state early guard; **source-level re-entry risk only**, no proven concurrent or duplicate real send. No new test churn or implementation; Issue #12 terminal/replay/concurrency contract stays OPEN.
