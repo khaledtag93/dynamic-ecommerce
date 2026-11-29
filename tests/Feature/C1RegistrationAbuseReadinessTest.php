@@ -3,8 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Notifications\CustomerVerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Route;
@@ -14,6 +17,29 @@ use Tests\TestCase;
 class C1RegistrationAbuseReadinessTest extends TestCase
 {
     use RefreshDatabase;
+
+    private string $limiterPath;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Keep the real persistent limiter isolated from other CI tests.
+        $this->limiterPath = storage_path('framework/cache/email-verification-tests/'.Str::uuid());
+        config([
+            'cache.stores.email_verification.path' => $this->limiterPath,
+            'cache.stores.email_verification.lock_path' => $this->limiterPath,
+        ]);
+        Cache::purge('email_verification');
+    }
+
+    protected function tearDown(): void
+    {
+        if (isset($this->limiterPath)) {
+            File::deleteDirectory($this->limiterPath);
+        }
+        parent::tearDown();
+    }
 
     public function test_registration_post_has_no_explicit_route_throttle_contract(): void
     {
@@ -55,7 +81,11 @@ class C1RegistrationAbuseReadinessTest extends TestCase
         ])->count());
         $this->assertSame(0, (int) $first['user']->role_as);
         $this->assertSame(0, (int) $second['user']->role_as);
-        Notification::assertNothingSent();
+        // Approved registration now requests one verification per customer.
+        // Fakes still prevent all actual email delivery and unrelated sends.
+        Notification::assertSentToTimes($first['user'], CustomerVerifyEmail::class, 1);
+        Notification::assertSentToTimes($second['user'], CustomerVerifyEmail::class, 1);
+        Notification::assertCount(2);
         Mail::assertNothingSent();
     }
 
