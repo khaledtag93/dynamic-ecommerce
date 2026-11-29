@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\Auth\PasswordRecoveryIdentity;
+use App\Services\Auth\PasswordResetLink;
 use Illuminate\Auth\Events\PasswordResetLinkSent;
 use Illuminate\Foundation\Auth\SendsPasswordResetEmails;
 use Illuminate\Http\Request;
@@ -38,7 +39,9 @@ class ForgotPasswordController extends Controller
             }
         );
 
-        if ($delivery) {
+        // The broker has already completed its existing token/throttle work.
+        // Invalid origin suppresses delivery and its event, not token issuance.
+        if ($delivery && PasswordResetLink::origin() !== null) {
             [$user, $token] = $delivery;
             $user->sendPasswordResetNotification($token);
             event(new PasswordResetLinkSent($user));
