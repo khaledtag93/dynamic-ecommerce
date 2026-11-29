@@ -24,10 +24,16 @@ class User extends Authenticatable
         'password',
         'role_as',
         'remember_token',
+        'pending_email',
+        'pending_email_expires_at',
+        'pending_email_nonce',
+        'email_identity_version',
     ];
 
     protected $casts = [
         'email_verified_at' => 'datetime',
+        'pending_email_expires_at' => 'datetime',
+        'email_identity_version' => 'integer',
         'password' => 'hashed',
         'role_as' => 'integer',
     ];

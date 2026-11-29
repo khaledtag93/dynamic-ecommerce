@@ -25,6 +25,7 @@ final class CustomerVerifyEmail extends VerifyEmail
         return $generator->temporarySignedRoute('verification.verify', now()->addMinutes(60), [
             'id' => $notifiable->getKey(),
             'hash' => sha1($notifiable->getEmailForVerification()),
+            'version' => $notifiable->email_identity_version,
         ]);
     }
 }

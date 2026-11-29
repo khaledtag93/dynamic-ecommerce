@@ -362,6 +362,7 @@ class CustomerController extends Controller
 
             $oldRoleAs = (int) $account->role_as;
             $oldRoleId = $account->roles()->value('roles.id');
+            \App\Services\Auth\PendingEmailChange::clear($account);
 
             if ((int) $validated['role_as'] === 1) {
                 $account->roles()->sync([(int) $validated['role_id']]);

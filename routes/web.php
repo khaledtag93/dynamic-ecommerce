@@ -157,6 +157,10 @@ Route::middleware('auth')->group(function () {
     Route::get('/account', [AccountController::class, 'index'])->name('account.index');
     Route::patch('/account/profile', [AccountController::class, 'updateProfile'])->name('account.profile.update');
     Route::patch('/account/password', [AccountController::class, 'updatePassword'])->name('account.password.update');
+    Route::get('/account/email/confirm/{id}/{nonce}', [\App\Http\Controllers\Frontend\PendingEmailController::class, 'show'])->name('account.email.confirm');
+    Route::post('/account/email/confirm/{id}/{nonce}', [\App\Http\Controllers\Frontend\PendingEmailController::class, 'confirm'])->name('account.email.commit');
+    Route::post('/account/email/resend', [\App\Http\Controllers\Frontend\PendingEmailController::class, 'resend'])->name('account.email.resend');
+    Route::post('/account/email/cancel', [\App\Http\Controllers\Frontend\PendingEmailController::class, 'cancel'])->name('account.email.cancel');
     Route::get('/account/addresses', [AddressBookController::class, 'index'])->name('account.addresses.index');
     Route::get('/account/addresses/new', [AddressBookController::class, 'create'])->name('account.addresses.create');
     Route::post('/account/addresses', [AddressBookController::class, 'store'])->name('account.addresses.store');

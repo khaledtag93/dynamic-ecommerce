@@ -8,6 +8,8 @@ use App\Models\Product;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -15,6 +17,27 @@ use Tests\TestCase;
 class CustomerAccountTest extends TestCase
 {
     use RefreshDatabase;
+
+    private string $emailLimiterPath;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->emailLimiterPath = storage_path('framework/cache/account-email-tests/'.Str::uuid());
+        config([
+            'cache.stores.email_verification.path' => $this->emailLimiterPath,
+            'cache.stores.email_verification.lock_path' => $this->emailLimiterPath,
+        ]);
+        Cache::purge('email_verification');
+    }
+
+    protected function tearDown(): void
+    {
+        if (isset($this->emailLimiterPath)) {
+            File::deleteDirectory($this->emailLimiterPath);
+        }
+        parent::tearDown();
+    }
 
     public function test_profile_email_and_password_changes_require_current_password(): void
     {
@@ -38,8 +61,9 @@ class CustomerAccountTest extends TestCase
         $this->patch(route('account.profile.update'), [
             'name' => 'Changed Name', 'email' => 'new@example.test', 'current_password' => 'password',
         ])->assertSessionHasNoErrors();
-        $this->assertSame('new@example.test', $user->fresh()->email);
-        $this->assertNull($user->fresh()->email_verified_at);
+        $this->assertSame($user->email, $user->fresh()->email);
+        $this->assertSame('new@example.test', $user->fresh()->pending_email);
+        $this->assertNotNull($user->fresh()->email_verified_at);
 
         $this->patch(route('account.password.update'), [
             'current_password' => 'wrong', 'password' => 'new-password-123',
@@ -51,6 +75,7 @@ class CustomerAccountTest extends TestCase
             'password_confirmation' => 'new-password-123',
         ])->assertSessionHasNoErrors();
         $this->assertTrue(Hash::check('new-password-123', $user->fresh()->password));
+        $this->assertNull($user->fresh()->pending_email);
         $this->assertSame(0, (int) $user->fresh()->role_as);
     }
 
@@ -69,13 +94,17 @@ class CustomerAccountTest extends TestCase
         ], ['X-Account-Live' => '1']);
 
         $profile->assertOk()
-            ->assertJsonPath('message', 'Profile updated.')
+            ->assertJsonPath('message', 'Email delivery is currently unavailable. Your current email remains active.')
             ->assertJsonPath('user.name', 'Live Account Name')
-            ->assertJsonPath('user.email', 'live@example.test')
-            ->assertJsonPath('email_verification_required', true);
+            ->assertJsonPath('user.email', 'old@example.test')
+            ->assertJsonPath('email_verification_required', true)
+            ->assertJsonPath('email_verified', true)
+            ->assertJsonPath('pending_email_change.email', 'live@example.test')
+            ->assertJsonMissingPath('pending_email_change.nonce');
 
-        $this->assertSame('live@example.test', $user->fresh()->email);
-        $this->assertNull($user->fresh()->email_verified_at);
+        $this->assertSame('old@example.test', $user->fresh()->email);
+        $this->assertSame('live@example.test', $user->fresh()->pending_email);
+        $this->assertNotNull($user->fresh()->email_verified_at);
 
         $password = $this->actingAs($user)->patchJson(route('account.password.update'), [
             'current_password' => 'password',
@@ -83,8 +112,9 @@ class CustomerAccountTest extends TestCase
             'password_confirmation' => 'new-live-password-123',
         ], ['X-Account-Live' => '1']);
 
-        $password->assertOk()->assertJsonPath('message', 'Password updated.');
+        $password->assertOk()->assertJsonPath('message', 'Password updated.')->assertJsonPath('pending_email_change', null);
         $this->assertTrue(Hash::check('new-live-password-123', $user->fresh()->password));
+        $this->assertNull($user->fresh()->pending_email);
     }
 
     public function test_addresses_are_private_and_defaults_fall_back_after_deletion(): void

@@ -152,18 +152,45 @@ class CustomerEmailVerificationTest extends TestCase
         $this->assertTrue($mail->getSubject() === __('Verify your email address', [], 'ar'), 'Expected Arabic notification subject.');
         $link = $this->capturedLink($user);
         $this->get($link)->assertRedirect(route('account.index'));
+        $this->travel(60)->seconds();
         $this->actingAs($user->fresh())->patchJson(route('account.profile.update'), [
             'name' => $user->name,
             'email' => 'new-verification-address@example.test',
             'current_password' => 'password',
-        ])->assertOk()->assertJsonPath('email_verification_required', true)->assertJsonPath('email_verified', false);
-        $this->assertNull($user->fresh()->email_verified_at);
-        $this->get($link)->assertForbidden();
-        $this->travel(60)->seconds();
-        $this->actingAs($user->fresh())->post(route('verification.resend'))->assertRedirect(route('verification.notice'));
-        $newLink = $this->capturedLink($user->fresh());
-        $this->get($newLink)->assertRedirect(route('account.index'));
+        ])->assertOk()->assertJsonPath('email_verification_required', true)
+            ->assertJsonPath('email_verified', true)
+            ->assertJsonPath('user.email', $user->email)
+            ->assertJsonPath('pending_email_change.email', 'new-verification-address@example.test');
         $this->assertNotNull($user->fresh()->email_verified_at);
+        $this->assertSame($user->email, $user->fresh()->email);
+        $this->get($link)->assertRedirect(route('account.index'));
+
+        $sent = $this->transport->messages()->last();
+        $this->assertSame('new-verification-address@example.test', $sent->getEnvelope()->getRecipients()[0]->getAddress());
+        $this->assertSame(__('Confirm your new email address', [], 'ar'), $sent->getOriginalMessage()->getSubject());
+        $doc = new DOMDocument;
+        $this->assertTrue(@$doc->loadHTML($sent->getOriginalMessage()->getHtmlBody(), LIBXML_NONET));
+        $pendingLinks = [];
+        foreach ((new DOMXPath($doc))->query('//a[@href]') as $anchor) {
+            $href = $anchor->getAttribute('href');
+            if (str_starts_with($href, rtrim(config('app.url'), '/').'/account/email/confirm/')) {
+                $pendingLinks[$href] = true;
+            }
+        }
+        $this->assertCount(1, $pendingLinks);
+        $newLink = array_key_first($pendingLinks);
+        $this->get($newLink)->assertOk()->assertSee(__('Confirm email change', [], 'ar'));
+        $this->assertSame($user->email, $user->fresh()->email);
+        $this->post($newLink, ['current_password' => 'password'])->assertRedirect(route('account.index'));
+        $this->assertSame('new-verification-address@example.test', $user->fresh()->email);
+        $this->assertNotNull($user->fresh()->email_verified_at);
+        $this->get($link)->assertForbidden();
+        $this->assertCount(3, $this->transport->messages());
+        $notice = $this->transport->messages()->last();
+        $this->assertSame($user->email, $notice->getEnvelope()->getRecipients()[0]->getAddress());
+        $this->assertSame(__('Your account email has changed', [], 'ar'), $notice->getOriginalMessage()->getSubject());
+        $this->actingAs($user->fresh())->post(route('verification.resend'))->assertRedirect(route('account.index'));
+        $this->assertCount(3, $this->transport->messages());
     }
 
     public function test_unavailable_mail_does_not_prevent_registration_or_soft_account_access(): void

@@ -63,7 +63,7 @@ final class CustomerEmailVerification
         }
     }
 
-    private function reserve(User $user, Request $request): bool
+    public function reserve(User $user, Request $request): bool
     {
         $cache = Cache::store('email_verification');
         if (! $cache->getStore() instanceof FileStore) {
@@ -119,8 +119,15 @@ final class CustomerEmailVerification
             'hash' => sha1($user->getEmailForVerification()),
         ], false);
         $prefix = rtrim(config('app.url'), '/').$path.'?';
-        if (! str_starts_with($intended, $prefix)
-            || ! URL::hasValidSignature(Request::create($intended))) {
+        $currentVerification = false;
+        if (str_starts_with($intended, $prefix)) {
+            $candidate = Request::create($intended);
+            $version = $candidate->query('version');
+            $currentVerification = is_string($version)
+                && hash_equals((string) $user->email_identity_version, $version)
+                && URL::hasValidSignature($candidate);
+        }
+        if (! $currentVerification && ! app(PendingEmailChange::class)->intendedLink($request, $user, $intended)) {
             return null;
         }
         $request->session()->forget('url.intended');

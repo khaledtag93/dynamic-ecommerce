@@ -33,6 +33,10 @@
                 <div class="lc-card p-4 mb-4">
                     <h2 class="h4 fw-bold mb-1">{{ __('Profile details') }}</h2>
                     <p class="text-muted mb-4">{{ __('Update your name or email. Confirm your password when changing your email.') }}</p>
+                    @if((int) auth()->user()->role_as === 0)
+                        <p class="small text-muted">{{ __('Your current email remains active until you confirm this change.') }}</p>
+                        <p class="text-break"><strong>{{ __('Current email address') }}:</strong> <bdi data-active-email>{{ auth()->user()->email }}</bdi></p>
+                    @endif
                     <form method="POST" action="{{ route('account.profile.update') }}" class="d-grid gap-3" data-submit-loading data-account-live="profile">
                         @csrf @method('PATCH')
                         <div>
@@ -52,6 +56,27 @@
                         </div>
                         <div><button type="submit" class="btn lc-btn-primary" data-loading-text="{{ __('Saving...') }}">{{ __('Save profile') }}</button></div>
                     </form>
+                    @if((int) auth()->user()->role_as === 0)
+                        @php($pendingChange = \App\Services\Auth\PendingEmailChange::state(auth()->user()))
+                        <div class="border-top mt-4 pt-3" data-pending-email-change @if(!$pendingChange) hidden @endif>
+                            <h3 class="h5">{{ __('Pending email change') }}</h3>
+                            <p class="text-break" aria-live="polite"><bdi data-pending-email-address>{{ $pendingChange['email'] ?? '' }}</bdi></p>
+                            <p class="small text-muted" data-pending-email-expiry-row>{{ __('Expires at') }}: <time dir="ltr" data-pending-email-expiry>{{ $pendingChange['expires_at'] ?? '' }}</time></p>
+                            <p class="text-warning" data-pending-email-expired @if(!($pendingChange['expired'] ?? false)) hidden @endif>{{ __('This email change has expired. Request a new change.') }}</p>
+                            <div data-pending-email-resend @if($pendingChange['expired'] ?? false) hidden @endif>
+                                <form method="POST" action="{{ route('account.email.resend') }}" data-submit-loading>
+                                    @csrf
+                                    <label for="pendingEmailPassword" class="form-label">{{ __('Current password') }}</label>
+                                    <input id="pendingEmailPassword" name="current_password" type="password" autocomplete="current-password" class="form-control lc-form-control mb-2" required>
+                                    <button type="submit" class="btn lc-btn-soft">{{ __('Resend confirmation email') }}</button>
+                                </form>
+                            </div>
+                            <form method="POST" action="{{ route('account.email.cancel') }}" class="mt-2" data-submit-loading>
+                                @csrf
+                                <button type="submit" class="btn lc-btn-soft">{{ __('Cancel email change') }}</button>
+                            </form>
+                        </div>
+                    @endif
                 </div>
 
                 <div class="lc-card p-4">
@@ -156,7 +181,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
             try {
                 const response = await fetch(form.action, {
-                    method: 'PATCH',
+                    method: 'POST', // PHP parses FormData; the existing _method field selects PATCH.
                     credentials: 'same-origin',
                     headers: {
                         'Accept': 'application/json',
@@ -174,7 +199,20 @@ document.addEventListener('DOMContentLoaded', function () {
 
                 setStatus(payload.message || @json(__('Changes saved.')));
                 if (form.dataset.accountLive === 'password') form.reset();
+                const pendingPanel = document.querySelector('[data-pending-email-change]');
+                if (pendingPanel && Object.prototype.hasOwnProperty.call(payload, 'pending_email_change')) {
+                    const pending = payload.pending_email_change;
+                    pendingPanel.hidden = !pending;
+                    pendingPanel.querySelector('[data-pending-email-address]').textContent = pending?.email || '';
+                    pendingPanel.querySelector('[data-pending-email-expiry]').textContent = pending?.expires_at || '';
+                    pendingPanel.querySelector('[data-pending-email-expired]').hidden = !pending?.expired;
+                    pendingPanel.querySelector('[data-pending-email-resend]').hidden = !!pending?.expired;
+                }
                 if (form.dataset.accountLive === 'profile') {
+                    const email = form.querySelector('[name="email"]');
+                    if (email && payload.user?.email) email.value = payload.user.email;
+                    const activeEmail = document.querySelector('[data-active-email]');
+                    if (activeEmail && payload.user?.email) activeEmail.textContent = payload.user.email;
                     const password = form.querySelector('[name="current_password"]');
                     if (password) password.value = '';
                     const verification = document.querySelector('[data-email-verification]');

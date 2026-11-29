@@ -56,10 +56,13 @@ class VerificationController extends Controller
 
         // Re-read under the row lock so a simultaneous role/email change or
         // second verification cannot verify the wrong account or emit twice.
-        $verified = DB::transaction(function () use ($user, $id, $hash) {
+        $version = $request->query('version');
+        $verified = DB::transaction(function () use ($user, $id, $hash, $version) {
             $current = User::query()->lockForUpdate()->findOrFail($user->getKey());
             abort_unless((int) $current->role_as === 0
                 && hash_equals((string) $current->getKey(), $id)
+                && is_string($version)
+                && hash_equals((string) $current->email_identity_version, $version)
                 && hash_equals(sha1($current->getEmailForVerification()), $hash), 403);
             if ($current->hasVerifiedEmail()) {
                 return null;
