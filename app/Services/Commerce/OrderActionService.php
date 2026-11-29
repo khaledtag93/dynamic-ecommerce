@@ -143,6 +143,7 @@ class OrderActionService
                     'failed_at' => now(),
                 ]);
 
+            $oldDeliveryStatus = $lockedOrder->delivery_status;
             $lockedOrder->update([
                 'status' => Order::STATUS_CANCELLED,
                 'delivery_status' => Order::DELIVERY_STATUS_CANCELLED,
@@ -156,15 +157,18 @@ class OrderActionService
             $freshOrder = $lockedOrder->fresh(['items', 'refunds', 'user']);
             $this->analyticsTracker->syncRealizedPurchase($freshOrder);
 
+            $occurrence = OrderNotificationOccurrence::cancellation((int) $freshOrder->id);
             $this->notifyAfterCommit(
                 $freshOrder,
                 'notifyCancelled',
+                $occurrence,
                 __('Your order :order was cancelled.', ['order' => $freshOrder->order_number])
             );
 
             $this->notifyAfterCommit(
                 $freshOrder,
                 'notifyDeliveryUpdated',
+                OrderNotificationOccurrence::associatedDelivery($occurrence, $oldDeliveryStatus, $freshOrder->delivery_status),
                 __('Delivery for order :order is now :status.', [
                     'order' => $freshOrder->order_number,
                     'status' => $freshOrder->delivery_status_label,
@@ -293,6 +297,7 @@ class OrderActionService
                 }
             }
 
+            $oldStatus = $lockedOrder->status;
             $oldDeliveryStatus = $lockedOrder->delivery_status;
 
             if ($codPayment && in_array($codPayment->status, [Payment::STATUS_PENDING, Payment::STATUS_AUTHORIZED], true)) {
@@ -316,10 +321,12 @@ class OrderActionService
                 $this->growthAttributionService->refreshOrderAttribution((int) $freshOrder->id);
             }
 
-            $this->notifyAfterCommit($freshOrder, 'notifyStatusUpdated');
+            $occurrence = OrderNotificationOccurrence::status((int) $freshOrder->id, $oldStatus, $newStatus);
+            $this->notifyAfterCommit($freshOrder, 'notifyStatusUpdated', $occurrence);
 
             if ($oldDeliveryStatus !== $freshOrder->delivery_status) {
-                $this->notifyAfterCommit($freshOrder, 'notifyDeliveryUpdated');
+                $this->notifyAfterCommit($freshOrder, 'notifyDeliveryUpdated',
+                    OrderNotificationOccurrence::associatedDelivery($occurrence, $oldDeliveryStatus, $freshOrder->delivery_status));
             }
 
             return $freshOrder;
@@ -561,7 +568,8 @@ class OrderActionService
             $this->growthAttributionService->refreshOrderAttribution((int) $freshOrder->id);
             $this->analyticsTracker->syncRealizedPurchase($freshOrder);
 
-            $this->notifyAfterCommit($freshOrder, 'notifyRefundRecorded');
+            $this->notifyAfterCommit($freshOrder, 'notifyRefundRecorded',
+                OrderNotificationOccurrence::refund((int) $freshOrder->id, (int) $refund->id, $freshOrder->status));
 
             return [
                 'order' => $freshOrder,
@@ -576,7 +584,7 @@ class OrderActionService
      * Do not refresh to a later business state or expose a mutable returned
      * model to the callback. The existing dispatcher owns channel selection.
      */
-    private function notifyAfterCommit(Order $order, string $method, ?string $message = null): void
+    private function notifyAfterCommit(Order $order, string $method, ?OrderNotificationOccurrence $occurrence, ?string $message = null): void
     {
         $snapshot = clone $order;
         if ($order->relationLoaded('user') && $order->user !== null) {
@@ -584,18 +592,14 @@ class OrderActionService
         }
         $locale = app()->getLocale();
 
-        DB::afterCommit(function () use ($snapshot, $method, $message, $locale): void {
+        DB::afterCommit(function () use ($snapshot, $method, $message, $locale, $occurrence): void {
             $previousLocale = app()->getLocale();
             try {
                 try {
                     if ($previousLocale !== $locale) {
                         app()->setLocale($locale);
                     }
-                    if ($message === null) {
-                        $this->orderNotificationService->{$method}($snapshot);
-                    } else {
-                        $this->orderNotificationService->{$method}($snapshot, $message);
-                    }
+                    $this->orderNotificationService->{$method}($snapshot, $message, $occurrence);
                 } finally {
                     if (app()->getLocale() !== $previousLocale) {
                         app()->setLocale($previousLocale);

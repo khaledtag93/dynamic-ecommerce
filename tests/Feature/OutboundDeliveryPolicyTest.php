@@ -16,6 +16,7 @@ use App\Services\Channels\WhatsApp\Providers\MetaWhatsAppProvider;
 use App\Services\Commerce\NotificationAutomationService;
 use App\Services\Commerce\NotificationTemplateService;
 use App\Services\Commerce\OrderNotificationService;
+use App\Services\Commerce\OrderNotificationOccurrence;
 use App\Services\Growth\Channels\SmtpEmailGrowthChannel;
 use App\Services\System\GuardedMailManager;
 use App\Services\System\OutboundDeliveryBlocked;
@@ -32,7 +33,26 @@ use Tests\TestCase;
 
 class OutboundDeliveryPolicyTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase { refreshDatabase as private refreshDatabaseWithTransaction; }
+
+    public function refreshDatabase(): void
+    {
+        if ($this->name() !== 'test_order_dispatch_blocks_external_channels_and_preserves_in_app') {
+            $this->refreshDatabaseWithTransaction();
+
+            return;
+        }
+
+        // This test exercises a real committed claim, not a test wrapper.
+        if (! app()->environment('testing') || getenv('GITHUB_ACTIONS') !== 'true') {
+            $this->markTestSkipped('Requires disposable GitHub Actions MySQL for root-commit dispatch.');
+        }
+        $this->assertSame('mysql', config('database.default'));
+        $this->assertSame('127.0.0.1', config('database.connections.mysql.host'));
+        $this->assertSame('dynamic_test', config('database.connections.mysql.database'));
+        $this->assertSame(0, \Illuminate\Support\Facades\Artisan::call('migrate:fresh', ['--force' => true]));
+        \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated = false;
+    }
 
     private function environment(string $env, mixed $email = false, mixed $whatsapp = false): void
     {
@@ -190,11 +210,12 @@ class OutboundDeliveryPolicyTest extends TestCase
         Mail::fake();
         Notification::fake();
         $order = $this->order('OUTBOUND-ORDER');
+        $order->update(['status' => Order::STATUS_PROCESSING]);
         $service = app(OrderNotificationService::class);
         $service->dispatch(OrderNotificationService::EVENT_STATUS_UPDATED, $order, [
             'channels' => ['database', 'email', 'whatsapp'],
             'message' => 'Synthetic order update',
-        ]);
+        ], OrderNotificationOccurrence::status((int) $order->id, Order::STATUS_PENDING, Order::STATUS_PROCESSING));
         $logs = NotificationDispatchLog::query()->where('order_id', $order->id)->get()->keyBy('channel');
         $this->assertSame(NotificationDispatchLog::STATUS_SENT, $logs['database']->status);
         foreach (['email', 'whatsapp'] as $channel) {

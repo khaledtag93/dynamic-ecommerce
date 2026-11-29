@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\Commerce\NotificationActionSafetyService;
 use App\Services\Commerce\NotificationAutomationService;
 use App\Services\Commerce\OrderNotificationService;
+use App\Services\Commerce\OrderNotificationOccurrence;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -86,7 +87,7 @@ class CommonNotificationRecoveryContainmentTest extends TestCase
         foreach (['force_retry', 'automation_run', 'operator_retry', 'retry_of_id', 'test_send'] as $flag) {
             $service->dispatch(OrderNotificationService::EVENT_STATUS_UPDATED, $order, [
                 'channels' => ['database', 'email', 'whatsapp'], 'meta' => [$flag => true],
-            ]);
+            ], OrderNotificationOccurrence::status((int) $order->id, Order::STATUS_PENDING, Order::STATUS_PROCESSING));
         }
         $this->assertSame($count, Dispatch::count());
         Mail::assertNothingOutgoing();
@@ -101,7 +102,7 @@ class CommonNotificationRecoveryContainmentTest extends TestCase
         $service = app(OrderNotificationService::class);
         $service->dispatch(OrderNotificationService::EVENT_STATUS_UPDATED, $order, [
             'channels' => ['database', 'email', 'whatsapp'], 'message' => 'Synthetic',
-        ]);
+        ], OrderNotificationOccurrence::status((int) $order->id, Order::STATUS_PENDING, Order::STATUS_PROCESSING));
         $logs = Dispatch::where('order_id', $order->id)->get()->keyBy('channel');
         $this->assertSame('in_app_recorded', $logs['database']->meta['outcome']);
         foreach (['email', 'whatsapp'] as $channel) {
@@ -123,7 +124,7 @@ class CommonNotificationRecoveryContainmentTest extends TestCase
         $second = $this->order();
         app(OrderNotificationService::class)->dispatch(OrderNotificationService::EVENT_STATUS_UPDATED, $second, [
             'channels' => ['email', 'whatsapp'],
-        ]);
+        ], OrderNotificationOccurrence::status((int) $second->id, Order::STATUS_PENDING, Order::STATUS_PROCESSING));
         $logs = Dispatch::where('order_id', $second->id)->get()->keyBy('channel');
         $this->assertSame('unknown', $logs['email']->meta['outcome']);
         $this->assertSame('dispatch_requested', $logs['whatsapp']->meta['outcome']);
@@ -138,7 +139,10 @@ class CommonNotificationRecoveryContainmentTest extends TestCase
     public function test_scanner_marks_review_once_and_original_late_completion_is_preserved(): void
     {
         $order = $this->order();
-        $log = $this->log($order, 'pending', ['outcome_version' => 1, 'outcome' => 'in_flight']);
+        $token = bin2hex(random_bytes(32));
+        $occurrence = OrderNotificationOccurrence::status((int) $order->id, Order::STATUS_PENDING, Order::STATUS_PROCESSING);
+        $log = $this->log($order, 'pending', ['outcome_version' => 1, 'outcome' => 'in_flight',
+            'occurrence_version' => 1, 'occurrence_key' => $occurrence->key, 'attempt_token' => $token]);
         $this->rule(Rule::ACTION_RETRY_SAME_CHANNEL, Rule::TRIGGER_PENDING_STALE);
         $this->rule(Rule::ACTION_CREATE_ACTIVITY, Rule::TRIGGER_PENDING_STALE);
         $automation = app(NotificationAutomationService::class);
@@ -155,7 +159,7 @@ class CommonNotificationRecoveryContainmentTest extends TestCase
         $this->assertSame(1, Dispatch::where('order_id', $order->id)->count());
 
         $method = new \ReflectionMethod(OrderNotificationService::class, 'markDispatchSent');
-        $method->invoke(app(OrderNotificationService::class), $log);
+        $method->invoke(app(OrderNotificationService::class), $log, $token);
         $current = $log->fresh();
         $this->assertSame('sent', $current->status);
         $this->assertSame('transport_accepted', $current->meta['outcome']);
@@ -264,6 +268,7 @@ PHP;
     {
         return Order::create(array_merge([
             'order_number' => 'B1-'.Str::random(12), 'customer_name' => 'Synthetic',
+            'status' => Order::STATUS_PROCESSING,
             'customer_email' => 'review@example.test', 'customer_phone' => '01000000000',
             'shipping_address_line_1' => 'Test street', 'shipping_city' => 'Cairo', 'shipping_country' => 'Egypt',
         ], $extra));

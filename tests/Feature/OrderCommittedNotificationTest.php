@@ -10,6 +10,7 @@ use App\Notifications\DeliveryStatusUpdatedNotification;
 use App\Services\Commerce\DeliveryService;
 use App\Services\Commerce\OrderActionService;
 use App\Services\Commerce\OrderNotificationService;
+use App\Services\Commerce\OrderNotificationOccurrence;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -92,6 +93,8 @@ class OrderCommittedNotificationTest extends TestCase
         DB::commit();
 
         $this->assertSame(['notifyStatusUpdated', 'notifyDeliveryUpdated'], array_column($this->calls, 'method'));
+        $this->assertSame(["order:{$order->id}:status:pending:processing",
+            "order:{$order->id}:delivery:status:pending:processing:pending:preparing"], array_column($this->calls, 'key'));
         foreach ($this->calls as $call) {
             $this->assertSame(0, $call['level']);
             $this->assertSame(Order::STATUS_PROCESSING, $call['status']);
@@ -170,6 +173,9 @@ class OrderCommittedNotificationTest extends TestCase
         });
 
         $this->assertSame(['notifyCancelled', 'notifyDeliveryUpdated', 'notifyRefundRecorded'], array_column($this->calls, 'method'));
+        $this->assertSame(["order:{$cancelled->id}:cancelled",
+            "order:{$cancelled->id}:delivery:cancelled:pending:cancelled",
+            "order:{$refunded->id}:refund:".$refunded->refunds()->sole()->id], array_column($this->calls, 'key'));
         $this->assertSame([0, 0, 0], array_column($this->calls, 'level'));
         $this->assertSame(Order::STATUS_CANCELLED, $this->calls[0]['committed_status']);
         $this->assertSame(Order::DELIVERY_STATUS_CANCELLED, $this->calls[1]['delivery']);
@@ -263,9 +269,13 @@ class OrderCommittedNotificationTest extends TestCase
     {
         $notifications = Mockery::mock(OrderNotificationService::class);
         foreach (['notifyStatusUpdated', 'notifyDeliveryUpdated', 'notifyCancelled', 'notifyRefundRecorded'] as $method) {
-            $notifications->shouldReceive($method)->andReturnUsing(function (Order $order, ?string $message = null) use ($method): void {
+            $notifications->shouldReceive($method)->andReturnUsing(function (Order $order, ?string $message = null, ?OrderNotificationOccurrence $occurrence = null) use ($method): void {
                 $committed = $this->observer($order);
+                $this->assertNotNull($occurrence);
+                $this->assertTrue($occurrence->matches($occurrence->event, $order));
                 $this->calls[] = [
+                    'key' => $occurrence->key,
+                    'refund_id' => $occurrence->refundId,
                     'method' => $method,
                     'level' => DB::transactionLevel(),
                     'status' => $order->status,

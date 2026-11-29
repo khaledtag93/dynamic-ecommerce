@@ -10,12 +10,32 @@ use App\Models\WhatsAppLog;
 use App\Services\Commerce\NotificationAutomationService;
 use App\Services\Commerce\NotificationTemplateService;
 use App\Services\Commerce\OrderNotificationService;
+use App\Services\Commerce\OrderNotificationOccurrence;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class NotificationWorkspaceClosureTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase { refreshDatabase as private refreshDatabaseWithTransaction; }
+
+    public function refreshDatabase(): void
+    {
+        if ($this->name() !== 'test_missing_notification_recipients_are_skipped_instead_of_marked_sent') {
+            $this->refreshDatabaseWithTransaction();
+
+            return;
+        }
+
+        // This test exercises a real committed claim, not a test wrapper.
+        if (! app()->environment('testing') || getenv('GITHUB_ACTIONS') !== 'true') {
+            $this->markTestSkipped('Requires disposable GitHub Actions MySQL for root-commit dispatch.');
+        }
+        $this->assertSame('mysql', config('database.default'));
+        $this->assertSame('127.0.0.1', config('database.connections.mysql.host'));
+        $this->assertSame('dynamic_test', config('database.connections.mysql.database'));
+        $this->assertSame(0, \Illuminate\Support\Facades\Artisan::call('migrate:fresh', ['--force' => true]));
+        \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated = false;
+    }
     public function test_notification_dispatch_search_is_bounded_and_escaped(): void
     {
         $model = file_get_contents(app_path('Models/NotificationDispatchLog.php'));
@@ -32,6 +52,7 @@ class NotificationWorkspaceClosureTest extends TestCase
     {
         $order = Order::query()->create([
             'order_number' => 'NOTIFY-NO-RECIPIENT',
+            'status' => Order::STATUS_PROCESSING,
             'customer_name' => 'No Recipient',
             'customer_email' => '',
             'customer_phone' => '',
@@ -47,7 +68,7 @@ class NotificationWorkspaceClosureTest extends TestCase
                 'channels' => [$channel],
                 'title' => 'Status update',
                 'message' => 'Order status changed.',
-            ]);
+            ], OrderNotificationOccurrence::status((int) $order->id, Order::STATUS_PENDING, Order::STATUS_PROCESSING));
         }
 
         $logs = NotificationDispatchLog::query()

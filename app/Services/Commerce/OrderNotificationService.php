@@ -82,7 +82,7 @@ class OrderNotificationService
         ];
     }
 
-    public function notifyStatusUpdated(Order $order, ?string $message = null): void
+    public function notifyStatusUpdated(Order $order, ?string $message = null, ?OrderNotificationOccurrence $occurrence = null): void
     {
         $message ??= __('Order :order is now :status.', [
             'order' => $order->order_number,
@@ -92,10 +92,10 @@ class OrderNotificationService
         $this->dispatch(self::EVENT_STATUS_UPDATED, $order, [
             'title' => __('Order update'),
             'message' => $message,
-        ]);
+        ], $occurrence);
     }
 
-    public function notifyCancelled(Order $order, ?string $message = null): void
+    public function notifyCancelled(Order $order, ?string $message = null, ?OrderNotificationOccurrence $occurrence = null): void
     {
         $message ??= __('Your order :order was cancelled.', [
             'order' => $order->order_number,
@@ -104,10 +104,10 @@ class OrderNotificationService
         $this->dispatch(self::EVENT_CANCELLED, $order, [
             'title' => __('Order cancelled'),
             'message' => $message,
-        ]);
+        ], $occurrence);
     }
 
-    public function notifyDeliveryUpdated(Order $order, ?string $message = null): void
+    public function notifyDeliveryUpdated(Order $order, ?string $message = null, ?OrderNotificationOccurrence $occurrence = null): void
     {
         $message ??= __('Delivery for order :order is now :status.', [
             'order' => $order->order_number,
@@ -117,10 +117,10 @@ class OrderNotificationService
         $this->dispatch(self::EVENT_DELIVERY_UPDATED, $order, [
             'title' => __('Delivery update'),
             'message' => $message,
-        ]);
+        ], $occurrence);
     }
 
-    public function notifyRefundRecorded(Order $order, ?string $message = null): void
+    public function notifyRefundRecorded(Order $order, ?string $message = null, ?OrderNotificationOccurrence $occurrence = null): void
     {
         $message ??= __('A refund was recorded on your order :order.', [
             'order' => $order->order_number,
@@ -129,14 +129,17 @@ class OrderNotificationService
         $this->dispatch(self::EVENT_REFUND_RECORDED, $order, [
             'title' => __('Refund update'),
             'message' => $message,
-        ]);
+        ], $occurrence);
     }
 
     /**
      * @param  array{title?:string,message?:string,channels?:array<int,string>,meta?:array<string,mixed>}  $payload
      */
-    public function dispatch(string $event, Order $order, array $payload = []): void
+    public function dispatch(string $event, Order $order, array $payload = [], ?OrderNotificationOccurrence $occurrence = null): void
     {
+        if (! $occurrence?->matches($event, $order) || DB::transactionLevel() !== 0) {
+            return; // Never issue an unkeyed or uncommitted common attempt.
+        }
         $channels = $payload['channels'] ?? $this->channelsForEvent($event);
         // Recovery must never be disguised as an initial dispatch.
         foreach (['force_retry', 'automation_run', 'operator_retry', 'retry_of_id', 'test_send'] as $flag) {
@@ -162,22 +165,18 @@ class OrderNotificationService
                 'template_id' => $rendered['template']?->id,
             ]);
 
-            $log = $this->createDispatchLog($event, $channel, $order, $channelTitle, $channelMessage, $logMeta);
-
-            if (in_array($channel, ['email', 'whatsapp'], true) && (! $log)) {
-                continue; // No external attempt without a durable audit row.
-            }
-
-            if ($log && $log->status === NotificationDispatchLog::STATUS_SKIPPED && data_get($log->meta, 'duplicate_guard')) {
+            $claim = $this->claimDispatch($event, $channel, $order, $channelTitle, $channelMessage, $logMeta, $occurrence);
+            if ($claim === null) {
                 continue;
             }
+            [$log, $attemptToken] = $claim;
 
             // Policy blocks are terminal for this attempt; do not trigger an
             // automatic retry/fallback. Preserve missing-recipient semantics.
             if (in_array($channel, ['email', 'whatsapp'], true)
                 && filled($this->resolveRecipient($channel, $order))
                 && ! app(OutboundDeliveryPolicy::class)->allowsDelivery($channel)) {
-                $this->markDispatchSkipped($log, OutboundDeliveryPolicy::BLOCKED);
+                $this->markDispatchSkipped($log, OutboundDeliveryPolicy::BLOCKED, $attemptToken);
 
                 continue;
             }
@@ -191,7 +190,7 @@ class OrderNotificationService
                 };
 
                 if ($result === 'skipped' || $result === false) {
-                    $this->markDispatchSkipped($log, __('Recipient is missing or the channel is reserved for later.'));
+                    $this->markDispatchSkipped($log, __('Recipient is missing or the channel is reserved for later.'), $attemptToken);
 
                     if ($log) {
                         $this->notificationAutomationService->executeForDispatch($log);
@@ -201,21 +200,21 @@ class OrderNotificationService
                 }
 
                 if ($channel === 'whatsapp') {
-                    $this->recordOutcome($log, NotificationDispatchLog::STATUS_PENDING, 'dispatch_requested');
+                    $this->recordOutcome($log, NotificationDispatchLog::STATUS_PENDING, 'dispatch_requested', $attemptToken);
                     continue;
                 }
                 if ($channel === 'email' && $result !== 'transport_accepted') {
-                    $this->recordOutcome($log, NotificationDispatchLog::STATUS_PENDING, 'unknown');
+                    $this->recordOutcome($log, NotificationDispatchLog::STATUS_PENDING, 'unknown', $attemptToken);
                     continue;
                 }
 
-                $this->markDispatchSent($log, [
+                $this->markDispatchSent($log, $attemptToken, [
                     'provider' => $channel === 'whatsapp' ? 'whatsapp' : $channel,
                 ]);
             } catch (OutboundDeliveryBlocked $e) {
-                $this->markDispatchSkipped($log, OutboundDeliveryPolicy::BLOCKED);
+                $this->markDispatchSkipped($log, OutboundDeliveryPolicy::BLOCKED, $attemptToken);
             } catch (Throwable $e) {
-                $this->markDispatchFailed($log, $e->getMessage());
+                $this->markDispatchFailed($log, $e->getMessage(), $attemptToken);
 
                 if ($log) {
                     $this->notificationAutomationService->executeForDispatch($log);
@@ -348,154 +347,131 @@ class OrderNotificationService
         return true;
     }
 
-    protected function shouldPreventDuplicateDispatch(string $event, string $channel, Order $order, array $meta = []): ?NotificationDispatchLog
+    /**
+     * @return array{NotificationDispatchLog, string}|null
+     */
+    protected function claimDispatch(string $event, string $channel, Order $order, string $title, string $message, array $meta, OrderNotificationOccurrence $occurrence): ?array
     {
-        if (! Schema::hasTable('notification_dispatch_logs')) {
+        if (DB::transactionLevel() !== 0 || ! $occurrence->matches($event, $order)
+            || ! Schema::hasTable('notification_dispatch_logs')) {
             return null;
         }
 
+        $recipient = $this->resolveRecipient($channel, $order);
+        $provider = $this->resolveProvider($channel);
+        $token = bin2hex(random_bytes(32));
+        try {
+            return DB::transaction(function () use ($event, $channel, $order, $title, $message, $meta, $occurrence, $recipient, $provider, $token): ?array {
+                // All cooperating claim writers serialize on the order first.
+                // Locking reads avoid a stale REPEATABLE READ snapshot.
+                $locked = Order::query()->whereKey($occurrence->orderId)->lockForUpdate()->first();
+                if (! $locked || ($occurrence->refundId !== null
+                    && ! $locked->refunds()->whereKey($occurrence->refundId)->lockForUpdate()->first())) {
+                    return null;
+                }
+                $existing = NotificationDispatchLog::query()
+                    ->where('order_id', $occurrence->orderId)->where('event', $event)->where('channel', $channel)
+                    ->where('meta->occurrence_version', OrderNotificationOccurrence::VERSION)
+                    ->where('meta->occurrence_key', $occurrence->key)
+                    ->lockForUpdate()->first();
+                if ($existing) {
+                    return null; // Never hand the existing token to a duplicate.
+                }
 
-        $fingerprint = sha1(implode('|', [
-            $order->id,
-            $event,
-            $channel,
-            (string) ($meta['template_id'] ?? ''),
-            (string) ($meta['locale'] ?? ''),
-        ]));
+                $log = NotificationDispatchLog::query()->create([
+                    'order_id' => $order->id,
+                    'user_id' => $order->user_id,
+                    'event' => $event,
+                    'channel' => $channel,
+                    'status' => NotificationDispatchLog::STATUS_PENDING,
+                    'title' => $title,
+                    'message' => $message,
+                    'recipient' => $recipient,
+                    'provider' => $provider,
+                    'payload' => [
+                        'order_number' => $order->order_number,
+                        'status' => $order->status,
+                        'delivery_status' => $order->delivery_status,
+                    ],
+                    'attempted_at' => now(),
+                    'meta' => [
+                        'locale' => $meta['locale'] ?? null,
+                        'template_id' => $meta['template_id'] ?? null,
+                        'occurrence_version' => OrderNotificationOccurrence::VERSION,
+                        'occurrence_key' => $occurrence->key,
+                        'attempt_token' => $token,
+                        'outcome_version' => 1,
+                        'outcome' => 'in_flight',
+                    ],
+                ]);
+                if (! $log->exists || ! $log->getKey()) {
+                    throw new \RuntimeException('Notification claim was not persisted.');
+                }
 
-        $windowStart = now()->subMinutes(3);
+                return [$log, $token];
+            });
+        } catch (Throwable $e) {
+            Log::warning('Notification claim failed.', [
+                'order_id' => $occurrence->orderId, 'event' => $event,
+                'channel' => $channel, 'exception_type' => $e::class,
+            ]);
 
-        return NotificationDispatchLog::query()
-            ->where('order_id', $order->id)
-            ->where('event', $event)
-            ->where('channel', $channel)
-            ->whereIn('status', [NotificationDispatchLog::STATUS_PENDING, NotificationDispatchLog::STATUS_SENT])
-            ->where('created_at', '>=', $windowStart)
-            ->where('meta->dispatch_fingerprint', $fingerprint)
-            ->latest('id')
-            ->first();
-    }
-
-    /**
-     * @param  array<string,mixed>  $meta
-     */
-    protected function createDispatchLog(string $event, string $channel, Order $order, string $title, string $message, array $meta = []): ?NotificationDispatchLog
-    {
-        if (! Schema::hasTable('notification_dispatch_logs')) {
             return null;
         }
-
-        $meta['outcome_version'] = 1;
-        $meta['outcome'] = 'in_flight';
-        $meta['dispatch_fingerprint'] = $meta['dispatch_fingerprint'] ?? sha1(implode('|', [
-            $order->id,
-            $event,
-            $channel,
-            (string) ($meta['template_id'] ?? ''),
-            (string) ($meta['locale'] ?? ''),
-        ]));
-
-        if ($duplicateLog = $this->shouldPreventDuplicateDispatch($event, $channel, $order, $meta)) {
-            Log::info('Notification dispatch duplicate prevented.', [
-                'order_id' => $order->id,
-                'event' => $event,
-                'channel' => $channel,
-                'duplicate_of_log_id' => $duplicateLog->id,
-            ]);
-
-            return NotificationDispatchLog::query()->create([
-                'order_id' => $order->id,
-                'user_id' => $order->user_id,
-                'event' => $event,
-                'channel' => $channel,
-                'status' => NotificationDispatchLog::STATUS_SKIPPED,
-                'title' => $title,
-                'message' => $message,
-                'recipient' => $this->resolveRecipient($channel, $order),
-                'provider' => $this->resolveProvider($channel),
-                'payload' => [
-                    'order_number' => $order->order_number,
-                    'status' => $order->status,
-                    'delivery_status' => $order->delivery_status,
-                ],
-                'attempted_at' => now(),
-                'failed_at' => now(),
-                'error_message' => __('Duplicate protection skipped a repeated dispatch within the current safety window.'),
-                'retry_of_id' => $duplicateLog->id,
-                'meta' => array_merge($meta, [
-                    'outcome' => 'duplicate_skipped',
-                    'duplicate_guard' => true,
-                    'duplicate_of_log_id' => $duplicateLog->id,
-                ]),
-            ]);
-        }
-
-        return NotificationDispatchLog::query()->create([
-            'order_id' => $order->id,
-            'user_id' => $order->user_id,
-            'event' => $event,
-            'channel' => $channel,
-            'status' => NotificationDispatchLog::STATUS_PENDING,
-            'title' => $title,
-            'message' => $message,
-            'recipient' => $this->resolveRecipient($channel, $order),
-            'provider' => $this->resolveProvider($channel),
-            'payload' => [
-                'order_number' => $order->order_number,
-                'status' => $order->status,
-                'delivery_status' => $order->delivery_status,
-            ],
-            'attempted_at' => now(),
-            'meta' => $meta,
-        ]);
     }
 
-    /**
-     * @param  array<string,mixed>  $data
-     */
-    protected function markDispatchSent(?NotificationDispatchLog $log, array $data = []): void
+    protected function markDispatchSent(NotificationDispatchLog $log, string $attemptToken, array $data = []): void
     {
         $this->recordOutcome($log, NotificationDispatchLog::STATUS_SENT,
-            $log?->channel === 'database' ? 'in_app_recorded' : 'transport_accepted', [
-                'provider' => $data['provider'] ?? $log?->provider,
-                'response_payload' => $data['response_payload'] ?? $log?->response_payload,
+            $log->channel === 'database' ? 'in_app_recorded' : 'transport_accepted', $attemptToken, [
+                'provider' => $data['provider'] ?? $log->provider,
+                'response_payload' => $data['response_payload'] ?? $log->response_payload,
                 'sent_at' => now(),
             ]);
     }
 
-    protected function markDispatchFailed(?NotificationDispatchLog $log, string $error): void
+    protected function markDispatchFailed(NotificationDispatchLog $log, string $error, string $attemptToken): void
     {
-        $this->recordOutcome($log, NotificationDispatchLog::STATUS_FAILED, 'unknown', [
+        $this->recordOutcome($log, NotificationDispatchLog::STATUS_FAILED, 'unknown', $attemptToken, [
             'error_message' => $error,
             'failed_at' => now(),
         ]);
     }
 
-    protected function markDispatchSkipped(?NotificationDispatchLog $log, string $reason): void
+    protected function markDispatchSkipped(NotificationDispatchLog $log, string $reason, string $attemptToken): void
     {
         $this->recordOutcome($log, NotificationDispatchLog::STATUS_SKIPPED,
-            $reason === OutboundDeliveryPolicy::BLOCKED ? 'policy_blocked' : 'not_sent_skipped', [
+            $reason === OutboundDeliveryPolicy::BLOCKED ? 'policy_blocked' : 'not_sent_skipped', $attemptToken, [
                 'error_message' => $reason,
                 'failed_at' => now(),
             ]);
     }
 
-    private function recordOutcome(?NotificationDispatchLog $log, string $status, string $outcome, array $attributes = []): void
+    private function recordOutcome(NotificationDispatchLog $log, string $status, string $outcome, string $attemptToken, array $attributes = []): void
     {
-        if (! $log) {
-            return;
-        }
-
-        DB::transaction(function () use ($log, $status, $outcome, $attributes): void {
+        DB::transaction(function () use ($log, $status, $outcome, $attemptToken, $attributes): void {
+            // Log-only lock; never acquire the order lock after this.
             $current = NotificationDispatchLog::query()->lockForUpdate()->find($log->getKey());
-            if (! $current || $current->status !== NotificationDispatchLog::STATUS_PENDING) {
+            if (! $current || $current->status !== NotificationDispatchLog::STATUS_PENDING
+                || data_get($current->meta, 'outcome') !== 'in_flight'
+                || data_get($current->meta, 'outcome_version') !== 1
+                || data_get($current->meta, 'occurrence_version') !== OrderNotificationOccurrence::VERSION
+                || ! is_string(data_get($current->meta, 'occurrence_key'))
+                || data_get($current->meta, 'occurrence_key') !== data_get($log->meta, 'occurrence_key')
+                || ! is_string(data_get($current->meta, 'attempt_token'))
+                || ! hash_equals(data_get($current->meta, 'attempt_token'), $attemptToken)
+                || $current->order_id !== $log->order_id || $current->event !== $log->event
+                || $current->channel !== $log->channel || data_get($current->meta, 'test_send')
+                || data_get($current->payload, 'test_send')) {
                 return;
             }
             $meta = array_merge((array) $current->meta, [
                 'outcome_version' => 1,
                 'outcome' => $outcome,
             ]);
-            $current->forceFill(array_merge($attributes, ['status' => $status, 'meta' => $meta]))->saveOrFail();
+            if (! $current->forceFill(array_merge($attributes, ['status' => $status, 'meta' => $meta]))->saveOrFail()) {
+                throw new \RuntimeException('Notification outcome was not persisted.');
+            }
             $log->setRawAttributes($current->getAttributes(), true);
         });
     }
