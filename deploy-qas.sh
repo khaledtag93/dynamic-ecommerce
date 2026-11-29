@@ -16,7 +16,7 @@ umask 077
 APP_NAME="Tag Marketplace V42 QAS"
 BRANCH="${1:-}"
 TARGET_SHA="${2:-}"
-EXPECTED_PREVIOUS_SHA="0b54e9f16670ca7ae1fae8cc5a0cabd4bdff349e"
+EXPECTED_PREVIOUS_SHA="089b966c0e7f796b974ad56f28213e7a8314c619"
 
 BASE_DIR="/home/u637857322/domains/tag-marketplace.com"
 APP_DIR="$BASE_DIR/laravel_app_v42_rehearsal"

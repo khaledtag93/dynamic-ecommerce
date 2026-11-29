@@ -42,7 +42,7 @@ final class QasDeployEarlyPreflightTest extends TestCase
         self::assertStringContainsString('staging|$EXPECTED_DB', $source);
         self::assertStringContainsString('git diff --quiet', $source);
         self::assertStringContainsString('git diff --cached --quiet', $source);
-        self::assertStringContainsString('EXPECTED_PREVIOUS_SHA="0b54e9f16670ca7ae1fae8cc5a0cabd4bdff349e"', $source);
+        self::assertStringContainsString('EXPECTED_PREVIOUS_SHA="089b966c0e7f796b974ad56f28213e7a8314c619"', $source);
 
         $identity = strpos($source, 'ACTUAL_RUNTIME_IDENTITY=');
         $fetch = strpos($source, 'git fetch --prune origin');
@@ -66,7 +66,7 @@ final class QasDeployEarlyPreflightTest extends TestCase
     public function test_previous_sha_gate_accepts_only_the_last_verified_qas_release(): void
     {
         $source = $this->source();
-        $expected = '0b54e9f16670ca7ae1fae8cc5a0cabd4bdff349e';
+        $expected = '089b966c0e7f796b974ad56f28213e7a8314c619';
         $guard = '[ "$PREVIOUS_COMMIT" = "$EXPECTED_PREVIOUS_SHA" ] || fail "BLOCKED: unexpected QAS pre-release SHA"';
 
         self::assertSame(1, preg_match('/^EXPECTED_PREVIOUS_SHA="([0-9a-f]{40})"$/m', $source, $match));
@@ -77,6 +77,7 @@ final class QasDeployEarlyPreflightTest extends TestCase
         // fixture. Never source or execute the deploy script.
         foreach ([
             $expected => 0,
+            '0b54e9f16670ca7ae1fae8cc5a0cabd4bdff349e' => 79,
             'de180de6cae5f28dc867b752ab6f1d97baa71416' => 79,
             str_repeat('a', 40) => 79,
         ] as $previous => $expectedExit) {
@@ -230,6 +231,7 @@ final class QasDeployEarlyPreflightTest extends TestCase
         self::assertStringContainsString('trap on_exit EXIT', $source);
         self::assertStringContainsString('RELEASE_MUTATION_STARTED=true', $source);
         self::assertStringContainsString('if recover_previous_release; then', $source);
+        self::assertStringContainsString('[ "$PREVIOUS_COMMIT" = "$EXPECTED_PREVIOUS_SHA" ] || return 1', $source);
         self::assertStringContainsString('git reset --hard "$PREVIOUS_COMMIT" || exit 1', $source);
         self::assertStringContainsString('"$COMPOSER_BIN" install --no-dev', $source);
         self::assertStringContainsString('operator intervention required', $source);
