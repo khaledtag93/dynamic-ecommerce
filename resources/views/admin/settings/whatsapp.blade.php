@@ -290,7 +290,7 @@
                                     <select name="order_id" class="form-select">
                                         <option value="">{{ __('Use generated sample data') }}</option>
                                         @foreach($recentOrders as $recentOrder)
-                                            <option value="{{ $recentOrder->id }}">{{ $recentOrder->order_number }} — {{ $recentOrder->customer_name }}</option>
+                                            <option value="{{ $recentOrder->id }}">{{ $recentOrder->order_number }}</option>
                                         @endforeach
                                     </select>
                                 </div>
@@ -352,7 +352,7 @@
                                     <select name="order_id" class="form-select" required>
                                         <option value="">{{ __('Select an order') }}</option>
                                         @foreach($recentOrders as $recentOrder)
-                                            <option value="{{ $recentOrder->id }}">{{ $recentOrder->order_number }} — {{ $recentOrder->customer_name }} — {{ $recentOrder->customer_phone }}</option>
+                                            <option value="{{ $recentOrder->id }}">{{ $recentOrder->order_number }}</option>
                                         @endforeach
                                     </select>
                                 </div>
@@ -384,21 +384,25 @@
                         <div class="d-flex justify-content-between gap-3 flex-wrap align-items-start mb-4">
                             <div>
                                 <h3 class="mb-1">{{ __('WhatsApp logs') }}</h3>
-                                <p class="text-muted mb-0">{{ __('Review delivery attempts, provider replies, retries, duplicate skips, admin tests, and detailed payload data from one organized table.') }}</p>
+                                <p class="text-muted mb-0">{{ __('Review recorded attempts using privacy-safe diagnostics.') }}</p>
                             </div>
                         </div>
 
-                        <form method="GET" class="row g-3 mb-4" data-submit-loading>
-                            <div class="col-md-4">
-                                <label class="form-label fw-semibold" for="whatsappLogSearch">{{ __('Search') }}</label>
-                                <input id="whatsappLogSearch" type="text" class="form-control" name="search" value="{{ request('search') }}" placeholder="{{ __('Order number, customer, phone, template...') }}">
+                        <form method="GET" action="{{ route('admin.settings.whatsapp') }}" class="row g-3 mb-4" data-submit-loading>
+                            <div class="col-md-3">
+                                <label class="form-label fw-semibold" for="whatsappLogId">{{ __('Log ID') }}</label>
+                                <input id="whatsappLogId" type="number" min="1" max="9999999999" class="form-control" name="log_id" value="{{ $filters['log_id'] ?? '' }}">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-semibold" for="whatsappOrderId">{{ __('Order ID') }}</label>
+                                <input id="whatsappOrderId" type="number" min="1" max="9999999999" class="form-control" name="order_id" value="{{ $filters['order_id'] ?? '' }}">
                             </div>
                             <div class="col-md-3">
                                 <label class="form-label fw-semibold" for="whatsappLogStatus">{{ __('Status') }}</label>
                                 <select id="whatsappLogStatus" name="status" class="form-select">
                                     <option value="">{{ __('All statuses') }}</option>
                                     @foreach(['sent' => __('Sent'),'failed' => __('Failed'),'skipped' => __('Skipped'),'pending' => __('Pending')] as $value => $label)
-                                        <option value="{{ $value }}" @selected(request('status') === $value)>{{ $label }}</option>
+                                        <option value="{{ $value }}" @selected(($filters['status'] ?? '') === $value)>{{ $label }}</option>
                                     @endforeach
                                 </select>
                             </div>
@@ -406,9 +410,9 @@
                                 <label class="form-label fw-semibold" for="whatsappLogMessageType">{{ __('Message type') }}</label>
                                 <select id="whatsappLogMessageType" name="message_type" class="form-select">
                                     <option value="">{{ __('All messages') }}</option>
-                                    <option value="order_confirmation" @selected(request('message_type') === 'order_confirmation')>{{ __('Order confirmation') }}</option>
-                                    <option value="order_status_update" @selected(request('message_type') === 'order_status_update')>{{ __('Order status update') }}</option>
-                                    <option value="delivery_update" @selected(request('message_type') === 'delivery_update')>{{ __('Delivery update') }}</option>
+                                    <option value="order_confirmation" @selected(($filters['message_type'] ?? '') === 'order_confirmation')>{{ __('Order confirmation') }}</option>
+                                    <option value="order_status_update" @selected(($filters['message_type'] ?? '') === 'order_status_update')>{{ __('Order status update') }}</option>
+                                    <option value="delivery_update" @selected(($filters['message_type'] ?? '') === 'delivery_update')>{{ __('Delivery update') }}</option>
                                 </select>
                             </div>
                             <div class="col-md-2 d-flex align-items-end gap-2">
@@ -420,8 +424,8 @@
                             <table class="table align-middle">
                                 <thead>
                                     <tr>
-                                        <th>{{ __('Order / Template') }}</th>
-                                        <th>{{ __('Customer') }}</th>
+                                        <th>{{ __('Order / Log ID') }}</th>
+                                        <th>{{ __('Recipient') }}</th>
                                         <th>{{ __('Type / Locale') }}</th>
                                         <th>{{ __('Status') }}</th>
                                         <th>{{ __('Attempts') }}</th>
@@ -439,46 +443,42 @@
                                                 'skipped' => 'warning',
                                                 default => 'secondary',
                                             };
-                                            $meta = $log->meta ?? [];
                                             $collapseId = 'whatsapp-log-'.$log->id;
                                         @endphp
                                         <tr>
                                             <td>
-                                                <div class="fw-semibold">{{ $log->order?->order_number ?? ($meta['order_number'] ?? __('Generated sample')) }}</div>
-                                                <div class="admin-helper-text">{{ $log->template_name ?: __('No template') }}</div>
-                                                @if(!empty($meta['sample_preview']))
-                                                    <div class="admin-helper-text mt-1">{{ \Illuminate\Support\Str::limit($meta['sample_preview'], 90) }}</div>
-                                                @endif
+                                                <div class="fw-semibold">{{ $log->order?->order_number ?? __('Unknown order') }}</div>
+                                                <div class="admin-helper-text">{{ __('Log') }} #{{ $log->id }}</div>
                                             </td>
                                             <td>
-                                                <div class="fw-semibold">{{ $log->order?->customer_name ?? __('Unknown') }}</div>
-                                                <div class="admin-helper-text">{{ $log->phone ?: '—' }}</div>
+                                                <div class="fw-semibold">{{ __('Recipient') }}</div>
+                                                <div class="admin-helper-text">{{ $log->recipient }}</div>
                                             </td>
                                             <td>
                                                 <div>{{ $messageTypeLabels[$log->message_type] ?? ucfirst(str_replace('_', ' ', $log->message_type)) }}</div>
                                                 <div class="admin-helper-text">{{ strtoupper($log->locale ?? '—') }}</div>
-                                                @if(!empty($meta['is_test']))
+                                                @if($log->is_test)
                                                     <span class="badge text-bg-info mt-1">{{ __('Test send') }}</span>
                                                 @endif
-                                                @if(!empty($meta['is_retry']))
+                                                @if($log->is_retry)
                                                     <span class="badge text-bg-secondary mt-1">{{ __('Retry attempt') }}</span>
                                                 @endif
                                             </td>
                                             <td>
                                                 <span class="badge text-bg-{{ $statusClass }}">{{ $logStatusLabels[$log->status] ?? ucfirst($log->status) }}</span>
-                                                @if($log->error_message)
-                                                    <div class="admin-helper-text mt-1" style="max-width: 280px;">{{ \Illuminate\Support\Str::limit($log->error_message, 120) }}</div>
+                                                @if($log->failure)
+                                                    <div class="admin-helper-text mt-1" style="max-width: 280px;">{{ $log->failure }}</div>
                                                 @endif
                                             </td>
                                             <td>
                                                 <div>{{ $log->attempts }}</div>
-                                                @if(!empty($meta['retry_of_log_id']))
-                                                    <div class="admin-helper-text">{{ __('Retry from log #:id', ['id' => $meta['retry_of_log_id']]) }}</div>
+                                                @if($log->retry_of)
+                                                    <div class="admin-helper-text">{{ __('Retry from log #:id', ['id' => $log->retry_of]) }}</div>
                                                 @endif
                                             </td>
                                             <td>
-                                                <div class="small">{{ $log->provider_message_id ?: '—' }}</div>
-                                                <div class="admin-helper-text">{{ $meta['provider_status_code'] ?? '—' }}</div>
+                                                <div class="small">{{ $log->provider }}</div>
+                                                <div class="admin-helper-text">{{ __('Recorded status') }}</div>
                                             </td>
                                             <td>
                                                 <div>{{ optional($log->sent_at ?? $log->failed_at ?? $log->created_at)->format('Y-m-d H:i') ?: '—' }}</div>
@@ -486,14 +486,14 @@
                                             </td>
                                             <td class="text-end">
                                                 <div class="d-flex flex-column gap-2 align-items-end">
-                                                    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#{{ $collapseId }}" aria-expanded="false" title="{{ __('Expand this row to review debug details, payload context, and retry history.') }}">{{ __('Open details') }}</button>
+                                                    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#{{ $collapseId }}" aria-expanded="false" title="{{ __('Review privacy-safe log details.') }}">{{ __('Open details') }}</button>
                                                     @if(in_array($log->status, ['failed', 'skipped'], true))
-                                                        <form method="POST" action="{{ route('admin.settings.whatsapp.retry', $log) }}" class="d-inline-block" data-submit-loading data-confirm-title="{{ __('Retry WhatsApp send') }}" data-confirm-message="{{ __('Retry this WhatsApp send now?') }}" data-confirm-subtitle="{{ __('A new attempt will be created only if production safety guards do not detect an active duplicate.') }}" data-confirm-ok="{{ __('Retry send') }}" data-confirm-cancel="{{ __('Keep reviewing') }}">
+                                                        <form method="POST" action="{{ route('admin.settings.whatsapp.retry', $log->id) }}" class="d-inline-block" data-submit-loading data-confirm-title="{{ __('Retry WhatsApp send') }}" data-confirm-message="{{ __('Retry this WhatsApp send now?') }}" data-confirm-subtitle="{{ __('A new attempt will be created only if production safety guards do not detect an active duplicate.') }}" data-confirm-ok="{{ __('Retry send') }}" data-confirm-cancel="{{ __('Keep reviewing') }}">
                                                             @csrf
                                                             <button type="submit" class="btn btn-sm btn-outline-primary" data-loading-text="{{ __('Retrying send...') }}" title="{{ __('Retry this WhatsApp log immediately.') }}">{{ __('Retry send') }}</button>
                                                         </form>
                                                     @endif
-                                                    @if($log->order_id)
+                                                    @if($log->order_id && $log->message_type !== 'unknown')
                                                         <form method="POST" action="{{ route('admin.settings.whatsapp.order-resend', $log->order_id) }}" class="d-inline-block" data-submit-loading data-confirm-title="{{ __('Resend this order event') }}" data-confirm-message="{{ __('Resend this order event now?') }}" data-confirm-subtitle="{{ __('A new WhatsApp notification attempt will be created for the selected order event.') }}" data-confirm-ok="{{ __('Resend event now') }}" data-confirm-cancel="{{ __('Keep reviewing') }}">
                                                             @csrf
                                                             <input type="hidden" name="message_type" value="{{ $log->message_type }}">
@@ -505,44 +505,12 @@
                                         </tr>
                                         <tr class="collapse" id="{{ $collapseId }}">
                                             <td colspan="8" class="bg-light-subtle">
-                                                <div class="row g-3 p-2">
-                                                    <div class="col-xl-4">
-                                                        <div class="rounded-4 border bg-white p-3 h-100">
-                                                            <h6 class="admin-section-title mb-3">{{ __('Log summary') }}</h6>
-                                                            <div class="small mb-2"><strong>{{ __('Provider') }}:</strong> {{ $log->provider ?: '—' }}</div>
-                                                            <div class="small mb-2"><strong>{{ __('Normalized phone') }}:</strong> {{ $log->normalized_phone ?: '—' }}</div>
-                                                            <div class="small mb-2"><strong>{{ __('Template language') }}:</strong> {{ $meta['template_language'] ?? '—' }}</div>
-                                                            <div class="small mb-2"><strong>{{ __('Order status') }}:</strong> {{ $meta['order_status'] ?? ($log->order?->status ?? '—') }}</div>
-                                                            <div class="small mb-2"><strong>{{ __('Delivery status') }}:</strong> {{ $meta['delivery_status'] ?? ($log->order?->delivery_status ?? '—') }}</div>
-                                                            <div class="small mb-2"><strong>{{ __('Queue') }}:</strong> {{ !empty($meta['queue_enabled']) ? __('Enabled') : __('Disabled') }}</div>
-                                                            <div class="small mb-2"><strong>{{ __('Queue connection') }}:</strong> {{ $meta['queue_connection'] ?? '—' }}</div>
-                                                            <div class="small mb-2"><strong>{{ __('Queue name') }}:</strong> {{ $meta['queue_name'] ?? '—' }}</div>
-                                                            @if($log->error_message)
-                                                                <div class="alert alert-warning admin-flash admin-flash--warning py-2 px-3 mt-3 mb-0">
-                                                                    <div class="admin-flash-icon"><i class="mdi mdi-alert-outline"></i></div>
-                                                                    <div class="admin-flash-content">
-                                                                        <div class="admin-flash-title">{{ __('Provider feedback') }}</div>
-                                                                        <div class="admin-flash-subtitle small">{{ $log->error_message }}</div>
-                                                                    </div>
-                                                                </div>
-                                                            @endif
-                                                        </div>
-                                                    </div>
-                                                    <div class="col-xl-4">
-                                                        <div class="rounded-4 border bg-white p-3 h-100">
-                                                            <h6 class="admin-section-title mb-3">{{ __('Meta / debug details') }}</h6>
-                                                            <pre class="small mb-0" style="white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow:auto;">{{ json_encode($meta, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}</pre>
-                                                        </div>
-                                                    </div>
-                                                    <div class="col-xl-4">
-                                                        <div class="rounded-4 border bg-white p-3 h-100">
-                                                            <h6 class="admin-section-title mb-3">{{ __('Request / response') }}</h6>
-                                                            <div class="small fw-semibold mb-2">{{ __('Request payload') }}</div>
-                                                            <pre class="small" style="white-space: pre-wrap; word-break: break-word; max-height: 150px; overflow:auto;">{{ json_encode($log->request_payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}</pre>
-                                                            <div class="small fw-semibold mb-2 mt-3">{{ __('Response payload') }}</div>
-                                                            <pre class="small mb-0" style="white-space: pre-wrap; word-break: break-word; max-height: 150px; overflow:auto;">{{ json_encode($log->response_payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}</pre>
-                                                        </div>
-                                                    </div>
+                                                <div class="p-3">
+                                                    <h6>{{ __('Log summary') }} #{{ $log->id }}</h6>
+                                                    <div>{{ __('Provider') }}: {{ $log->provider }}</div>
+                                                    <div>{{ __('Recipient') }}: {{ $log->recipient }}</div>
+                                                    <div>{{ __('Status') }}: {{ $logStatusLabels[$log->status] ?? __('Unknown') }}</div>
+                                                    @if($log->failure)<div>{{ $log->failure }}</div>@endif
                                                 </div>
                                             </td>
                                         </tr>

@@ -15,7 +15,11 @@ class SecurityHeaders
 
         $response->headers->set('X-Content-Type-Options', 'nosniff');
         $response->headers->set('X-Frame-Options', 'SAMEORIGIN');
-        if ($request->routeIs('account.email.confirm', 'account.email.commit')) {
+        $privateNotificationPage = in_array($request->method(), ['GET', 'HEAD'], true)
+            && $request->routeIs('admin.settings.notifications', 'admin.settings.notifications.logs',
+                'admin.settings.notifications.templates', 'admin.settings.notifications.automation',
+                'admin.settings.notifications.diagnostics', 'admin.settings.whatsapp');
+        if ($privateNotificationPage || $request->routeIs('account.email.confirm', 'account.email.commit')) {
             $response->headers->set('Referrer-Policy', 'no-referrer');
             $response->headers->set('Cache-Control', 'no-store, private');
         } else {

@@ -178,22 +178,12 @@
                         <div class="notification-subsection-head">
                             <div>
                                 <h4 class="mb-1">{{ __('Message preview') }}</h4>
-                                <div class="admin-helper-text">{{ __('Render the selected message with a real order so title, subject, and token replacements are all visible before sending.') }}</div>
+                                <div class="admin-helper-text">{{ __('Render the selected message using sample data only.') }}</div>
                             </div>
                             <span class="admin-chip">{{ __('Preview') }}</span>
                         </div>
 
                         <form method="GET" action="{{ route('admin.settings.notifications.templates') }}" class="row g-3 mb-4" data-submit-loading>
-                            <div class="col-md-3">
-                                <label class="form-label" for="notification_preview_order">{{ __('Order') }}</label>
-                                <select id="notification_preview_order" class="form-select" name="preview_order_id">
-                                    @foreach($recentOrders as $orderOption)
-                                        <option value="{{ $orderOption->id }}" @selected(($previewState['order_id'] ?? null) == $orderOption->id)>
-                                            {{ $orderOption->order_number }} — {{ $orderOption->customer_name ?: __('Guest') }}
-                                        </option>
-                                    @endforeach
-                                </select>
-                            </div>
                             <div class="col-md-3">
                                 <label class="form-label" for="notification_preview_event">{{ __('Event') }}</label>
                                 <select id="notification_preview_event" class="form-select" name="preview_event">
@@ -222,7 +212,7 @@
                                 <div class="admin-form-actions">
                                     <div class="admin-form-actions-copy">
                                         <div class="admin-form-actions-title">{{ __('Preview before sending') }}</div>
-                                        <div class="admin-form-actions-subtitle">{{ __('Render the selected message with real order data so the final copy and tokens look correct before a live send.') }}</div>
+                                        <div class="admin-form-actions-subtitle">{{ __('Render the selected message using sample data only.') }}</div>
                                     </div>
                                     <div class="admin-form-actions-buttons">
                                         <button type="submit" class="btn btn-primary d-inline-flex align-items-center gap-2" data-loading-text="{{ __('Rendering preview...') }}"><i class="mdi mdi-eye-outline"></i><span>{{ __('Render message preview') }}</span></button>
@@ -236,7 +226,7 @@
                                 <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-3">
                                     <div>
                                         <div class="fw-semibold">{{ __('Order') }}: {{ $previewOrder->order_number }}</div>
-                                        <div class="admin-helper-text">{{ $previewOrder->customer_name ?: __('Guest') }} • {{ $previewOrder->customer_email ?: $previewOrder->customer_phone ?: '—' }}</div>
+                                        <div class="admin-helper-text">{{ __('Sample data only') }}</div>
                                     </div>
                                     <span class="admin-chip">{{ $channels[$previewState['channel']]['label'] ?? ucfirst($previewState['channel']) }} / {{ strtoupper($previewState['locale']) }}</span>
                                 </div>
@@ -267,7 +257,7 @@
                                 </div>
                             </div>
                         @else
-                            <div class="admin-helper-text">{{ __('No order is available yet for preview. Create at least one order, then come back to render the message preview.') }}</div>
+                            <div class="admin-helper-text">{{ __('Sample preview unavailable.') }}</div>
                         @endif
                     </div>
                 </div>
@@ -296,7 +286,7 @@
                                 <select id="notification_test_order" class="form-select" name="order_id" required>
                                     @foreach($recentOrders as $orderOption)
                                         <option value="{{ $orderOption->id }}" @selected(($previewState['order_id'] ?? null) == $orderOption->id)>
-                                            {{ $orderOption->order_number }} — {{ $orderOption->customer_name ?: __('Guest') }}
+                                            {{ $orderOption->order_number }}
                                         </option>
                                     @endforeach
                                 </select>

@@ -197,7 +197,7 @@ $whatsApp = \Mockery::mock(WhatsAppServiceInterface::class);
     {
         $admin = $this->createSuperAdmin();
         $order = Order::query()->create([
-            'order_number' => 'NOTIFY-REDACT-001',
+            'order_number' => 'LC-20261129-RED001',
             'customer_name' => 'Synthetic Customer',
             'customer_email' => 'customer@example.test',
             'customer_phone' => '01000000000',
@@ -216,8 +216,8 @@ $whatsApp = \Mockery::mock(WhatsAppServiceInterface::class);
 
         $result = $this->actingAs($admin)->get(route('admin.settings.notifications.logs'));
         $result->assertOk()
-            ->assertSee('NOTIFY-REDACT-001')
-            ->assertSee(__('Notification content could not be rendered. Check the template before retrying.'))
+            ->assertSee('LC-20261129-RED001')
+            ->assertSee(__('Notification content could not be rendered; review the template.'))
             ->assertSee(route('admin.settings.notifications.retry-log', NotificationDispatchLog::query()->firstOrFail()))
             ->assertDontSee('/var/www/private', false)
             ->assertDontSee('token=secret', false);
@@ -309,7 +309,7 @@ $whatsApp = \Mockery::mock(WhatsAppServiceInterface::class);
 
         $response = $this->actingAs($admin)->get(route('admin.settings.notifications.diagnostics'));
         $response->assertOk()
-            ->assertSee(__('Notification content could not be rendered. Check the template before retrying.'))
+            ->assertSee(__('Notification content could not be rendered; review the template.'))
             ->assertSee(__('Channel health table'))
             ->assertSee('notification-diagnostics-scroll', false)
             ->assertSee('scope="row"', false)

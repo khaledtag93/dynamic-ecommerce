@@ -11,7 +11,8 @@ use App\Services\Commerce\NotificationActionSafetyService;
 use App\Services\Commerce\StoreSettingsService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\View\View;
+use App\Support\NotificationPrivacy;
+use Illuminate\Http\Response;
 
 class WhatsAppSettingsController extends Controller
 {
@@ -22,33 +23,22 @@ class WhatsAppSettingsController extends Controller
     ) {
     }
 
-    public function edit(Request $request): View
+    public function edit(Request $request): Response
     {
         $storeSettings = $this->settingsService->all();
 
+        $filters = NotificationPrivacy::filters($request, true);
         $logs = WhatsAppLog::query()
-            ->with('order:id,order_number,customer_name,customer_phone,grand_total,currency,status,delivery_status')
-            ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')))
-            ->when($request->filled('message_type'), fn ($query) => $query->where('message_type', $request->string('message_type')))
-            ->when($request->filled('search'), function ($query) use ($request) {
-                $term = mb_substr(trim((string) $request->string('search')), 0, 100);
-                $escapedTerm = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term);
-                $like = '%' . $escapedTerm . '%';
-
-                $query->where(function ($inner) use ($like) {
-                    $inner->where('phone', 'like', $like)
-                        ->orWhere('normalized_phone', 'like', $like)
-                        ->orWhere('template_name', 'like', $like)
-                        ->orWhere('provider_message_id', 'like', $like)
-                        ->orWhereHas('order', function ($orderQuery) use ($like) {
-                            $orderQuery->where('order_number', 'like', $like)
-                                ->orWhere('customer_name', 'like', $like);
-                        });
-                });
-            })
+            ->select(NotificationPrivacy::WHATSAPP_COLUMNS)
+            ->with('order:id,order_number')
+            ->when(isset($filters['log_id']), fn ($query) => $query->whereKey($filters['log_id']))
+            ->when(isset($filters['order_id']), fn ($query) => $query->where('order_id', $filters['order_id']))
+            ->when(isset($filters['status']), fn ($query) => $query->where('status', $filters['status']))
+            ->when(isset($filters['message_type']), fn ($query) => $query->where('message_type', $filters['message_type']))
             ->latest()
-            ->paginate(15)
-            ->withQueryString();
+            ->paginate(15, ['*'], 'page', $filters['page'] ?? 1)
+            ->appends(array_diff_key($filters, ['page' => true]))
+            ->through(NotificationPrivacy::whatsapp(...));
 
         $summary = [
             'total' => WhatsAppLog::query()->count(),
@@ -65,12 +55,12 @@ class WhatsAppSettingsController extends Controller
         ];
 
         $recentOrders = Order::query()
-            ->select('id', 'order_number', 'customer_name', 'status', 'delivery_status')
+            ->select('id', 'order_number')
             ->latest('id')
             ->limit(20)
-            ->get();
+            ->get()->map(NotificationPrivacy::orderOption(...));
 
-        return view('admin.settings.whatsapp', compact('storeSettings', 'logs', 'summary', 'messageTypeSummary', 'recentOrders'));
+        return response()->view('admin.settings.whatsapp', compact('storeSettings', 'logs', 'summary', 'messageTypeSummary', 'recentOrders', 'filters'), 200, NotificationPrivacy::HEADERS);
     }
 
     public function update(Request $request): RedirectResponse

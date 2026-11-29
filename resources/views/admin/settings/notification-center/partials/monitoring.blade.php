@@ -154,7 +154,7 @@
                                                 <div>
                                                     <div class="fw-semibold">{{ $job['name'] }}</div>
                                                     <div class="admin-helper-text">{{ __('Queue: :queue • Connection: :connection', ['queue' => $job['queue'] ?: 'default', 'connection' => $job['connection'] ?: '—']) }}</div>
-                                                    <div class="small text-danger mt-2 notification-diagnostics-exception-summary">{{ \App\Support\NotificationFailureSummary::forOperator($job['exception'] ?? null, 'failed') }}</div>
+                                                    <div class="small text-danger mt-2 notification-diagnostics-exception-summary">{{ $job['failure'] ?? __('Operation requires review.') }}</div>
                                                 </div>
                                                 <div class="text-end">
                                                     @if($job['is_notification_related'])

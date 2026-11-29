@@ -9,16 +9,15 @@ class WhatsAppWorkspaceClosureTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_whatsapp_log_search_is_bounded_and_escaped(): void
+    public function test_whatsapp_log_filters_reject_free_text_and_malformed_identifiers(): void
     {
-        $controller = file_get_contents(app_path('Http/Controllers/Admin/WhatsAppSettingsController.php'));
-
-        $this->assertStringContainsString(
-            'mb_substr(trim((string) $request->string(\'search\')), 0, 100)',
-            $controller
-        );
-        $this->assertStringContainsString("str_replace(['\\\\', '%', '_']", $controller);
-        $this->assertStringNotContainsString('"%{$term}%"', $controller);
+        $this->actingAs($this->createSuperAdmin());
+        foreach (['search' => 'private@example.test', 'log_id' => '%_',
+            'order_id' => str_repeat('9', 40), 'status' => ['failed']] as $key => $value) {
+            $response = $this->get(route('admin.settings.whatsapp', [$key => $value]));
+            $response->assertStatus(400)->assertSee(__('Invalid notification filters.'));
+            $this->assertStringNotContainsString('private@example.test', $response->getContent());
+        }
     }
 
     public function test_whatsapp_rate_limit_settings_are_validated_and_persisted(): void
@@ -70,7 +69,8 @@ class WhatsAppWorkspaceClosureTest extends TestCase
             'whatsappDuplicateWindow',
             'whatsappRateLimitWindow',
             'whatsappRateLimitAttempts',
-            'whatsappLogSearch',
+            'whatsappLogId',
+            'whatsappOrderId',
             'whatsappLogStatus',
             'whatsappLogMessageType',
         ] as $controlId) {

@@ -28,7 +28,7 @@
         <div class="caption">{{ __('Recent policy activity recorded by the automation workflow.') }}</div>
     </div>
     <div class="notification-metric-card">
-        <div class="eyebrow">{{ __('Recovered stale logs') }}</div>
+        <div class="eyebrow">{{ __('Historically marked recovery records') }}</div>
         <div class="value">{{ number_format($scanner['recovered_last_24h'] ?? 0) }}</div>
         <div class="caption">{{ __('Items recovered by the stale pending scanner during the last 24 hours.') }}</div>
     </div>
@@ -258,19 +258,18 @@
                     </div>
                     <div class="notification-list">
                         @forelse($scannerHistory as $scanItem)
-                            @php($scanMeta = (array) ($scanItem->meta ?? []))
                             <div class="notification-list-item">
                                 <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap">
                                     <div>
                                         <div class="fw-semibold">{{ $scanItem->action === 'manual_scanner_run' ? __('Manual run') : __('Scheduled run') }}</div>
                                         <div class="admin-helper-text">{{ optional($scanItem->created_at)->format('Y-m-d H:i') ?: '—' }}</div>
                                     </div>
-                                    <span class="badge bg-secondary">{{ __('Scanned: :count', ['count' => $scanMeta['scanned'] ?? 0]) }}</span>
+                                    <span class="badge bg-secondary">{{ __('Scanned: :count', ['count' => $scanItem->scanned]) }}</span>
                                 </div>
                                 <div class="row g-2 mt-1 small">
-                                    <div class="col-4"><div class="notification-mini-label">{{ __('Matched') }}</div><div class="fw-semibold">{{ $scanMeta['matched'] ?? 0 }}</div></div>
-                                    <div class="col-4"><div class="notification-mini-label">{{ __('Recovered') }}</div><div class="fw-semibold">{{ $scanMeta['recovered'] ?? 0 }}</div></div>
-                                    <div class="col-4"><div class="notification-mini-label">{{ __('By') }}</div><div class="fw-semibold">{{ optional($scanItem->adminUser)->name ?: __('System') }}</div></div>
+                                    <div class="col-4"><div class="notification-mini-label">{{ __('Matched') }}</div><div class="fw-semibold">{{ $scanItem->matched }}</div></div>
+                                    <div class="col-4"><div class="notification-mini-label">{{ __('Recovered') }}</div><div class="fw-semibold">{{ $scanItem->recovered }}</div></div>
+                                    <div class="col-4"><div class="notification-mini-label">{{ __('By') }}</div><div class="fw-semibold">{{ $scanItem->actor }}</div></div>
                                 </div>
                             </div>
                         @empty
@@ -282,24 +281,23 @@
                 <div class="notification-soft-card mb-3">
                     <div class="notification-subsection-head mb-3">
                         <div>
-                            <h5 class="mb-1">{{ __('Recovered stale logs') }}</h5>
-                            <div class="admin-helper-text">{{ __('Recent pending notifications that were recovered by the stale scanner rules.') }}</div>
+                            <h5 class="mb-1">{{ __('Historically marked recovery records') }}</h5>
+                            <div class="admin-helper-text">{{ __('Historical scanner markers; delivery is not confirmed.') }}</div>
                         </div>
                         <span class="badge rounded-pill text-bg-light border">{{ __('Recovery log') }}</span>
                     </div>
                     <div class="notification-list">
                         @forelse($staleRecoveredLogs as $recoveredLog)
-                            @php($recoveredMeta = (array) ($recoveredLog->meta ?? []))
                             <div class="notification-list-item">
                                 <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap">
                                     <div>
                                         <div class="fw-semibold">{{ optional($recoveredLog->order)->order_number ?? __('Unknown order') }}</div>
                                         <div class="admin-helper-text">{{ $channels[$recoveredLog->channel]['label'] ?? ucfirst($recoveredLog->channel) }} • {{ $events[$recoveredLog->event]['label'] ?? $recoveredLog->event }}</div>
                                     </div>
-                                    <span class="badge bg-{{ $statusColors[$recoveredLog->status] ?? 'secondary' }}">{{ $statusLabels[$recoveredLog->status] ?? ucfirst($recoveredLog->status) }}</span>
+                                    <span class="badge bg-{{ $statusColors[$recoveredLog->status] ?? 'secondary' }}">{{ $recoveredLog->outcome }}</span>
                                 </div>
-                                <div class="admin-helper-text mt-2">{{ __('Recovered at: :time', ['time' => optional($recoveredLog->updated_at)->format('Y-m-d H:i') ?: '—']) }}</div>
-                                <div class="small mt-2">{{ __('Rules applied: :rules', ['rules' => collect($recoveredMeta['stale_pending_rules'] ?? [])->pluck('name')->filter()->implode(', ') ?: __('No rule names recorded')]) }}</div>
+                                <div class="admin-helper-text mt-2">{{ __('Recorded at: :time', ['time' => optional($recoveredLog->updated_at)->format('Y-m-d H:i') ?: '—']) }}</div>
+                                <div class="small mt-2">{{ __('Rules applied: :rules', ['rules' => $recoveredLog->rule_count]) }}</div>
                             </div>
                         @empty
                             <div class="admin-helper-text">{{ __('No recovered stale logs yet.') }}</div>

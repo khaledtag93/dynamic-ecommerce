@@ -17,7 +17,8 @@ use App\Services\Commerce\NotificationActionSafetyService;
 use App\Services\Commerce\OrderNotificationService;
 use App\Services\Commerce\QueueRecoveryService;
 use App\Services\Commerce\StoreSettingsService;
-use Illuminate\Contracts\View\View;
+use App\Support\NotificationPrivacy;
+use Illuminate\Http\Response;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -39,34 +40,34 @@ class NotificationCenterController extends Controller
     ) {
     }
 
-    public function edit(Request $request): View
+    public function edit(Request $request): Response
     {
         return $this->renderProductionPage($request, 'overview');
     }
 
-    public function logs(Request $request): View
+    public function logs(Request $request): Response
     {
         return $this->renderProductionPage($request, 'logs');
     }
 
-    public function templates(Request $request): View
+    public function templates(Request $request): Response
     {
         return $this->renderProductionPage($request, 'templates');
     }
 
-    public function automation(Request $request): View
+    public function automation(Request $request): Response
     {
         return $this->renderProductionPage($request, 'automation');
     }
 
-    public function diagnostics(Request $request): View
+    public function diagnostics(Request $request): Response
     {
         return $this->renderProductionPage($request, 'diagnostics');
     }
 
-    protected function renderProductionPage(Request $request, string $page): View
+    protected function renderProductionPage(Request $request, string $page): Response
     {
-        return view('admin.settings.notification-center.'.$page, $this->buildProductionPageData($request, $page));
+        return response()->view('admin.settings.notification-center.'.$page, $this->buildProductionPageData($request, $page), 200, NotificationPrivacy::HEADERS);
     }
 
 
@@ -421,6 +422,7 @@ class NotificationCenterController extends Controller
 
     protected function buildViewData(Request $request): array
     {
+        $filters = NotificationPrivacy::filters($request);
         $this->notificationTemplateService->ensureDefaults();
         $this->notificationAutomationService->ensureDefaults();
 
@@ -461,21 +463,24 @@ class NotificationCenterController extends Controller
 
         if (Schema::hasTable('notification_dispatch_logs')) {
             $staleRecoveredLogs = NotificationDispatchLog::query()
-                ->with('order:id,order_number,customer_name')
+                ->select(NotificationPrivacy::DISPATCH_COLUMNS)
+                ->with('order:id,order_number')
                 ->where('meta->stale_pending_recovered', true)
                 ->latest('updated_at')
                 ->limit(8)
                 ->get();
 
             $dispatchQuery = NotificationDispatchLog::query()
-                ->with(['order:id,order_number,customer_name,customer_phone,customer_email', 'user:id,name,email'])
-                ->search((string) $request->string('search'))
-                ->when($request->filled('channel'), fn ($query) => $query->where('channel', $request->string('channel')))
-                ->when($request->filled('event'), fn ($query) => $query->where('event', $request->string('event')))
-                ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')))
+                ->select(NotificationPrivacy::DISPATCH_COLUMNS)
+                ->with('order:id,order_number')
+                ->when(isset($filters['log_id']), fn ($query) => $query->whereKey($filters['log_id']))
+                ->when(isset($filters['order_id']), fn ($query) => $query->where('order_id', $filters['order_id']))
+                ->when(isset($filters['channel']), fn ($query) => $query->where('channel', $filters['channel']))
+                ->when(isset($filters['event']), fn ($query) => $query->where('event', $filters['event']))
+                ->when(isset($filters['status']), fn ($query) => $query->where('status', $filters['status']))
                 ->latest('id');
 
-            $dispatchLogs = $dispatchQuery->paginate(12)->withQueryString();
+            $dispatchLogs = $dispatchQuery->paginate(12, ['*'], 'page', $filters['page'] ?? 1)->appends(array_diff_key($filters, ['page' => true]))->through(NotificationPrivacy::dispatch(...));
 
             $summary['dispatch_total'] = (int) NotificationDispatchLog::query()->count();
             $summary['dispatch_sent'] = (int) NotificationDispatchLog::query()->where('status', NotificationDispatchLog::STATUS_SENT)->count();
@@ -483,7 +488,8 @@ class NotificationCenterController extends Controller
             $summary['dispatch_pending'] = (int) NotificationDispatchLog::query()->where('status', NotificationDispatchLog::STATUS_PENDING)->count();
 
             $failedDispatchLogs = NotificationDispatchLog::query()
-                ->with('order:id,order_number,customer_name')
+                ->select(NotificationPrivacy::DISPATCH_COLUMNS)
+                ->with('order:id,order_number')
                 ->whereIn('status', [NotificationDispatchLog::STATUS_FAILED, NotificationDispatchLog::STATUS_SKIPPED])
                 ->latest('id')
                 ->limit(8)
@@ -492,7 +498,8 @@ class NotificationCenterController extends Controller
 
         if (Schema::hasTable('whatsapp_logs')) {
             $failedWhatsAppLogs = WhatsAppLog::query()
-                ->with('order:id,order_number,customer_name,customer_phone')
+                ->select(NotificationPrivacy::WHATSAPP_COLUMNS)
+                ->with('order:id,order_number')
                 ->whereIn('status', [WhatsAppLog::STATUS_FAILED, WhatsAppLog::STATUS_SKIPPED])
                 ->latest('id')
                 ->limit(8)
@@ -501,13 +508,15 @@ class NotificationCenterController extends Controller
 
         if (Schema::hasTable('admin_activity_logs')) {
             $activityTimeline = AdminActivityLog::query()
-                ->with('adminUser:id,name,email')
+                ->select(NotificationPrivacy::ACTIVITY_COLUMNS)
+                ->whereIn('type', NotificationPrivacy::ACTIVITY_TYPES)
+                ->whereIn('action', NotificationPrivacy::ACTIONS)
                 ->latest('id')
                 ->limit(20)
                 ->get();
 
             $scannerHistory = AdminActivityLog::query()
-                ->with('adminUser:id,name,email')
+                ->select(NotificationPrivacy::ACTIVITY_COLUMNS)
                 ->where('type', 'notification_automation')
                 ->whereIn('action', ['manual_scanner_run', 'scheduled_scanner_run'])
                 ->latest('id')
@@ -515,29 +524,18 @@ class NotificationCenterController extends Controller
                 ->get();
         }
 
-        $previewOrder = Order::query()
-            ->with('user:id,name,email')
-            ->when($request->filled('preview_order_id'), fn ($query) => $query->whereKey((int) $request->integer('preview_order_id')))
-            ->latest('id')
-            ->first();
-
-        if (! $previewOrder) {
-            $previewOrder = Order::query()->with('user:id,name,email')->latest('id')->first();
-        }
-
+        $previewOrder = NotificationPrivacy::previewOrder();
         $previewState = [
-            'order_id' => $previewOrder?->id,
-            'event' => (string) ($request->string('preview_event') ?: OrderNotificationService::EVENT_STATUS_UPDATED),
-            'channel' => (string) ($request->string('preview_channel') ?: 'email'),
-            'locale' => (string) ($request->string('preview_locale') ?: ($previewOrder ? $this->notificationTemplateService->resolveLocaleForOrder($previewOrder) : 'ar')),
+            'event' => $filters['preview_event'] ?? OrderNotificationService::EVENT_STATUS_UPDATED,
+            'channel' => $filters['preview_channel'] ?? 'email',
+            'locale' => $filters['preview_locale'] ?? 'ar',
         ];
+        $preview = $this->notificationTemplateService->renderForOrder($previewOrder, $previewState['event'], $previewState['channel'], $previewState['locale']);
+        unset($preview['template']);
 
-        $preview = $previewOrder
-            ? $this->notificationTemplateService->renderForOrder($previewOrder, $previewState['event'], $previewState['channel'], $previewState['locale'])
-            : null;
-
-        $monitoring = $this->queueMonitoringService->dashboard();
+        $monitoring = NotificationPrivacy::monitoring($this->queueMonitoringService->dashboard());
         $automation = $this->notificationAutomationService->dashboard();
+        $automation['recent_escalations'] = collect($automation['recent_escalations'] ?? [])->map(NotificationPrivacy::dispatch(...));
 
         return [
             'settings' => $settings,
@@ -581,25 +579,20 @@ class NotificationCenterController extends Controller
             ],
             'summary' => $summary,
             'dispatchLogs' => $dispatchLogs,
-            'failedDispatchLogs' => $failedDispatchLogs,
-            'failedWhatsAppLogs' => $failedWhatsAppLogs,
-            'activityTimeline' => $activityTimeline,
+            'failedDispatchLogs' => $failedDispatchLogs->map(NotificationPrivacy::dispatch(...)),
+            'failedWhatsAppLogs' => $failedWhatsAppLogs->map(NotificationPrivacy::whatsapp(...)),
+            'activityTimeline' => $activityTimeline->map(NotificationPrivacy::activity(...)),
             'templateMatrix' => $this->notificationTemplateService->groupedTemplates(),
-            'recentOrders' => Order::query()->latest('id')->limit(20)->get(['id', 'order_number', 'customer_name', 'customer_email', 'customer_phone']),
+            'recentOrders' => Order::query()->latest('id')->limit(20)->get(['id', 'order_number'])->map(NotificationPrivacy::orderOption(...)),
             'previewOrder' => $previewOrder,
             'previewState' => $previewState,
             'preview' => $preview,
             'monitoring' => $monitoring,
             'automation' => $automation,
             'automationRules' => $automation['rules'] ?? collect(),
-            'scannerHistory' => $scannerHistory,
-            'staleRecoveredLogs' => $staleRecoveredLogs,
-            'filters' => [
-                'search' => (string) $request->string('search'),
-                'channel' => (string) $request->string('channel'),
-                'event' => (string) $request->string('event'),
-                'status' => (string) $request->string('status'),
-            ],
+            'scannerHistory' => $scannerHistory->map(NotificationPrivacy::activity(...)),
+            'staleRecoveredLogs' => $staleRecoveredLogs->map(NotificationPrivacy::dispatch(...)),
+            'filters' => $filters,
         ];
     }
 
