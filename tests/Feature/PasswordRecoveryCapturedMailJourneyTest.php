@@ -116,7 +116,7 @@ class PasswordRecoveryCapturedMailJourneyTest extends TestCase
     {
         $placeholder = 'flowra-reset-placeholder';
         $route = route('password.reset', ['token' => $placeholder], false);
-        $pattern = '~^'.str_replace($placeholder, '([^/]+)', preg_quote($route, '~')).'$~D';
+        $pattern = '~^'.str_replace(preg_quote($placeholder, '~'), '([^/]+)', preg_quote($route, '~')).'$~D';
         $expected = parse_url(config('app.url'));
         $this->assertTrue(is_array($expected) && isset($expected['scheme'], $expected['host']), 'Test origin must be configured.');
 
