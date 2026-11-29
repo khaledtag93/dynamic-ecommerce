@@ -74,7 +74,7 @@ class CommonNotificationRecoveryContainmentTest extends TestCase
         foreach (['pending', 'sent', 'failed', 'skipped'] as $status) {
             foreach ([[], ['outcome' => 'unknown'], ['test_send' => true], ['duplicate_guard' => true]] as $meta) {
                 $log = $this->log($order, $status, $meta);
-                $before = $log->getRawOriginal();
+                $before = $log->fresh()->getRawOriginal();
                 $this->assertFalse($guard->inspectDispatchRetry($log)['allowed']);
                 $this->assertFalse($service->retryDispatchLog($log)['ok']);
                 $automation->executeForDispatch($log, true);
