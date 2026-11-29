@@ -11,6 +11,8 @@ class NotificationDispatchLog extends Model
 {
     use HasFactory;
 
+    public const RECOVERY_PAUSED = 'common_recovery_paused';
+
     public const STATUS_PENDING = 'pending';
     public const STATUS_SENT = 'sent';
     public const STATUS_FAILED = 'failed';
@@ -46,6 +48,30 @@ class NotificationDispatchLog extends Model
         'failed_at' => 'datetime',
         'retried_at' => 'datetime',
     ];
+
+    public function outcomeLabel(): string
+    {
+        if ($this->status === self::STATUS_PENDING && data_get($this->meta, 'stale_review_at')) {
+            return __('Outcome unknown; review required');
+        }
+
+        if (data_get($this->meta, 'test_send') || data_get($this->payload, 'test_send')) {
+            return __('Test attempt; delivery unconfirmed');
+        }
+
+        return match (data_get($this->meta, 'outcome_version') === 1 ? data_get($this->meta, 'outcome') : null) {
+            'transport_accepted' => __('Accepted by transport (not delivery confirmation)'),
+            'in_app_recorded' => __('In-app recorded'),
+            'dispatch_requested' => __('Dispatch requested; delivery unconfirmed'),
+            'in_flight' => data_get($this->meta, 'stale_review_at')
+                ? __('Outcome unknown; review required') : __('Legacy or pending outcome; delivery unconfirmed'),
+            'unknown' => __('Outcome unknown; review required'),
+            'duplicate_skipped', 'policy_blocked', 'not_sent_skipped' => __('Skipped; resend paused'),
+            default => data_get($this->meta, 'stale_review_at')
+                ? __('Outcome unknown; review required')
+                : __('Legacy or pending outcome; delivery unconfirmed'),
+        };
+    }
 
     public function order(): BelongsTo
     {

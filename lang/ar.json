@@ -6137,5 +6137,18 @@
     "Resend confirmation email": "إعادة إرسال رسالة التأكيد",
     "Cancel email change": "إلغاء تغيير البريد الإلكتروني",
     "Current email address": "عنوان البريد الإلكتروني الحالي",
-    "No pending email change is available.": "لا يوجد طلب تغيير بريد إلكتروني معلق."
+    "No pending email change is available.": "لا يوجد طلب تغيير بريد إلكتروني معلق.",
+    "Accepted by transport (not delivery confirmation)": "تم قبول الرسالة من وسيلة الإرسال (ليس تأكيد الوصول)",
+    "Dispatch requested; delivery unconfirmed": "تم طلب الإرسال؛ الوصول غير مؤكد",
+    "In-app recorded": "تم تسجيل الإشعار داخل التطبيق",
+    "Legacy or pending outcome; delivery unconfirmed": "نتيجة قديمة أو معلقة؛ الوصول غير مؤكد",
+    "Local review activity recorded. No notification was resent.": "تم تسجيل نشاط مراجعة محلي. لم يعد إرسال أي إشعار.",
+    "Needs review: :reviewed (no resend)": "يلزم مراجعة :reviewed (بدون إعادة إرسال)",
+    "Notification resend is paused for safety. Review the original attempt.": "تم إيقاف إعادة إرسال الإشعارات مؤقتًا للأمان. راجع المحاولة الأصلية.",
+    "Only local review activity is allowed. No notification will be resent.": "يسمح فقط بتسجيل نشاط مراجعة محلي. لن يعاد إرسال أي إشعار.",
+    "Outcome unknown; review required": "النتيجة غير معروفة؛ يلزم المراجعة",
+    "Resend paused": "إعادة الإرسال متوقفة",
+    "Scanner review completed. Scanned: :scanned | Needs review: :reviewed | Recovered: :recovered": "اكتملت المراجعة. تم فحص :scanned | يلزم مراجعة :reviewed | تمت استعادة :recovered",
+    "Skipped; resend paused": "تم التخطي؛ إعادة الإرسال متوقفة",
+    "Test attempt; delivery unconfirmed": "محاولة اختبار؛ الوصول غير مؤكد"
 }

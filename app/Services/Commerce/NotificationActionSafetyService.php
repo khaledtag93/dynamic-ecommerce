@@ -13,38 +13,8 @@ class NotificationActionSafetyService
 {
     public function inspectDispatchRetry(NotificationDispatchLog $log): array
     {
-        if (! $log->order) {
-            return $this->deny('missing_order', __('The related order is missing, so this dispatch cannot be retried safely.'));
-        }
-
-        if (! in_array($log->status, [NotificationDispatchLog::STATUS_FAILED, NotificationDispatchLog::STATUS_SKIPPED], true)) {
-            return $this->deny('invalid_status', __('Only failed or skipped dispatch logs can be retried safely.'));
-        }
-
-        if ($log->retried_at && $log->retried_at->gte(now()->subMinutes(2))) {
-            return $this->deny('cooldown_active', __('A retry was already requested very recently for this dispatch log.'));
-        }
-
-        $retryCount = (int) data_get($log->meta, 'retry_count', 0);
-        if ($retryCount >= 3) {
-            return $this->deny('retry_limit_reached', __('This dispatch log already reached the safe retry limit for operator-triggered sends.'));
-        }
-
-        if (Schema::hasTable('notification_dispatch_logs')) {
-            $activeRetry = NotificationDispatchLog::query()
-                ->where('retry_of_id', $log->id)
-                ->whereIn('status', [NotificationDispatchLog::STATUS_PENDING, NotificationDispatchLog::STATUS_SENT])
-                ->where('created_at', '>=', now()->subMinutes(5))
-                ->exists();
-
-            if ($activeRetry) {
-                return $this->deny('retry_already_active', __('A newer retry attempt is already active for this dispatch log.'));
-            }
-        }
-
-        return $this->allow([
-            'reason_code' => 'dispatch_retry_allowed',
-        ]);
+        return $this->deny(NotificationDispatchLog::RECOVERY_PAUSED,
+            __('Notification resend is paused for safety. Review the original attempt.'));
     }
 
     public function inspectWhatsAppRetry(WhatsAppLog $log): array

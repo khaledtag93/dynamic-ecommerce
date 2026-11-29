@@ -3,17 +3,11 @@
 namespace App\Services\Commerce;
 
 use App\Services\System\OutboundDeliveryPolicy;
-use App\Services\System\OutboundDeliveryBlocked;
 use App\Contracts\Services\WhatsAppServiceInterface;
-use App\Mail\OrderUpdateMail;
 use App\Models\NotificationAutomationRule;
 use App\Models\NotificationDispatchLog;
 use App\Models\Order;
-use App\Models\WhatsAppLog;
-use App\Notifications\DeliveryStatusUpdatedNotification;
-use App\Notifications\OrderStatusChangedNotification;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 class NotificationAutomationService
@@ -119,199 +113,128 @@ class NotificationAutomationService
 
     public function executeForDispatch(?NotificationDispatchLog $log, bool $manual = false, ?string $triggerStatus = null): array
     {
-        if (! $log || ! Schema::hasTable('notification_automation_rules')) {
+        if (! $log?->exists || ! Schema::hasTable('notification_automation_rules')
+            || ! Schema::hasTable('notification_dispatch_logs')) {
             return [];
         }
 
-        $order = $log->order;
-        if (! $order) {
-            return [];
-        }
-
-        $currentMeta = (array) ($log->meta ?? []);
-        $resolvedTriggerStatus = $triggerStatus ?: $log->status;
-        $processedTriggers = array_values(array_filter((array) ($currentMeta['automation_processed_triggers'] ?? [])));
-
-        if (($currentMeta['automation_processed'] ?? false) && empty($processedTriggers)) {
-            $processedTriggers = [$log->status];
-        }
-
-        if (! $manual && in_array($resolvedTriggerStatus, $processedTriggers, true)) {
-            return [];
-        }
-
-        $attemptCount = ((int) ($currentMeta['retry_count'] ?? 0)) + 1;
-
-        $rules = NotificationAutomationRule::query()
-            ->where('is_active', true)
-            ->where(function ($query) use ($log) {
-                $query->whereNull('event')->orWhere('event', $log->event);
-            })
-            ->where('trigger_status', $resolvedTriggerStatus)
-            ->where(function ($query) use ($log) {
-                $query->whereNull('source_channel')->orWhere('source_channel', $log->channel);
-            })
-            ->where('max_attempts', '>=', $attemptCount)
-            ->orderBy('escalation_level')
-            ->orderBy('sort_order')
-            ->orderBy('id')
-            ->get()
-            ->filter(function (NotificationAutomationRule $rule) use ($log, $manual) {
-                if ($manual) {
-                    return true;
-                }
-
-                $delayMinutes = max(0, (int) $rule->delay_minutes);
-                if ($delayMinutes === 0) {
-                    return true;
-                }
-
-                $referenceTime = $log->attempted_at ?: $log->created_at;
-
-                return $referenceTime ? $referenceTime->lte(now()->subMinutes($delayMinutes)) : true;
-            })
-            ->values();
-
-        $executed = [];
-
-        foreach ($rules as $rule) {
-            if (! $manual && ! $this->passesSafetyLimits($rule, $log)) {
-                Log::info('Notification automation rule skipped by safety limits.', [
-                    'notification_dispatch_log_id' => $log->id,
-                    'notification_automation_rule_id' => $rule->id,
-                    'rule_name' => $rule->name,
-                ]);
-
-                $executed[] = [
-                    'rule_id' => $rule->id,
-                    'name' => $rule->name,
-                    'action_type' => $rule->action_type,
-                    'result' => 'skipped_by_safety_limit',
-                ];
-
-                continue;
+        return DB::transaction(function () use ($log, $manual, $triggerStatus): array {
+            // Order lock serializes review activity limits across this order.
+            // Recheck the dispatch after acquiring the lock; never use stale
+            // route-bound state to decide whether an attempt needs review.
+            $order = Order::query()->lockForUpdate()->find($log->order_id);
+            $current = NotificationDispatchLog::query()->lockForUpdate()->find($log->id);
+            if (! $order || ! $current || (int) $current->order_id !== (int) $order->id
+                || data_get($current->meta, 'test_send') || data_get($current->payload, 'test_send')
+                || data_get($current->meta, 'duplicate_guard')
+                || $current->error_message === OutboundDeliveryPolicy::BLOCKED) {
+                return [];
             }
-            $result = $this->applyRule($rule, $log, $order, $manual);
 
-            $executed[] = [
-                'rule_id' => $rule->id,
-                'name' => $rule->name,
-                'action_type' => $rule->action_type,
-                'result' => $result,
-            ];
-        }
+            $trigger = $triggerStatus ?? $current->status;
+            if ($trigger === NotificationAutomationRule::TRIGGER_PENDING_STALE) {
+                $delay = $this->staleReviewDelay();
+                $reference = $current->attempted_at ?? $current->created_at;
+                if ($current->status !== NotificationDispatchLog::STATUS_PENDING
+                    || $delay === null || ! $reference || $reference->gt(now()->subMinutes($delay))
+                    || data_get($current->meta, 'stale_review_at')) {
+                    return [];
+                }
+            } elseif ($trigger !== $current->status || ! in_array($trigger, [
+                NotificationDispatchLog::STATUS_FAILED, NotificationDispatchLog::STATUS_SKIPPED,
+            ], true)) {
+                return [];
+            }
 
-        $executedActions = collect($executed)->filter(fn (array $item) => ($item['result'] ?? null) !== 'skipped_by_safety_limit')->values()->all();
+            $meta = (array) $current->meta;
+            $reviewed = (array) ($meta['review_activity_rule_ids'] ?? []);
+            $rules = NotificationAutomationRule::query()
+                ->where('is_active', true)
+                ->where(fn ($q) => $q->whereNull('event')->orWhere('event', $current->event))
+                ->where('trigger_status', $trigger)
+                ->where(fn ($q) => $q->whereNull('source_channel')->orWhere('source_channel', $current->channel))
+                ->where('max_attempts', '>=', ((int) ($meta['retry_count'] ?? 0)) + 1)
+                ->orderBy('escalation_level')->orderBy('sort_order')->orderBy('id')->get();
+            $executed = [];
+            foreach ($rules as $rule) {
+                $reference = $current->attempted_at ?? $current->created_at;
+                if ($reference && $reference->gt(now()->subMinutes(max(0, (int) $rule->delay_minutes)))) {
+                    continue;
+                }
+                if ($rule->action_type !== NotificationAutomationRule::ACTION_CREATE_ACTIVITY) {
+                    $result = NotificationDispatchLog::RECOVERY_PAUSED;
+                } elseif (in_array($rule->id, $reviewed, true) || ! $this->passesSafetyLimits($rule, $current)) {
+                    continue;
+                } else {
+                    $result = $this->applyRule($rule, $current, $order, $manual);
+                    if ($result === 'activity_created') {
+                        $reviewed[] = $rule->id;
+                    }
+                }
+                $executed[] = ['rule_id' => $rule->id, 'name' => $rule->name,
+                    'action_type' => $rule->action_type, 'result' => $result];
+            }
 
-        if (empty($executedActions)) {
-            return [];
-        }
+            if ($reviewed !== (array) ($meta['review_activity_rule_ids'] ?? [])) {
+                $meta['review_activity_rule_ids'] = $reviewed;
+            }
+            if ($trigger === NotificationAutomationRule::TRIGGER_PENDING_STALE) {
+                $meta['stale_review_at'] = now()->toDateTimeString();
+                $executed[] = ['result' => 'needs_review'];
+                // Keep pending and its timestamps: the original claimant may
+                // still record its actual outcome. No ownership transfer.
+            }
+            if ($meta !== (array) $current->meta) {
+                $current->forceFill(['meta' => $meta])->saveOrFail();
+            }
 
-        $processedTriggers[] = $resolvedTriggerStatus;
-        $meta = array_merge($currentMeta, [
-            'automation_processed' => true,
-            'automation_processed_at' => now()->toDateTimeString(),
-            'automation_processed_triggers' => array_values(array_unique($processedTriggers)),
-            'automation_run' => [
-                'manual' => $manual,
-                'trigger_status' => $resolvedTriggerStatus,
-                'rules' => $executedActions,
-                'skipped_rules' => collect($executed)->filter(fn (array $item) => ($item['result'] ?? null) === 'skipped_by_safety_limit')->values()->all(),
-            ],
-        ]);
-
-        $log->forceFill(['meta' => $meta])->save();
-
-        return $executed;
+            return $executed;
+        });
     }
 
+    private function staleReviewDelay(): ?int
+    {
+        // Wait until all configured stale-review delays have elapsed so a
+        // one-time review marker cannot suppress a later local activity rule.
+        $delay = NotificationAutomationRule::query()->where('is_active', true)
+            ->where('trigger_status', NotificationAutomationRule::TRIGGER_PENDING_STALE)
+            ->max('delay_minutes');
 
+        return $delay === null ? null : max(0, (int) $delay);
+    }
 
     public function scanStalePending(bool $manual = false, int $limit = 100): array
     {
+        $summary = ['scanned' => 0, 'matched' => 0, 'recovered' => 0, 'reviewed' => 0, 'logs' => []];
         if (! Schema::hasTable('notification_automation_rules') || ! Schema::hasTable('notification_dispatch_logs')) {
-            return [
-                'scanned' => 0,
-                'matched' => 0,
-                'recovered' => 0,
-                'logs' => [],
-            ];
+            return $summary;
         }
-
-        $minDelay = (int) NotificationAutomationRule::query()
-            ->where('is_active', true)
-            ->where('trigger_status', NotificationAutomationRule::TRIGGER_PENDING_STALE)
-            ->min('delay_minutes');
-
-        if ($minDelay < 0) {
-            $minDelay = 0;
+        $delay = $this->staleReviewDelay();
+        if ($delay === null) {
+            return $summary;
         }
-
-        $query = NotificationDispatchLog::query()
-            ->with('order:id,order_number,customer_name,customer_email,customer_phone,user_id')
-            ->where('status', NotificationDispatchLog::STATUS_PENDING)
-            ->where(function ($q) use ($minDelay) {
-                $q->where('attempted_at', '<=', now()->subMinutes($minDelay))
-                    ->orWhere(function ($nested) use ($minDelay) {
-                        $nested->whereNull('attempted_at')
-                            ->where('created_at', '<=', now()->subMinutes($minDelay));
-                    });
-            })
-            ->orderBy('attempted_at')
-            ->orderBy('id')
-            ->limit($limit);
-
-        $logs = $query->get();
-        $recovered = 0;
-        $matched = 0;
-        $items = [];
+        $cutoff = now()->subMinutes($delay);
+        $logs = NotificationDispatchLog::query()->where('status', NotificationDispatchLog::STATUS_PENDING)
+            ->whereNull('meta->stale_review_at')
+            ->whereNotNull('order_id')
+            ->where(fn ($q) => $q->whereNull('meta->test_send')->orWhere('meta->test_send', false))
+            ->where(fn ($q) => $q->whereNull('payload->test_send')->orWhere('payload->test_send', false))
+            ->where(fn ($q) => $q->whereNull('meta->duplicate_guard')->orWhere('meta->duplicate_guard', false))
+            ->where(fn ($q) => $q->whereNull('error_message')->orWhere('error_message', '!=', OutboundDeliveryPolicy::BLOCKED))
+            ->where(fn ($q) => $q->where('attempted_at', '<=', $cutoff)
+                ->orWhere(fn ($q) => $q->whereNull('attempted_at')->where('created_at', '<=', $cutoff)))
+            ->orderBy('attempted_at')->orderBy('id')->limit(max(1, $limit))->get();
 
         foreach ($logs as $log) {
             $executed = $this->executeForDispatch($log, $manual, NotificationAutomationRule::TRIGGER_PENDING_STALE);
-
-            $executedActions = collect($executed)->filter(fn (array $item) => ($item['result'] ?? null) !== 'skipped_by_safety_limit')->values()->all();
-
-        if (empty($executedActions)) {
-                $items[] = [
-                    'log_id' => $log->id,
-                    'order_number' => $log->order?->order_number,
-                    'status' => 'no_rule_matched',
-                ];
-
-                continue;
-            }
-
-            $matched++;
-            $recovered++;
-
-            $meta = array_merge((array) ($log->meta ?? []), [
-                'stale_pending_recovered' => true,
-                'stale_pending_recovered_at' => now()->toDateTimeString(),
-                'stale_pending_manual_scan' => $manual,
-                'stale_pending_rules' => $executed,
-            ]);
-
-            $log->forceFill([
-                'status' => NotificationDispatchLog::STATUS_FAILED,
-                'failed_at' => now(),
-                'error_message' => $log->error_message ?: __('Recovered by stale pending scanner after timeout.'),
-                'meta' => $meta,
-            ])->save();
-
-            $items[] = [
-                'log_id' => $log->id,
-                'order_number' => $log->order?->order_number,
-                'status' => 'recovered',
-                'rules' => collect($executed)->pluck('name')->filter()->values()->all(),
-            ];
+            $summary['scanned']++;
+            $review = in_array('needs_review', array_column($executed, 'result'), true);
+            $summary['matched'] += collect($executed)->contains(fn ($item) => isset($item['rule_id'])) ? 1 : 0;
+            $summary['reviewed'] += $review ? 1 : 0;
+            $summary['logs'][] = ['log_id' => $log->id, 'status' => $review ? 'needs_review' : 'unchanged'];
         }
 
-        return [
-            'scanned' => $logs->count(),
-            'matched' => $matched,
-            'recovered' => $recovered,
-            'logs' => $items,
-        ];
+        return $summary;
     }
 
     public function scannerDashboard(): array
@@ -391,150 +314,64 @@ class NotificationAutomationService
             return false;
         }
 
-        return true;
+        if (! Schema::hasTable('admin_activity_logs')) {
+            return false;
+        }
+        $activities = \App\Models\AdminActivityLog::query()
+            ->where('type', 'notification_escalation')
+            ->where('subject_id', $log->order_id)
+            ->where('meta->event', $log->event)
+            ->where('meta->automation_rule_id', $rule->id);
+        if ((clone $activities)->where('meta->notification_dispatch_log_id', $log->id)->exists()) {
+            return false; // Also respect pre-B1 local activities.
+        }
+        if ($cooldownMinutes > 0 && (clone $activities)->where('created_at', '>=', now()->subMinutes($cooldownMinutes))->exists()) {
+            return false;
+        }
+
+        return (clone $activities)->where('created_at', '>=', now()->subMinutes($windowMinutes))->count()
+            + (clone $base)->where('created_at', '>=', now()->subMinutes($windowMinutes))->count() < $maxRuns
+            && (clone $activities)->where('created_at', '>=', now()->subDay())->count()
+            + (clone $base)->where('created_at', '>=', now()->subDay())->count() < $dailyLimit;
     }
 
     protected function applyRule(NotificationAutomationRule $rule, NotificationDispatchLog $log, Order $order, bool $manual = false): string
     {
-        return match ($rule->action_type) {
-            NotificationAutomationRule::ACTION_RETRY_SAME_CHANNEL => $this->sendUsingChannel($order, $log->event, $log->channel, $log->message, $log->title, $rule, $manual),
-            NotificationAutomationRule::ACTION_FALLBACK_CHANNEL => $this->sendUsingChannel($order, $log->event, (string) $rule->target_channel, $log->message, $log->title, $rule, $manual),
-            NotificationAutomationRule::ACTION_NOTIFY_ADMIN_EMAIL => $this->notifyAdminEmail($rule, $log, $order),
-            NotificationAutomationRule::ACTION_CREATE_ACTIVITY => $this->createActivity($rule, $log, $order),
-            default => 'unsupported_action',
-        };
-    }
+        if ($rule->action_type === NotificationAutomationRule::ACTION_CREATE_ACTIVITY) {
+            return $this->createActivity($rule, $log, $order);
+        }
 
-    protected function sendUsingChannel(Order $order, string $event, string $channel, string $message, string $title, NotificationAutomationRule $rule, bool $manual = false): string
-    {
+        $channel = match ($rule->action_type) {
+            NotificationAutomationRule::ACTION_RETRY_SAME_CHANNEL => $log->channel,
+            NotificationAutomationRule::ACTION_FALLBACK_CHANNEL => (string) $rule->target_channel,
+            NotificationAutomationRule::ACTION_NOTIFY_ADMIN_EMAIL => 'email',
+            default => null,
+        };
+        if ($channel === null) {
+            return 'unsupported_action';
+        }
         if (in_array($channel, ['email', 'whatsapp'], true) && ! app(OutboundDeliveryPolicy::class)->allowsDelivery($channel)) {
             return OutboundDeliveryPolicy::BLOCKED;
         }
 
-        $rendered = $this->notificationTemplateService->renderForOrder($order, $event, $channel, null, [
-            'custom_message' => $message,
-        ]);
+        return NotificationDispatchLog::RECOVERY_PAUSED;
+    }
 
-        $channelTitle = (string) ($rendered['subject'] ?: $title ?: __('Order update'));
-        $channelBody = (string) ($rendered['body'] ?: $message);
-
-        $log = NotificationDispatchLog::query()->create([
-            'order_id' => $order->id,
-            'user_id' => $order->user_id,
-            'event' => $event,
-            'channel' => $channel,
-            'status' => NotificationDispatchLog::STATUS_PENDING,
-            'title' => $title ?: __('Automation escalation'),
-            'message' => $channelBody,
-            'recipient' => $channel === 'email' ? ($order->customer_email ?: $order->user?->email) : ($order->customer_phone ?: $order->user?->phone),
-            'provider' => $channel,
-            'attempted_at' => now(),
-            'meta' => [
-                'automation_rule_id' => $rule->id,
-                'automation_rule_name' => $rule->name,
-                'automation_manual' => $manual,
-                'automation_run' => true,
-                'escalation_level' => $rule->escalation_level,
-            ],
-        ]);
-
-        try {
-            if ($channel === 'database') {
-                if (! $order->user) {
-                    throw new \RuntimeException('Order user is missing for database notification.');
-                }
-
-                match ($event) {
-                    OrderNotificationService::EVENT_DELIVERY_UPDATED => $order->user->notify(new DeliveryStatusUpdatedNotification($order)),
-                    default => $order->user->notify(new OrderStatusChangedNotification($order, $channelBody)),
-                };
-            } elseif ($channel === 'email') {
-                $email = trim((string) ($order->customer_email ?: $order->user?->email ?: ''));
-                if ($email === '') {
-                    throw new \RuntimeException('Order customer email is missing.');
-                }
-
-                Mail::to($email)->send(new OrderUpdateMail($order, $event, $channelTitle, $channelBody));
-            } elseif ($channel === 'whatsapp') {
-                if (blank($order->customer_phone) && blank($order->user?->phone ?? null)) {
-                    throw new \RuntimeException('Order customer phone is missing.');
-                }
-
-                $whatsAppLog = match ($event) {
-                    OrderNotificationService::EVENT_STATUS_UPDATED,
-                    OrderNotificationService::EVENT_CANCELLED => $this->whatsAppService->sendOrderStatusUpdate($order),
-                    OrderNotificationService::EVENT_DELIVERY_UPDATED => $this->whatsAppService->sendDeliveryUpdate($order),
-                    default => throw new \RuntimeException('WhatsApp fallback is not configured for this event.'),
-                };
-
-                if (! $whatsAppLog || $whatsAppLog->status !== WhatsAppLog::STATUS_SENT) {
-                    throw new \RuntimeException(
-                        $whatsAppLog?->error_message ?: __('WhatsApp automation delivery did not complete successfully.')
-                    );
-                }
-            } else {
-                throw new \RuntimeException('Unsupported fallback channel.');
-            }
-
-            $log->forceFill([
-                'status' => NotificationDispatchLog::STATUS_SENT,
-                'sent_at' => now(),
-            ])->save();
-
-            return 'sent';
-        } catch (OutboundDeliveryBlocked $e) {
-            $log->forceFill([
-                'status' => NotificationDispatchLog::STATUS_SKIPPED,
-                'error_message' => OutboundDeliveryPolicy::BLOCKED,
-                'sent_at' => null,
-            ])->save();
-
-            return OutboundDeliveryPolicy::BLOCKED;
-        } catch (\Throwable $e) {
-            $log->forceFill([
-                'status' => NotificationDispatchLog::STATUS_FAILED,
-                'failed_at' => now(),
-                'error_message' => $e->getMessage(),
-            ])->save();
-
-            return 'failed: '.$e->getMessage();
-        }
+    protected function sendUsingChannel(Order $order, string $event, string $channel, string $message, string $title, NotificationAutomationRule $rule, bool $manual = false): string
+    {
+        return in_array($channel, ['email', 'whatsapp'], true) && ! app(OutboundDeliveryPolicy::class)->allowsDelivery($channel)
+            ? OutboundDeliveryPolicy::BLOCKED : NotificationDispatchLog::RECOVERY_PAUSED;
     }
 
     protected function notifyAdminEmail(NotificationAutomationRule $rule, NotificationDispatchLog $log, Order $order): string
     {
-        if (! app(OutboundDeliveryPolicy::class)->allowsDelivery('email')) {
-            return OutboundDeliveryPolicy::BLOCKED;
-        }
-
-        $email = trim((string) ($rule->admin_email ?: config('mail.from.address') ?: ''));
-        if ($email === '') {
-            return 'missing_admin_email';
-        }
-
-        $subject = __('Escalation: notification failure on order :order', ['order' => $order->order_number]);
-        $body = __('Rule ":rule" was triggered for event :event on channel :channel. Current status: :status. Error: :error', [
-            'rule' => $rule->name,
-            'event' => $log->event,
-            'channel' => $log->channel,
-            'status' => $log->status,
-            'error' => $log->error_message ?: '—',
-        ]);
-
-        try {
-            Mail::raw($body, function ($message) use ($email, $subject) {
-                $message->to($email)->subject($subject);
-            });
-        } catch (OutboundDeliveryBlocked $e) {
-            return OutboundDeliveryPolicy::BLOCKED;
-        }
-
-        return 'admin_emailed';
+        return app(OutboundDeliveryPolicy::class)->allowsDelivery('email')
+            ? NotificationDispatchLog::RECOVERY_PAUSED : OutboundDeliveryPolicy::BLOCKED;
     }
 
     protected function createActivity(NotificationAutomationRule $rule, NotificationDispatchLog $log, Order $order): string
     {
-        $this->adminActivityLogService->log(
+        $activity = $this->adminActivityLogService->log(
             'notification_escalation',
             'rule_triggered',
             __('Automation rule :rule escalated notification issue for order :order.', [
@@ -552,7 +389,7 @@ class NotificationAutomationService
             ]
         );
 
-        return 'activity_created';
+        return $activity ? 'activity_created' : 'activity_unavailable';
     }
 
     protected function defaultRules(): array

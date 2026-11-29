@@ -11,7 +11,7 @@ use App\Models\Order;
 use App\Models\WhatsAppLog;
 use App\Notifications\DeliveryStatusUpdatedNotification;
 use App\Notifications\OrderStatusChangedNotification;
-use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
@@ -138,6 +138,12 @@ class OrderNotificationService
     public function dispatch(string $event, Order $order, array $payload = []): void
     {
         $channels = $payload['channels'] ?? $this->channelsForEvent($event);
+        // Recovery must never be disguised as an initial dispatch.
+        foreach (['force_retry', 'automation_run', 'operator_retry', 'retry_of_id', 'test_send'] as $flag) {
+            if (! empty($payload['meta'][$flag])) {
+                return;
+            }
+        }
         $message = (string) ($payload['message'] ?? '');
         $title = (string) ($payload['title'] ?? '');
         $meta = (array) ($payload['meta'] ?? []);
@@ -157,6 +163,10 @@ class OrderNotificationService
             ]);
 
             $log = $this->createDispatchLog($event, $channel, $order, $channelTitle, $channelMessage, $logMeta);
+
+            if (in_array($channel, ['email', 'whatsapp'], true) && (! $log)) {
+                continue; // No external attempt without a durable audit row.
+            }
 
             if ($log && $log->status === NotificationDispatchLog::STATUS_SKIPPED && data_get($log->meta, 'duplicate_guard')) {
                 continue;
@@ -190,6 +200,15 @@ class OrderNotificationService
                     continue;
                 }
 
+                if ($channel === 'whatsapp') {
+                    $this->recordOutcome($log, NotificationDispatchLog::STATUS_PENDING, 'dispatch_requested');
+                    continue;
+                }
+                if ($channel === 'email' && $result !== 'transport_accepted') {
+                    $this->recordOutcome($log, NotificationDispatchLog::STATUS_PENDING, 'unknown');
+                    continue;
+                }
+
                 $this->markDispatchSent($log, [
                     'provider' => $channel === 'whatsapp' ? 'whatsapp' : $channel,
                 ]);
@@ -215,81 +234,11 @@ class OrderNotificationService
 
     public function retryDispatchLog(NotificationDispatchLog $log): array
     {
-        if (in_array($log->channel, ['email', 'whatsapp'], true)
-            && ! app(OutboundDeliveryPolicy::class)->allowsDelivery($log->channel)) {
-            return ['ok' => false, 'message' => OutboundDeliveryPolicy::BLOCKED, 'reason_code' => OutboundDeliveryPolicy::BLOCKED];
-        }
-
-        $order = $log->order;
-
-        if (! $order) {
-            return [
-                'ok' => false,
-                'message' => __('This notification log cannot be retried because the related order is missing.'),
-                'reason_code' => 'missing_order',
-            ];
-        }
-
-        $lockKey = 'notification-dispatch-retry:'.$log->id;
-        $lock = Cache::lock($lockKey, 10);
-
-        if (! $lock->get()) {
-            return [
-                'ok' => false,
-                'message' => __('A retry is already being processed for this notification log.'),
-                'reason_code' => 'retry_locked',
-            ];
-        }
-
-        try {
-            $meta = (array) ($log->meta ?? []);
-            $meta['retry_of_id'] = $log->id;
-            $meta['retry_requested_at'] = now()->toDateTimeString();
-            $meta['operator_retry'] = true;
-            $meta['retry_source'] = 'admin_notification_center';
-            $meta['idempotency_key'] = sha1(implode('|', [
-                'dispatch_retry',
-                $log->id,
-                $log->event,
-                $log->channel,
-                now()->format('YmdHi'),
-            ]));
-
-            $this->dispatch($log->event, $order, [
-                'channels' => [$log->channel],
-                'title' => (string) ($log->title ?? __('Order update')),
-                'message' => (string) ($log->message ?? ''),
-                'meta' => $meta,
-            ]);
-
-            if (Schema::hasTable('notification_dispatch_logs')) {
-                $currentMeta = (array) ($log->meta ?? []);
-                $currentMeta['retry_count'] = ((int) ($currentMeta['retry_count'] ?? 0)) + 1;
-                $currentMeta['last_retry_requested_at'] = now()->toDateTimeString();
-                $currentMeta['last_retry_reason'] = 'operator_requested';
-
-                $log->forceFill([
-                    'retried_at' => now(),
-                    'meta' => $currentMeta,
-                ])->save();
-            }
-
-            Log::info('Notification dispatch retry executed.', [
-                'notification_dispatch_log_id' => $log->id,
-                'order_id' => $order->id,
-                'event' => $log->event,
-                'channel' => $log->channel,
-                'reason_code' => 'operator_requested',
-            ]);
-
-            return [
-                'ok' => true,
-                'message' => __('Notification retry was executed safely.'),
-                'reason_code' => 'retry_executed',
-            ];
-        } finally {
-            optional($lock)->release();
-        }
+        return [
+            'ok' => false,
+            'message' => __('Notification resend is paused for safety. Review the original attempt.'),
+            'reason_code' => NotificationDispatchLog::RECOVERY_PAUSED,
+        ];
     }
 
     protected function sendDatabase(string $event, Order $order, string $message): bool
@@ -306,7 +255,7 @@ class OrderNotificationService
         return true;
     }
 
-    protected function sendEmail(string $event, Order $order, string $title, string $message): bool
+    protected function sendEmail(string $event, Order $order, string $title, string $message): bool|string
     {
         $email = trim((string) ($order->customer_email ?: $order->user?->email ?: ''));
 
@@ -318,9 +267,10 @@ class OrderNotificationService
             throw new OutboundDeliveryBlocked;
         }
 
-        Mail::to($email)->send(new OrderUpdateMail($order, $event, $title, $message));
+        $sent = Mail::to($email)->send(new OrderUpdateMail($order, $event, $title, $message));
 
-        return true;
+        // MailFake / cancelled sends can return null; never infer acceptance.
+        return $sent instanceof \Illuminate\Mail\SentMessage ? 'transport_accepted' : 'unknown';
     }
 
     protected function sendWhatsApp(string $event, Order $order): bool
@@ -331,6 +281,10 @@ class OrderNotificationService
 
         if (! app(OutboundDeliveryPolicy::class)->allows('whatsapp')) {
             throw new OutboundDeliveryBlocked;
+        }
+
+        if (! in_array($event, [self::EVENT_STATUS_UPDATED, self::EVENT_CANCELLED, self::EVENT_DELIVERY_UPDATED], true)) {
+            return false;
         }
 
         match ($event) {
@@ -400,9 +354,6 @@ class OrderNotificationService
             return null;
         }
 
-        if (($meta['force_retry'] ?? false) || ($meta['automation_run'] ?? false) || ($meta['test_send'] ?? false)) {
-            return null;
-        }
 
         $fingerprint = sha1(implode('|', [
             $order->id,
@@ -434,6 +385,8 @@ class OrderNotificationService
             return null;
         }
 
+        $meta['outcome_version'] = 1;
+        $meta['outcome'] = 'in_flight';
         $meta['dispatch_fingerprint'] = $meta['dispatch_fingerprint'] ?? sha1(implode('|', [
             $order->id,
             $event,
@@ -470,6 +423,7 @@ class OrderNotificationService
                 'error_message' => __('Duplicate protection skipped a repeated dispatch within the current safety window.'),
                 'retry_of_id' => $duplicateLog->id,
                 'meta' => array_merge($meta, [
+                    'outcome' => 'duplicate_skipped',
                     'duplicate_guard' => true,
                     'duplicate_of_log_id' => $duplicateLog->id,
                 ]),
@@ -501,42 +455,49 @@ class OrderNotificationService
      */
     protected function markDispatchSent(?NotificationDispatchLog $log, array $data = []): void
     {
-        if (! $log) {
-            return;
-        }
-
-        $log->forceFill([
-            'status' => NotificationDispatchLog::STATUS_SENT,
-            'provider' => $data['provider'] ?? $log->provider,
-            'sent_at' => now(),
-            'response_payload' => $data['response_payload'] ?? $log->response_payload,
-        ])->save();
+        $this->recordOutcome($log, NotificationDispatchLog::STATUS_SENT,
+            $log?->channel === 'database' ? 'in_app_recorded' : 'transport_accepted', [
+                'provider' => $data['provider'] ?? $log?->provider,
+                'response_payload' => $data['response_payload'] ?? $log?->response_payload,
+                'sent_at' => now(),
+            ]);
     }
 
     protected function markDispatchFailed(?NotificationDispatchLog $log, string $error): void
     {
-        if (! $log) {
-            return;
-        }
-
-        $log->forceFill([
-            'status' => NotificationDispatchLog::STATUS_FAILED,
+        $this->recordOutcome($log, NotificationDispatchLog::STATUS_FAILED, 'unknown', [
             'error_message' => $error,
             'failed_at' => now(),
-        ])->save();
+        ]);
     }
 
     protected function markDispatchSkipped(?NotificationDispatchLog $log, string $reason): void
+    {
+        $this->recordOutcome($log, NotificationDispatchLog::STATUS_SKIPPED,
+            $reason === OutboundDeliveryPolicy::BLOCKED ? 'policy_blocked' : 'not_sent_skipped', [
+                'error_message' => $reason,
+                'failed_at' => now(),
+            ]);
+    }
+
+    private function recordOutcome(?NotificationDispatchLog $log, string $status, string $outcome, array $attributes = []): void
     {
         if (! $log) {
             return;
         }
 
-        $log->forceFill([
-            'status' => NotificationDispatchLog::STATUS_SKIPPED,
-            'error_message' => $reason,
-            'failed_at' => now(),
-        ])->save();
+        DB::transaction(function () use ($log, $status, $outcome, $attributes): void {
+            $current = NotificationDispatchLog::query()->lockForUpdate()->find($log->getKey());
+            if (! $current || $current->status !== NotificationDispatchLog::STATUS_PENDING) {
+                return;
+            }
+            $meta = array_merge((array) $current->meta, [
+                'outcome_version' => 1,
+                'outcome' => $outcome,
+            ]);
+            $current->forceFill(array_merge($attributes, ['status' => $status, 'meta' => $meta]))->saveOrFail();
+            $log->setRawAttributes($current->getAttributes(), true);
+        });
     }
 
     protected function resolveRecipient(string $channel, Order $order): ?string

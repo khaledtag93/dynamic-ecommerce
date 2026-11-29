@@ -87,7 +87,7 @@
                                         <div class="admin-helper-text">{{ optional($log->order)->customer_name ?: '—' }}</div>
                                     </td>
                                     <td>
-                                        <span class="badge bg-{{ $statusColors[$log->status] ?? 'secondary' }}">{{ $statusLabels[$log->status] ?? ucfirst($log->status) }}</span>
+                                        <span class="badge bg-{{ $statusColors[$log->status] ?? 'secondary' }}">{{ $log->outcomeLabel() }}</span>
                                     </td>
                                     <td>
                                         <div>{{ optional($log->attempted_at)->format('Y-m-d H:i') ?: '—' }}</div>
@@ -98,9 +98,9 @@
                                             <div class="d-flex justify-content-end gap-2">
                                                 <form method="POST" action="{{ route('admin.settings.notifications.retry-log', $log) }}" data-submit-loading data-confirm-title="{{ __('Retry notification send') }}" data-confirm-message="{{ __('Retry this notification send now?') }}" data-confirm-subtitle="{{ __('A new controlled retry attempt will be created only if safety guards allow it.') }}" data-confirm-ok="{{ __('Retry send') }}" data-confirm-cancel="{{ __('Keep reviewing') }}">
                                                     @csrf
-                                                    <button type="submit" class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1" data-loading-text="{{ __('Retrying send...') }}" data-bs-toggle="tooltip" title="{{ __('Retry this notification send immediately.') }}"><i class="mdi mdi-refresh"></i><span>{{ __('Retry send') }}</span></button>
+                                                    <button type="button" disabled class="btn btn-sm btn-outline-secondary">{{ __('Resend paused') }}</button>
                                                 </form>
-                                                <form method="POST" action="{{ route('admin.settings.notifications.run-escalation', $log) }}" data-submit-loading data-confirm-title="{{ __('Run escalation now') }}" data-confirm-message="{{ __('Escalate this notification log now?') }}" data-confirm-subtitle="{{ __('The escalation policy will be executed immediately using the current rule configuration.') }}" data-confirm-ok="{{ __('Run escalation now') }}" data-confirm-cancel="{{ __('Keep reviewing') }}">
+                                                <form method="POST" action="{{ route('admin.settings.notifications.run-escalation', $log) }}" data-submit-loading data-confirm-title="{{ __('Run escalation now') }}" data-confirm-message="{{ __('Escalate this notification log now?') }}" data-confirm-subtitle="{{ __('Only local review activity is allowed. No notification will be resent.') }}" data-confirm-ok="{{ __('Run escalation now') }}" data-confirm-cancel="{{ __('Keep reviewing') }}">
                                                     @csrf
                                                     <button type="submit" class="btn btn-sm btn-outline-dark d-inline-flex align-items-center gap-1" data-loading-text="{{ __('Running escalation...') }}" data-bs-toggle="tooltip" title="{{ __('Run the escalation path for this log right now.') }}"><i class="mdi mdi-arrow-up-bold-circle-outline"></i><span>{{ __('Escalate now') }}</span></button>
                                                 </form>
@@ -147,7 +147,7 @@
                 </div>
 
                 <h6 class="admin-section-title mb-1">{{ __('Failed notification dispatches') }}</h6>
-                <div class="admin-section-subtitle mb-3">{{ __('Review engine-level failures and retry customer-facing notifications from one compact queue.') }}</div>
+                <div class="admin-section-subtitle mb-3">{{ __('Notification resend is paused for safety. Review the original attempt.') }}</div>
                 <div class="d-grid gap-3 mb-4">
                     @forelse($failedDispatchLogs as $log)
                         <div class="rounded-4 border p-3 bg-white">
@@ -160,9 +160,9 @@
                                 <div class="d-flex gap-2">
                                     <form method="POST" action="{{ route('admin.settings.notifications.retry-log', $log) }}" data-submit-loading data-confirm-title="{{ __('Retry notification send') }}" data-confirm-message="{{ __('Retry this notification send now?') }}" data-confirm-subtitle="{{ __('A new controlled retry attempt will be created only if safety guards allow it.') }}" data-confirm-ok="{{ __('Retry send') }}" data-confirm-cancel="{{ __('Keep reviewing') }}">
                                         @csrf
-                                        <button type="submit" class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1" data-loading-text="{{ __('Retrying send...') }}" data-bs-toggle="tooltip" title="{{ __('Retry this notification send immediately.') }}"><i class="mdi mdi-refresh"></i><span>{{ __('Retry send') }}</span></button>
+                                        <button type="button" disabled class="btn btn-sm btn-outline-secondary">{{ __('Resend paused') }}</button>
                                     </form>
-                                    <form method="POST" action="{{ route('admin.settings.notifications.run-escalation', $log) }}" data-submit-loading data-confirm-title="{{ __('Run escalation now') }}" data-confirm-message="{{ __('Escalate this notification log now?') }}" data-confirm-subtitle="{{ __('The escalation policy will be executed immediately using the current rule configuration.') }}" data-confirm-ok="{{ __('Run escalation now') }}" data-confirm-cancel="{{ __('Keep reviewing') }}">
+                                    <form method="POST" action="{{ route('admin.settings.notifications.run-escalation', $log) }}" data-submit-loading data-confirm-title="{{ __('Run escalation now') }}" data-confirm-message="{{ __('Escalate this notification log now?') }}" data-confirm-subtitle="{{ __('Only local review activity is allowed. No notification will be resent.') }}" data-confirm-ok="{{ __('Run escalation now') }}" data-confirm-cancel="{{ __('Keep reviewing') }}">
                                         @csrf
                                         <button type="submit" class="btn btn-sm btn-outline-dark d-inline-flex align-items-center gap-1" data-loading-text="{{ __('Running escalation...') }}" data-bs-toggle="tooltip" title="{{ __('Run the escalation path for this log right now.') }}"><i class="mdi mdi-arrow-up-bold-circle-outline"></i><span>{{ __('Escalate now') }}</span></button>
                                     </form>

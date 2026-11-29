@@ -70,7 +70,7 @@ class NotificationWorkspaceClosureTest extends TestCase
 
     public function test_failed_whatsapp_test_send_is_not_reported_as_success(): void
     {
-        // Exercise the downstream failure contract with a mocked provider.
+        // A synthetically permitted provider remains unreachable while recovery is paused.
         $this->app->instance('env', 'production');
         config(['app.env' => 'production', 'outbound.live_whatsapp' => true]);
         $order = Order::query()->create([
@@ -103,9 +103,9 @@ class NotificationWorkspaceClosureTest extends TestCase
         );
     }
 
-    public function test_whatsapp_automation_failure_is_not_recorded_as_sent(): void
+    public function test_whatsapp_automation_is_paused_even_when_provider_would_fail(): void
     {
-        // Exercise the downstream failure contract with a mocked provider.
+        // A synthetically permitted provider remains unreachable while recovery is paused.
         $this->app->instance('env', 'production');
         config(['app.env' => 'production', 'outbound.live_whatsapp' => true]);
         $order = Order::query()->create([
@@ -125,13 +125,8 @@ class NotificationWorkspaceClosureTest extends TestCase
             'target_channel' => 'whatsapp',
         ]);
 
-        $failedWhatsAppLog = new WhatsAppLog([
-            'status' => WhatsAppLog::STATUS_FAILED,
-            'error_message' => 'Provider rejected automation delivery.',
-        ]);
-
-        $whatsApp = \Mockery::mock(WhatsAppServiceInterface::class);
-        $whatsApp->shouldReceive('sendOrderStatusUpdate')->once()->andReturn($failedWhatsAppLog);
+$whatsApp = \Mockery::mock(WhatsAppServiceInterface::class);
+        $whatsApp->shouldNotReceive('sendOrderStatusUpdate');
         $this->app->instance(WhatsAppServiceInterface::class, $whatsApp);
 
         $service = app(NotificationAutomationService::class);
@@ -149,18 +144,9 @@ class NotificationWorkspaceClosureTest extends TestCase
             true
         );
 
-        $dispatchLog = NotificationDispatchLog::query()
-            ->where('order_id', $order->id)
-            ->where('channel', 'whatsapp')
-            ->latest('id')
-            ->firstOrFail();
-
-        $this->assertStringStartsWith('failed:', $result);
-        $this->assertSame(NotificationDispatchLog::STATUS_FAILED, $dispatchLog->status);
-        $this->assertNull($dispatchLog->sent_at);
-        $this->assertSame('Provider rejected automation delivery.', $dispatchLog->error_message);
+        $this->assertSame(NotificationDispatchLog::RECOVERY_PAUSED, $result);
+        $this->assertSame(0, NotificationDispatchLog::query()->where('order_id', $order->id)->count());
     }
-
 
     public function test_notification_error_summaries_are_localized_and_never_expose_exception_details(): void
     {

@@ -40,7 +40,7 @@ class OutboundMailRouteIsolationContractTest extends TestCase
         ]);
 
         $method = new ReflectionMethod(OrderNotificationService::class, 'sendEmail');
-        $this->assertTrue($method->invoke(
+        $this->assertSame('unknown', $method->invoke(
             app(OrderNotificationService::class),
             OrderNotificationService::EVENT_STATUS_UPDATED,
             $order,
@@ -79,52 +79,15 @@ class OutboundMailRouteIsolationContractTest extends TestCase
         Notification::assertNothingSent();
     }
 
-    public function test_admin_escalation_raw_mail_is_intercepted_without_dispatching_or_scanning(): void
+    public function test_admin_escalation_raw_mail_is_never_called_while_recovery_paused(): void
     {
         $this->allowSyntheticLiveEmail();
         Mail::fake();
         Notification::fake();
 
-        $captured = null;
-
-        // Laravel MailFake::raw() is a no-op and NOT an assertSent record.
-        // Replace just that facade method with a zero-network mock, and run
-        // the callback against an in-memory message double.
+        // Even a synthetically permitted mailer must never receive recovery IO.
         Mail::shouldReceive('mailer')->never();
-        Mail::shouldReceive('raw')->once()
-            ->withArgs(function ($body, $callback) use (&$captured): bool {
-                $message = new class {
-                    public ?string $to = null;
-                    public ?string $subject = null;
-
-                    public function to(string $email): static
-                    {
-                        $this->to = $email;
-
-                        return $this;
-                    }
-
-                    public function subject(string $subject): static
-                    {
-                        $this->subject = $subject;
-
-                        return $this;
-                    }
-                };
-
-                $callback($message);
-                $captured = [
-                    'body' => $body,
-                    'to' => $message->to,
-                    'subject' => $message->subject,
-                ];
-
-                return is_string($body)
-                    && $message->to === 'operator-only@example.test'
-                    && is_string($message->subject)
-                    && str_contains($message->subject, 'FAKE-ORDER-ADMIN');
-            })
-            ->andReturnNull();
+        Mail::shouldReceive('raw')->never();
 
         $order = new Order(['order_number' => 'FAKE-ORDER-ADMIN']);
         $rule = new NotificationAutomationRule([
@@ -149,9 +112,8 @@ class OutboundMailRouteIsolationContractTest extends TestCase
             $order
         );
 
-        $this->assertSame('admin_emailed', $result);
-        $this->assertSame('operator-only@example.test', $captured['to']);
-        $this->assertStringContainsString('FAKE-ORDER-ADMIN', $captured['subject']);
+        $this->assertSame(NotificationDispatchLog::RECOVERY_PAUSED, $result);
+
         $this->assertSame('smtp', config('mail.default'));
         Notification::assertNothingSent();
     }

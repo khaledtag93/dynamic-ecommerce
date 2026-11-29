@@ -5418,5 +5418,18 @@
     "Resend confirmation email": "Resend confirmation email",
     "Cancel email change": "Cancel email change",
     "Current email address": "Current email address",
-    "No pending email change is available.": "No pending email change is available."
+    "No pending email change is available.": "No pending email change is available.",
+    "Accepted by transport (not delivery confirmation)": "Accepted by transport (not delivery confirmation)",
+    "Dispatch requested; delivery unconfirmed": "Dispatch requested; delivery unconfirmed",
+    "In-app recorded": "In-app recorded",
+    "Legacy or pending outcome; delivery unconfirmed": "Legacy or pending outcome; delivery unconfirmed",
+    "Local review activity recorded. No notification was resent.": "Local review activity recorded. No notification was resent.",
+    "Needs review: :reviewed (no resend)": "Needs review: :reviewed (no resend)",
+    "Notification resend is paused for safety. Review the original attempt.": "Notification resend is paused for safety. Review the original attempt.",
+    "Only local review activity is allowed. No notification will be resent.": "Only local review activity is allowed. No notification will be resent.",
+    "Outcome unknown; review required": "Outcome unknown; review required",
+    "Resend paused": "Resend paused",
+    "Scanner review completed. Scanned: :scanned | Needs review: :reviewed | Recovered: :recovered": "Scanner review completed. Scanned: :scanned | Needs review: :reviewed | Recovered: :recovered",
+    "Skipped; resend paused": "Skipped; resend paused",
+    "Test attempt; delivery unconfirmed": "Test attempt; delivery unconfirmed"
 }

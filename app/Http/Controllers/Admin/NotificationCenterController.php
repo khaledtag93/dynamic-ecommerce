@@ -780,7 +780,7 @@ class NotificationCenterController extends Controller
             $result
         );
 
-        return back()->with('success', __('Scanner run completed. Scanned: :scanned | Matched: :matched | Recovered: :recovered', $result));
+        return back()->with('success', __('Scanner review completed. Scanned: :scanned | Needs review: :reviewed | Recovered: :recovered', $result));
     }
 
     public function runEscalation(NotificationDispatchLog $log): RedirectResponse
@@ -803,7 +803,11 @@ class NotificationCenterController extends Controller
             return back()->with('error', __('No active automation rules matched this notification log yet.'));
         }
 
-        return back()->with('success', __('Escalation policies were executed successfully.'));
+        if (! in_array('activity_created', array_column($executed, 'result'), true)) {
+            return back()->with('error', __('Notification resend is paused for safety. Review the original attempt.'));
+        }
+
+        return back()->with('success', __('Local review activity recorded. No notification was resent.'));
     }
 
     public function sendTest(Request $request): RedirectResponse

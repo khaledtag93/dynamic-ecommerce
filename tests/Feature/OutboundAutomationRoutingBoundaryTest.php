@@ -24,7 +24,7 @@ use Tests\TestCase;
  */
 class OutboundAutomationRoutingBoundaryTest extends TestCase
 {
-    public function test_automation_retry_and_fallback_pass_expected_channel_to_a_non_sending_leaf(): void
+    public function test_automation_retry_and_fallback_never_reach_non_sending_leaf_while_paused(): void
     {
         Mail::fake();
         Notification::fake();
@@ -81,15 +81,15 @@ class OutboundAutomationRoutingBoundaryTest extends TestCase
             'target_channel' => 'whatsapp',
         ]);
 
-        $this->assertSame('intercepted_no_send', $method->invoke($service, $fallback, $log, $order, false));
-        $this->assertSame('intercepted_no_send', $method->invoke($service, $retry, $log, $order, true));
-
-        $this->assertCount(2, $service->captured);
-        $this->assertSame(['email', 'database'], array_column($service->captured, 'channel'));
-        $this->assertSame([false, true], array_column($service->captured, 'manual'));
-        $this->assertSame([OrderNotificationService::EVENT_CANCELLED, OrderNotificationService::EVENT_CANCELLED], array_column($service->captured, 'event'));
-        $this->assertSame($order, $service->captured[0]['order']);
-        $this->assertSame($order, $service->captured[1]['order']);
+        $this->assertSame(\App\Services\System\OutboundDeliveryPolicy::BLOCKED, $method->invoke($service, $fallback, $log, $order, false));
+        $this->assertSame(NotificationDispatchLog::RECOVERY_PAUSED, $method->invoke($service, $retry, $log, $order, true));
+        $this->assertSame([], $service->captured);
+        // Even with a synthetic permitted transport, the fallback is paused.
+        $this->app->instance('env', 'production');
+        config(['app.env' => 'production', 'outbound.live_email' => true, 'mail.default' => 'smtp']);
+        $this->assertSame(NotificationDispatchLog::RECOVERY_PAUSED, $method->invoke($service, $fallback, $log, $order, false));
+        $this->assertSame([], $service->captured);
+        config(['mail.default' => 'array']);
 
         Mail::assertNothingOutgoing();
         Notification::assertNothingSent();

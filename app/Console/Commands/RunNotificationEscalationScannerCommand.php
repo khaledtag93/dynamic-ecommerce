@@ -10,7 +10,7 @@ class RunNotificationEscalationScannerCommand extends Command
 {
     protected $signature = 'notifications:scan-escalations {--manual : Mark this run as a manual scan} {--limit=100 : Max stale logs to scan}';
 
-    protected $description = 'Scan stale pending notification logs and run escalation recovery rules.';
+    protected $description = 'Review stale pending notification logs without resending.';
 
     public function handle(NotificationAutomationService $notificationAutomationService, AdminActivityLogService $adminActivityLogService): int
     {
@@ -35,6 +35,8 @@ class RunNotificationEscalationScannerCommand extends Command
             'matched' => (int) ($result['matched'] ?? 0),
             'recovered' => (int) ($result['recovered'] ?? 0),
         ]));
+
+        $this->info(__('Needs review: :reviewed (no resend)', ['reviewed' => (int) ($result['reviewed'] ?? 0)]));
 
         return self::SUCCESS;
     }
