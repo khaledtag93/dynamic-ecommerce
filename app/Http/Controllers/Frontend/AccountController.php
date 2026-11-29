@@ -33,12 +33,24 @@ class AccountController extends Controller
             'current_password' => [Rule::requiredIf($emailChanged), 'nullable', 'current_password'],
         ]);
 
-        $user->name = $data['name'];
-        $user->email = $data['email'];
-        if ($emailChanged) {
-            $user->email_verified_at = null;
+        if ($emailChanged && (int) $user->role_as === 0) {
+            // Always write the NULL, even if the request's original model
+            // was unverified and a concurrent verification has since won.
+            \App\Models\User::query()->whereKey($user->id)->update([
+                'name' => $data['name'],
+                'email' => $data['email'],
+                'email_verified_at' => null,
+            ]);
+            $user->refresh();
+        } else {
+            $user->name = $data['name'];
+            $user->email = $data['email'];
+            if ($emailChanged) {
+                $user->email_verified_at = null;
+            }
+            $user->save();
+            $user->refresh();
         }
-        $user->save();
         $message = __('Profile updated.');
 
         if ($request->expectsJson() || $request->header('X-Account-Live') === '1') {
@@ -46,6 +58,7 @@ class AccountController extends Controller
                 'message' => $message,
                 'user' => ['name' => $user->name, 'email' => $user->email],
                 'email_verification_required' => $emailChanged,
+                'email_verified' => $user->hasVerifiedEmail(),
             ]);
         }
 

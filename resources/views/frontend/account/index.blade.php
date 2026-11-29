@@ -15,6 +15,17 @@
             <div class="col-md-6 col-xl-3"><a href="{{ route('support.index') }}" class="lc-card lc-account-shortcut h-100"><i class="bi bi-headset"></i><span><strong>{{ __('Help & Support') }}</strong><small>{{ __('Open and track support requests') }}</small></span><i class="bi bi-arrow-up-right"></i></a></div>
         </div>
 
+        @if((int) auth()->user()->role_as === 0)
+            <div class="lc-card p-3 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2" data-email-verification>
+                <div aria-live="polite">
+                    <strong data-email-verified-label @if(!auth()->user()->hasVerifiedEmail()) hidden @endif>{{ __('Email verified') }}</strong>
+                    <strong data-email-unverified-label @if(auth()->user()->hasVerifiedEmail()) hidden @endif>{{ __('Email not verified') }}</strong>
+                    <p class="text-muted small mb-0" data-email-verification-description @if(auth()->user()->hasVerifiedEmail()) hidden @endif>{{ __('Confirm your email address to help keep your account secure.') }}</p>
+                </div>
+                <a href="{{ route('verification.notice') }}" class="btn lc-btn-soft" data-email-verify-action @if(auth()->user()->hasVerifiedEmail()) hidden @endif>{{ __('Verify email address') }}</a>
+            </div>
+        @endif
+
         <div class="small mb-3 d-none" role="status" aria-live="polite" data-account-live-status></div>
 
         <div class="row g-4 align-items-start">
@@ -166,6 +177,13 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (form.dataset.accountLive === 'profile') {
                     const password = form.querySelector('[name="current_password"]');
                     if (password) password.value = '';
+                    const verification = document.querySelector('[data-email-verification]');
+                    if (verification && typeof payload.email_verified === 'boolean') {
+                        verification.querySelector('[data-email-verified-label]').hidden = !payload.email_verified;
+                        verification.querySelector('[data-email-unverified-label]').hidden = payload.email_verified;
+                        verification.querySelector('[data-email-verification-description]').hidden = payload.email_verified;
+                        verification.querySelector('[data-email-verify-action]').hidden = payload.email_verified;
+                    }
                 }
             } catch (error) {
                 setStatus(error.message, true);

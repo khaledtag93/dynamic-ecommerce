@@ -104,9 +104,10 @@ class PasswordRecoveryPrivacyTest extends TestCase
         $this->post(route('password.email'), ['email' => 'not-an-email'])
             ->assertSessionHasErrors('email');
 
-        // This app currently calls Auth::routes() without ['verify' => true].
-        // It would be unsafe to claim email verification is active.
-        $this->assertFalse(Route::has('verification.notice'));
-        $this->assertFalse(Route::has('verification.resend'));
+        // Explicit customer verification routes are now active; the recovery
+        // route contract above remains unchanged.
+        $this->assertTrue(Route::has('verification.notice'));
+        $this->assertTrue(Route::has('verification.verify'));
+        $this->assertTrue(Route::has('verification.resend'));
     }
 }

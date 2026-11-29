@@ -62,6 +62,11 @@ use App\Http\Livewire\Admin\Brand\Index as BrandIndex;
 
 Auth::routes();
 
+// Customer-only, soft verification. Do not activate the global verified gate.
+Route::get('/email/verify', [\App\Http\Controllers\Auth\VerificationController::class, 'show'])->name('verification.notice');
+Route::get('/email/verify/{id}/{hash}', [\App\Http\Controllers\Auth\VerificationController::class, 'verify'])->name('verification.verify');
+Route::post('/email/resend', [\App\Http\Controllers\Auth\VerificationController::class, 'resend'])->name('verification.resend');
+
 Route::get('/ping', function () {
     return response()->json([
         'ok' => true,

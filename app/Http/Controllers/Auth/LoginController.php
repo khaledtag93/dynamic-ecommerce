@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Services\Frontend\CartService;
+use App\Services\Auth\CustomerEmailVerification;
 use Illuminate\Foundation\Auth\AuthenticatesUsers;
 use Illuminate\Http\Request;
 
@@ -37,6 +38,10 @@ class LoginController extends Controller
 
         if ((int) $user->role_as === 1) {
             return redirect()->route('admin.dashboard')->with('success', 'Welcome back to the admin dashboard.');
+        }
+
+        if ($link = app(CustomerEmailVerification::class)->intendedLink($request, $user)) {
+            return redirect()->to($link);
         }
 
         return redirect()->route('frontend.home')->with('success', 'Logged in successfully.');

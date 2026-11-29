@@ -55,6 +55,13 @@ return [
             'lock_path' => storage_path('framework/cache/data'),
         ],
 
+        // Dedicated persistent budget even when the general cache is array.
+        'email_verification' => [
+            'driver' => 'file',
+            'path' => storage_path('framework/cache/email-verification'),
+            'lock_path' => storage_path('framework/cache/email-verification'),
+        ],
+
         'memcached' => [
             'driver' => 'memcached',
             'persistent_id' => env('MEMCACHED_PERSISTENT_ID'),

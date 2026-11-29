@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\Frontend\CartService;
+use App\Services\Auth\CustomerEmailVerification;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Auth\RegistersUsers;
 use Illuminate\Http\Request;
@@ -72,6 +73,11 @@ class RegisterController extends Controller
             $request->attributes->get('flowra_guest_cart_session_id')
         );
 
-        return redirect()->route('frontend.home')->with('success', 'Your account has been created successfully.');
+        $verification = app(CustomerEmailVerification::class);
+        $status = $verification->requestLink($user, $request);
+
+        return redirect()->route('frontend.home')
+            ->with('success', 'Your account has been created successfully.')
+            ->with('verification_prompt', $verification->message($status));
     }
 }

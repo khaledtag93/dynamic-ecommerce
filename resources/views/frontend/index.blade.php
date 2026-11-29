@@ -11,6 +11,14 @@
 @endsection
 
 @section('content')
+    @if(session('verification_prompt') && auth()->check() && (int) auth()->user()->role_as === 0 && !auth()->user()->hasVerifiedEmail())
+        <div class="container mt-3">
+            <div class="lc-card p-3 d-flex flex-wrap align-items-center justify-content-between gap-2" role="status">
+                <span>{{ session('verification_prompt') }}</span>
+                <a href="{{ route('verification.notice') }}" class="btn lc-btn-soft">{{ __('Verify email address') }}</a>
+            </div>
+        </div>
+    @endif
     @php($contentSections = collect($homeSections ?? [])->reject(fn ($section) => ($section['type'] ?? null) === 'hero')->values())
 
     @forelse($contentSections as $index => $section)
