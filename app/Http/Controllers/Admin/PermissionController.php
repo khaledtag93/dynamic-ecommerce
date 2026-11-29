@@ -190,7 +190,7 @@ class PermissionController extends Controller
 
         DB::transaction(function () use ($user, $validated, $request) {
             $account = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
-            abort_if($account->isSuperAdmin() || $account->id === $request->user()->id, 403);
+            abort_if((int) $account->role_as !== 1 || $account->isSuperAdmin() || $account->id === $request->user()->id, 403);
 
             $oldRoleId = $account->roles()->value('roles.id');
             $roleId = (int) $validated['role_id'];

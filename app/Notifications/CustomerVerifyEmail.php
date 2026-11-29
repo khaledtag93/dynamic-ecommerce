@@ -22,10 +22,15 @@ final class CustomerVerifyEmail extends VerifyEmail
         $generator->useOrigin($origin);
         $generator->forceScheme(parse_url($origin, PHP_URL_SCHEME));
 
-        return $generator->temporarySignedRoute('verification.verify', now()->addMinutes(60), [
+        $signed = $generator->temporarySignedRoute('verification.verify', now()->addMinutes(60), [
             'id' => $notifiable->getKey(),
             'hash' => sha1($notifiable->getEmailForVerification()),
             'version' => $notifiable->email_identity_version,
         ]);
+
+        // Laravel's guest redirect stores the normalized full URL. Signature
+        // validation excludes the signature parameter; the signed parameters
+        // retain their original sorted order.
+        return Request::create($signed)->fullUrl();
     }
 }

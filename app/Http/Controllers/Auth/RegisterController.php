@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\Frontend\CartService;
 use App\Services\Auth\CustomerEmailVerification;
+use App\Services\Auth\AccountIdentityLifecycle;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Auth\RegistersUsers;
 use Illuminate\Http\Request;
@@ -47,7 +48,7 @@ class RegisterController extends Controller
     protected function create(array $data)
     {
         try {
-            return User::create([
+            return AccountIdentityLifecycle::create([
                 'name' => $data['name'],
                 'email' => $data['email'],
                 'password' => Hash::make($data['password']),

@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Services\Auth\AccountIdentityLifecycle;
+use App\Services\Growth\GrowthValidationDemoService;
 use App\Services\Auth\PendingEmailChange;
 use DOMDocument;
 use DOMXPath;
@@ -122,6 +124,69 @@ class SecureEmailChangeConcurrencyTest extends TestCase
             $this->assertTrue(Hash::check('password', $reassigned->fresh()->password));
             $this->assertFalse(Password::broker()->tokenExists($reassigned->fresh(), $token));
             $this->assertFalse(DB::table(config('auth.passwords.users.table'))->whereIn('email', [$old, $new])->exists());
+
+            // Real HTTP reset workers capture the previous owner before waiting
+            // on the exact user lock, then Growth deletes and recreates it.
+            $demoEmail = 'growth-demo-cart+growth_validation_demo@example.com';
+            $demo = User::factory()->create(['email' => $demoEmail]);
+            $token = Password::broker()->createToken($demo);
+            $recreated = null;
+            $resetPayload = ['email' => $demoEmail, 'token' => $token,
+                'password' => 'race-recovery-password', 'password_confirmation' => 'race-recovery-password'];
+            $results = $this->race([$demo->id], [
+                ['url' => route('password.email'), 'payload' => ['email' => $demoEmail]],
+                ['url' => route('password.update'), 'payload' => $resetPayload],
+            ], function () use ($demoEmail, &$recreated): void {
+                app(GrowthValidationDemoService::class)->clear();
+                $recreated = AccountIdentityLifecycle::create([
+                    'name' => 'Replacement', 'email' => $demoEmail, 'password' => 'password',
+                ]);
+            });
+            $this->assertSame([200, 422], array_column($results, 'status'));
+            $this->assertSame(0, array_sum(array_column($results, 'mail_count')));
+            $this->assertNotSame($demo->id, $recreated->id);
+            $this->assertNull($demo->fresh());
+            $this->assertFalse(Password::broker()->tokenExists($recreated, $token));
+            $this->assertTrue(Hash::check('password', $recreated->fresh()->password));
+
+            // Reseed keeps the owner but invalidates the old recovery epoch
+            // and pending confirmation, even if the password remains equal.
+            $token = Password::broker()->createToken($recreated);
+            $pending = $this->prepare($recreated, 'race-demo-new@example.test', $transport);
+            $resetPayload['token'] = $token;
+            $results = $this->race([$recreated->id], [
+                ['url' => route('password.email'), 'payload' => ['email' => $demoEmail]],
+                ['url' => route('password.update'), 'payload' => $resetPayload],
+                ['url' => $pending, 'user_id' => $recreated->id, 'payload' => ['current_password' => 'password']],
+            ], function (): void {
+                app(GrowthValidationDemoService::class)->seed();
+            });
+            $this->assertSame([200, 422, 403], array_column($results, 'status'));
+            $this->assertSame(0, array_sum(array_column($results, 'mail_count')));
+            $this->assertSame($demoEmail, $recreated->fresh()->email);
+            $this->assertNull($recreated->fresh()->pending_email);
+            $this->assertSame(1, $recreated->fresh()->email_identity_version);
+            $this->assertFalse(Password::broker()->tokenExists($recreated->fresh(), $token));
+
+            // A real registration races an uncommitted new owner. Its failed
+            // INSERT must not delete the winner's newly issued reset token.
+            $winner = null;
+            $winnerToken = null;
+            $sameEmail = 'race-registration@example.test';
+            $results = $this->race([], [[
+                'url' => route('register'),
+                'payload' => ['name' => 'Racing signup', 'email' => $sameEmail,
+                    'password' => 'password', 'password_confirmation' => 'password'],
+            ]], null, function () use (&$winner, &$winnerToken, $sameEmail): void {
+                $winner = AccountIdentityLifecycle::create([
+                    'name' => 'First signup', 'email' => $sameEmail, 'password' => 'password',
+                ]);
+                $winnerToken = Password::broker()->createToken($winner);
+            });
+            $this->assertSame([422], array_column($results, 'status'));
+            $this->assertSame(0, array_sum(array_column($results, 'mail_count')));
+            $this->assertSame(1, User::query()->where('email', $sameEmail)->count());
+            $this->assertTrue(Password::broker()->tokenExists($winner->fresh(), $winnerToken));
         } finally {
             $transport->flush();
             File::deleteDirectory($path);
@@ -156,12 +221,17 @@ class SecureEmailChangeConcurrencyTest extends TestCase
         return array_key_first($links);
     }
 
-    private function race(array $ids, array $requests, ?callable $beforeRelease = null): array
+    private function race(array $ids, array $requests, ?callable $beforeRelease = null, ?callable $beforeStart = null): array
     {
         $processes = [];
         DB::beginTransaction();
         try {
-            User::query()->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get();
+            if ($ids) {
+                User::query()->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get();
+            }
+            if ($beforeStart) {
+                $beforeStart();
+            }
             foreach ($requests as $request) {
                 $process = new Process([PHP_BINARY, base_path('tests/Support/secure_email_race_worker.php')], base_path(), [
                     'APP_ENV' => 'testing', 'APP_KEY' => config('app.key'), 'APP_URL' => config('app.url'),

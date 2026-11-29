@@ -27,6 +27,7 @@ use App\Models\EmployeeLeaveType;
 use App\Models\EmployeeProfile;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\Auth\AccountIdentityLifecycle;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -201,7 +202,7 @@ if ($mode === '--seed') {
             $userIds = [];
             foreach ($roles as $key => $slug) {
                 $password = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
-                $user = User::create([
+                $user = AccountIdentityLifecycle::create([
                     'name' => $codes[$key],
                     'email' => $emails[$key],
                     'password' => $password,
@@ -405,7 +406,25 @@ foreach (array_keys($impact['counts']) as $table) {
     }
 }
 $baseline['role_user'] = DB::table('role_user')->count();
-DB::transaction(function () use ($ids, $baseline): void {
+DB::transaction(function () use ($ids, $baseline, $manifest, $expectedDb): void {
+    $owners = User::query()->whereIn('id', $ids['users'])->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+    if ($owners->count() !== count($ids['users'])) {
+        throw new RuntimeException('cleanup aborted: fixture owner missing');
+    }
+    foreach ($manifest['personas'] as $persona) {
+        $owner = $owners->get($persona['user_id']);
+        $profile = EmployeeProfile::query()->whereKey($persona['profile_id'])->lockForUpdate()->first();
+        if (! $owner || $owner->email !== $persona['email'] || (int) $owner->role_as !== 1
+            || ! $profile || $profile->user_id !== $owner->id || $profile->employee_code !== $persona['employee_code']) {
+            throw new RuntimeException('cleanup aborted: locked fixture identity mismatch');
+        }
+    }
+    if (qaCleanupImpact($ids, $expectedDb)['status'] !== 'READY') {
+        throw new RuntimeException('cleanup aborted: locked fixture dependencies changed');
+    }
+    foreach ($owners as $owner) {
+        AccountIdentityLifecycle::forgetRecovery($owner);
+    }
     EmployeeLeaveRequest::query()->whereIn('id', $ids['employee_leave_requests'])->delete();
     EmployeeAttendanceSession::query()->whereIn('id', $ids['employee_attendance_sessions'])->delete();
     EmployeeLeaveType::query()->whereIn('id', $ids['employee_leave_types'])->delete();

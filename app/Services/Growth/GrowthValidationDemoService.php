@@ -15,6 +15,7 @@ use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\UserBehavior;
+use App\Services\Auth\AccountIdentityLifecycle;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -60,7 +61,7 @@ class GrowthValidationDemoService
         $this->ensureSafeEnvironment();
 
         return DB::transaction(function () use ($removeProducts) {
-            $users = User::query()->where('email', 'like', '%+'.self::DEMO_KEY.'@%')->get();
+            $users = User::query()->where('email', 'like', '%+'.self::DEMO_KEY.'@%')->orderBy('id')->get();
             $summary = [
                 'users' => $users->count(),
                 'orders' => 0,
@@ -68,11 +69,19 @@ class GrowthValidationDemoService
                 'products_removed' => 0,
             ];
 
-            foreach ($users as $user) {
+            foreach ($users as $candidate) {
+                $user = User::query()->whereKey($candidate->id)->lockForUpdate()->first();
+                if (! $user || $user->email !== $candidate->email
+                    || $user->email_identity_version !== $candidate->email_identity_version) {
+                    throw new LogicException('Growth demo account identity changed during cleanup.');
+                }
                 $summary['orders'] += Order::query()->where('user_id', $user->id)->count();
                 $summary['events'] += AnalyticsEvent::query()->where('user_id', $user->id)->count();
                 $this->clearUserDemoData($user, true);
-                $user->delete();
+                AccountIdentityLifecycle::forgetRecovery($user);
+                if (! $user->delete()) {
+                    throw new LogicException('Growth demo account deletion failed.');
+                }
             }
 
             if ($removeProducts) {
@@ -121,15 +130,27 @@ class GrowthValidationDemoService
 
     protected function upsertUser(array $profile): User
     {
-        return User::query()->updateOrCreate(
-            ['email' => $profile['email']],
-            [
-                'name' => $profile['name'],
-                'password' => Hash::make('password'),
-                'role_as' => 0,
-                'email_verified_at' => now(),
-            ]
-        );
+        $attributes = [
+            'name' => $profile['name'],
+            'password' => Hash::make('password'),
+            'role_as' => 0,
+            'email_verified_at' => now(),
+        ];
+        $candidate = User::query()->where('email', $profile['email'])->first();
+        if (! $candidate) {
+            // A concurrent claim fails closed via the unique index.
+            return AccountIdentityLifecycle::create(['email' => $profile['email']] + $attributes);
+        }
+
+        $user = User::query()->whereKey($candidate->id)->lockForUpdate()->first();
+        if (! $user || $user->email !== $candidate->email
+            || $user->email_identity_version !== $candidate->email_identity_version) {
+            throw new LogicException('Growth demo account identity changed during reseed.');
+        }
+        $user->fill($attributes);
+        AccountIdentityLifecycle::resetCredentials($user);
+
+        return $user;
     }
 
     protected function ensureDemoCategory(): Category
