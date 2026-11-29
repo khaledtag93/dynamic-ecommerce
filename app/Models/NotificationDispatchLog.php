@@ -66,6 +66,7 @@ class NotificationDispatchLog extends Model
             'in_flight' => data_get($this->meta, 'stale_review_at')
                 ? __('Outcome unknown; review required') : __('Legacy or pending outcome; delivery unconfirmed'),
             'unknown' => __('Outcome unknown; review required'),
+            'recipient_denied' => __('Email recipient not authorized.'),
             'duplicate_skipped', 'policy_blocked', 'not_sent_skipped' => __('Skipped; resend paused'),
             default => data_get($this->meta, 'stale_review_at')
                 ? __('Outcome unknown; review required')

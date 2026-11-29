@@ -4,7 +4,6 @@ namespace App\Services\Commerce;
 
 use App\Services\System\OutboundDeliveryPolicy;
 use App\Contracts\Services\WhatsAppServiceInterface;
-use App\Mail\OrderUpdateMail;
 use App\Models\NotificationDispatchLog;
 use App\Models\NotificationMessageTemplate;
 use App\Models\Order;
@@ -12,7 +11,6 @@ use App\Models\WhatsAppLog;
 use App\Notifications\DeliveryStatusUpdatedNotification;
 use App\Notifications\OrderStatusChangedNotification;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -166,6 +164,10 @@ class NotificationTemplateService
             throw new RuntimeException(OutboundDeliveryPolicy::BLOCKED);
         }
 
+        if ($channel === 'email') {
+            throw new RuntimeException(__('Real-order email test sends are paused for privacy.'));
+        }
+
         $rendered = $this->renderForOrder($order, $event, $channel, $locale);
 
         if ($channel === 'database') {
@@ -179,18 +181,6 @@ class NotificationTemplateService
             };
 
             $this->createDispatchLog($order, $event, $channel, $rendered, $order->user->email ?: $order->customer_email, __('Manual admin test send.'));
-
-            return;
-        }
-
-        if ($channel === 'email') {
-            $email = trim((string) ($testEmail ?: $order->customer_email ?: $order->user?->email ?: ''));
-            if ($email === '') {
-                throw new RuntimeException(__('No email recipient is available for this test send.'));
-            }
-
-            Mail::to($email)->send(new OrderUpdateMail($order, $event, $rendered['subject'] ?: $rendered['title'], $rendered['body']));
-            $this->createDispatchLog($order, $event, $channel, $rendered, $email, __('Manual admin test send.'));
 
             return;
         }

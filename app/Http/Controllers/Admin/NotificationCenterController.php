@@ -812,6 +812,9 @@ class NotificationCenterController extends Controller
 
     public function sendTest(Request $request): RedirectResponse
     {
+        // Never flash an ignored override on another field's validation error.
+        $request->query->remove('test_email');
+        $request->replace($request->except('test_email'));
         $events = array_keys(OrderNotificationService::eventDefinitions());
         $channels = array_keys(OrderNotificationService::supportedChannels());
         $locales = array_keys(NotificationTemplateService::supportedLocales());
@@ -821,7 +824,7 @@ class NotificationCenterController extends Controller
             'event' => ['required', Rule::in($events)],
             'channel' => ['required', Rule::in($channels)],
             'locale' => ['required', Rule::in($locales)],
-            'test_email' => ['nullable', 'email:rfc'],
+            // Overrides are intentionally ignored, not validated or flashed.
         ]);
 
         $order = Order::query()->with('user:id,name,email')->findOrFail((int) $validated['order_id']);
@@ -832,10 +835,11 @@ class NotificationCenterController extends Controller
                 $validated['event'],
                 $validated['channel'],
                 $validated['locale'],
-                $validated['test_email'] ?? null,
+                null,
             );
         } catch (\Throwable $e) {
-            return back()->with('error', $e->getMessage());
+            return back()->with('error', $validated['channel'] === 'email'
+                ? __('Real-order email test sends are paused for privacy.') : $e->getMessage());
         }
 
         $this->adminActivityLogService->log(
@@ -851,7 +855,6 @@ class NotificationCenterController extends Controller
                 'channel' => $validated['channel'],
                 'event' => $validated['event'],
                 'locale' => $validated['locale'],
-                'test_email' => $validated['test_email'] ?? null,
             ]
         );
 

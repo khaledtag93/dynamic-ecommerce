@@ -83,7 +83,8 @@ class NotificationWorkspaceClosureTest extends TestCase
             $this->assertSame(NotificationDispatchLog::STATUS_SKIPPED, $logs[$channel]->status);
             $this->assertNull($logs[$channel]->sent_at);
             $this->assertSame(
-                __('Recipient is missing or the channel is reserved for later.'),
+                $channel === 'email' ? \App\Services\Commerce\OrderEmailRecipientPolicy::DENIED
+                    : __('Recipient is missing or the channel is reserved for later.'),
                 $logs[$channel]->error_message
             );
         }

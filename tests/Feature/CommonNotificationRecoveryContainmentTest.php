@@ -98,7 +98,7 @@ class CommonNotificationRecoveryContainmentTest extends TestCase
     public function test_initial_dispatch_preserves_in_app_and_classifies_guarded_and_unknown_outcomes(): void
     {
         $user = User::factory()->create();
-        $order = $this->order(['user_id' => $user->id]);
+        $order = $this->order(['user_id' => $user->id, 'customer_email' => $user->email])->fresh(['user']);
         $service = app(OrderNotificationService::class);
         $service->dispatch(OrderNotificationService::EVENT_STATUS_UPDATED, $order, [
             'channels' => ['database', 'email', 'whatsapp'], 'message' => 'Synthetic',
@@ -121,7 +121,7 @@ class CommonNotificationRecoveryContainmentTest extends TestCase
         $wa = Mockery::mock(WhatsAppServiceInterface::class);
         $wa->shouldReceive('queueOrderStatusUpdate')->once();
         $this->app->instance(WhatsAppServiceInterface::class, $wa);
-        $second = $this->order();
+        $second = $this->order(['user_id' => $user->id, 'customer_email' => $user->email])->fresh(['user']);
         app(OrderNotificationService::class)->dispatch(OrderNotificationService::EVENT_STATUS_UPDATED, $second, [
             'channels' => ['email', 'whatsapp'],
         ], OrderNotificationOccurrence::status((int) $second->id, Order::STATUS_PENDING, Order::STATUS_PROCESSING));

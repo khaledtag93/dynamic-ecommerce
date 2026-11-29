@@ -5431,5 +5431,7 @@
     "Resend paused": "Resend paused",
     "Scanner review completed. Scanned: :scanned | Needs review: :reviewed | Recovered: :recovered": "Scanner review completed. Scanned: :scanned | Needs review: :reviewed | Recovered: :recovered",
     "Skipped; resend paused": "Skipped; resend paused",
-    "Test attempt; delivery unconfirmed": "Test attempt; delivery unconfirmed"
+    "Test attempt; delivery unconfirmed": "Test attempt; delivery unconfirmed",
+    "Email recipient not authorized.": "Email recipient not authorized.",
+    "Real-order email test sends are paused for privacy.": "Real-order email test sends are paused for privacy."
 }

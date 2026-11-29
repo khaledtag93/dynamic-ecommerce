@@ -27,25 +27,41 @@ class OutboundMailRouteIsolationContractTest extends TestCase
 {
     public function test_order_email_leaf_uses_global_fake_and_not_password_reset_named_mailer(): void
     {
-        $this->allowSyntheticLiveEmail();
+        if (! app()->environment('testing') || getenv('GITHUB_ACTIONS') !== 'true') {
+            $this->markTestSkipped('Requires disposable GitHub Actions MySQL for authorized email claim.');
+        }
+        $this->assertSame('mysql', config('database.default'));
+        $this->assertSame('127.0.0.1', config('database.connections.mysql.host'));
+        $this->assertSame('dynamic_test', config('database.connections.mysql.database'));
+        $this->assertSame('array', config('mail.default'));
+        $this->assertSame(0, \Illuminate\Support\Facades\Artisan::call('migrate:fresh', ['--force' => true]));
+        \Illuminate\Foundation\Testing\RefreshDatabaseState::$migrated = false;
         Mail::fake();
         Notification::fake();
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        $this->allowSyntheticLiveEmail();
 
         $this->assertSame('smtp', config('mail.default'));
         $this->assertNull(config('mail.mailers.qas_reset_capture'));
 
-        $order = new Order([
-            'order_number' => 'FAKE-ORDER-001',
-            'customer_email' => 'order-only@example.test',
-        ]);
-
+        $owner = \App\Models\User::factory()->create(['email' => 'order-only@example.test']);
+        $order = Order::create([
+            'order_number' => 'FAKE-ORDER-001', 'status' => 'processing',
+            'user_id' => $owner->id, 'customer_email' => $owner->email,
+            'customer_name' => 'Synthetic', 'customer_phone' => '01000000000',
+            'shipping_address_line_1' => 'Synthetic', 'shipping_city' => 'Cairo', 'shipping_country' => 'Egypt',
+        ])->fresh(['user']);
+        $identity = \App\Services\Commerce\OrderNotificationOccurrence::status((int) $order->id, 'pending', 'processing');
+        $service = app(OrderNotificationService::class);
+        [$claim, $token] = (new ReflectionMethod($service, 'claimDispatch'))->invoke(
+            $service, $identity->event, 'email', $order, 'Synthetic order title', 'Synthetic order message', [], $identity);
         $method = new ReflectionMethod(OrderNotificationService::class, 'sendEmail');
         $this->assertSame('unknown', $method->invoke(
             app(OrderNotificationService::class),
             OrderNotificationService::EVENT_STATUS_UPDATED,
             $order,
             'Synthetic order title',
-            'Synthetic order message'
+            'Synthetic order message', $claim, $token
         ));
 
         Mail::assertSent(OrderUpdateMail::class, 1);

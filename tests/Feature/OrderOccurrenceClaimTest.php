@@ -128,7 +128,9 @@ class OrderOccurrenceClaimTest extends TestCase
     public function test_terminal_and_pending_claims_never_reopen_for_locale_template_or_age(): void
     {
         $service = $this->recordingDispatcher();
-        $order = $this->order(['status' => 'processing']);
+        $owner = \App\Models\User::factory()->create();
+        $order = $this->order(['status' => 'processing', 'user_id' => $owner->id,
+            'customer_email' => $owner->email])->fresh(['user']);
         $occurrence = Occurrence::status((int) $order->id, 'pending', 'processing');
         $service->dispatch($occurrence->event, $order, ['channels' => ['database']], $occurrence);
         $log = $this->logs($order)->sole();

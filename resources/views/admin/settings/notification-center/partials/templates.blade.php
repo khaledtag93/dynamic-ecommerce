@@ -312,7 +312,7 @@
                             <div class="col-md-6">
                                 <label class="form-label" for="notification_test_channel">{{ __('Channel') }}</label>
                                 <select id="notification_test_channel" class="form-select" name="channel" required>
-                                    @foreach(['database', 'email', 'whatsapp'] as $testChannel)
+                                    @foreach(['database', 'whatsapp'] as $testChannel)
                                         <option value="{{ $testChannel }}" @selected(($previewState['channel'] ?? '') === $testChannel)>{{ $channels[$testChannel]['label'] ?? ucfirst($testChannel) }}</option>
                                     @endforeach
                                 </select>
@@ -325,16 +325,12 @@
                                     @endforeach
                                 </select>
                             </div>
-                            <div class="col-md-6">
-                                <label class="form-label" for="notification_test_email">{{ __('Override email (optional)') }}</label>
-                                <input type="email" id="notification_test_email" class="form-control" name="test_email" placeholder="qa@example.com">
-                            </div>
                             <div class="col-12">
                                 <div class="notification-note-box">
                                     <div class="fw-semibold mb-2">{{ __('How each channel behaves') }}</div>
                                     <ul class="small text-muted mb-0 ps-3">
                                         <li>{{ __('Database test sends create an in-app notification for the linked order user.') }}</li>
-                                        <li>{{ __('Email test sends use the override email when provided, otherwise the order customer email.') }}</li>
+                                        <li>{{ __('Real-order email test sends are paused for privacy.') }}</li>
                                         <li>{{ __('WhatsApp test sends use the current order phone and the live provider configuration already set in admin.') }}</li>
                                     </ul>
                                 </div>

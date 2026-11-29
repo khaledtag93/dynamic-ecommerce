@@ -6150,5 +6150,7 @@
     "Resend paused": "إعادة الإرسال متوقفة",
     "Scanner review completed. Scanned: :scanned | Needs review: :reviewed | Recovered: :recovered": "اكتملت المراجعة. تم فحص :scanned | يلزم مراجعة :reviewed | تمت استعادة :recovered",
     "Skipped; resend paused": "تم التخطي؛ إعادة الإرسال متوقفة",
-    "Test attempt; delivery unconfirmed": "محاولة اختبار؛ الوصول غير مؤكد"
+    "Test attempt; delivery unconfirmed": "محاولة اختبار؛ الوصول غير مؤكد",
+    "Email recipient not authorized.": "لم يتم التصريح بمستلم البريد الإلكتروني.",
+    "Real-order email test sends are paused for privacy.": "تم إيقاف إرسال رسائل اختبار البريد الإلكتروني للطلبات الحقيقية مؤقتًا حفاظًا على الخصوصية."
 }

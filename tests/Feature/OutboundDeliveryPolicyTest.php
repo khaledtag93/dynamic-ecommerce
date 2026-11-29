@@ -210,7 +210,8 @@ class OutboundDeliveryPolicyTest extends TestCase
         Mail::fake();
         Notification::fake();
         $order = $this->order('OUTBOUND-ORDER');
-        $order->update(['status' => Order::STATUS_PROCESSING]);
+        $order->update(['status' => Order::STATUS_PROCESSING, 'customer_email' => $order->user->email]);
+        $order = $order->fresh(['user']);
         $service = app(OrderNotificationService::class);
         $service->dispatch(OrderNotificationService::EVENT_STATUS_UPDATED, $order, [
             'channels' => ['database', 'email', 'whatsapp'],

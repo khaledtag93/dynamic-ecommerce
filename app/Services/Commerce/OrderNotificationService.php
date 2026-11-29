@@ -170,11 +170,14 @@ class OrderNotificationService
                 continue;
             }
             [$log, $attemptToken] = $claim;
+            if ($channel === 'email' && $log->status === NotificationDispatchLog::STATUS_SKIPPED) {
+                continue; // Privacy denial is terminal; no automation or fallback.
+            }
 
             // Policy blocks are terminal for this attempt; do not trigger an
             // automatic retry/fallback. Preserve missing-recipient semantics.
             if (in_array($channel, ['email', 'whatsapp'], true)
-                && filled($this->resolveRecipient($channel, $order))
+                && filled($log->recipient)
                 && ! app(OutboundDeliveryPolicy::class)->allowsDelivery($channel)) {
                 $this->markDispatchSkipped($log, OutboundDeliveryPolicy::BLOCKED, $attemptToken);
 
@@ -184,10 +187,18 @@ class OrderNotificationService
             try {
                 $result = match ($channel) {
                     'database' => $this->sendDatabase($event, $order, $channelMessage),
-                    'email' => $this->sendEmail($event, $order, (string) ($rendered['subject'] ?: $channelTitle), $channelMessage),
+                    'email' => $this->sendEmail($event, $order, (string) ($rendered['subject'] ?: $channelTitle), $channelMessage, $log, $attemptToken),
                     'whatsapp' => $this->sendWhatsApp($event, $order),
                     default => 'skipped',
                 };
+
+                if ($channel === 'email' && $result === OrderEmailRecipientPolicy::DENIED) {
+                    $this->recordOutcome($log, NotificationDispatchLog::STATUS_SKIPPED, 'recipient_denied', $attemptToken, [
+                        'recipient' => null, 'title' => __('Email recipient not authorized.'),
+                        'message' => '', 'error_message' => OrderEmailRecipientPolicy::DENIED, 'failed_at' => now(),
+                    ]);
+                    continue;
+                }
 
                 if ($result === 'skipped' || $result === false) {
                     $this->markDispatchSkipped($log, __('Recipient is missing or the channel is reserved for later.'), $attemptToken);
@@ -214,7 +225,7 @@ class OrderNotificationService
             } catch (OutboundDeliveryBlocked $e) {
                 $this->markDispatchSkipped($log, OutboundDeliveryPolicy::BLOCKED, $attemptToken);
             } catch (Throwable $e) {
-                $this->markDispatchFailed($log, $e->getMessage(), $attemptToken);
+                $this->markDispatchFailed($log, $channel === 'email' ? 'email_attempt_failed' : $e->getMessage(), $attemptToken);
 
                 if ($log) {
                     $this->notificationAutomationService->executeForDispatch($log);
@@ -225,7 +236,7 @@ class OrderNotificationService
                     'channel' => $channel,
                     'order_id' => $order->id,
                     'order_number' => $order->order_number,
-                    'error' => $e->getMessage(),
+                    'error' => $channel === 'email' ? $e::class : $e->getMessage(),
                 ]);
             }
         }
@@ -254,21 +265,52 @@ class OrderNotificationService
         return true;
     }
 
-    protected function sendEmail(string $event, Order $order, string $title, string $message): bool|string
+    protected function sendEmail(string $event, Order $order, string $title, string $message, ?NotificationDispatchLog $claim = null, ?string $attemptToken = null): bool|string
     {
-        $email = trim((string) ($order->customer_email ?: $order->user?->email ?: ''));
-
-        if ($email === '') {
+        if (! $claim || ! $attemptToken || ! $claim->recipient || DB::transactionLevel() !== 0) {
             return false;
         }
-
         if (! app(OutboundDeliveryPolicy::class)->allowsDelivery('email')) {
             throw new OutboundDeliveryBlocked;
         }
 
-        $sent = Mail::to($email)->send(new OrderUpdateMail($order, $event, $title, $message));
+        // A second short authorization transaction; no network under locks.
+        try {
+            $authorized = DB::transaction(function () use ($order, $event, $claim, $attemptToken): bool {
+                $current = Order::query()->whereKey($order->id)->lockForUpdate()->first();
+                if (! $current) {
+                    return false;
+                }
+                $decision = app(OrderEmailRecipientPolicy::class)->decide($order, $current);
+                $log = NotificationDispatchLog::query()->lockForUpdate()->find($claim->id);
 
-        // MailFake / cancelled sends can return null; never infer acceptance.
+                return $decision['reason'] === 'authorized' && $log
+                    && $log->order_id === $claim->order_id && (int) $log->order_id === (int) $order->id
+                    && $log->event === $event && $log->channel === 'email'
+                    && $log->status === NotificationDispatchLog::STATUS_PENDING
+                    && data_get($log->meta, 'outcome_version') === 1
+                    && data_get($log->meta, 'outcome') === 'in_flight'
+                    && ! data_get($log->meta, 'test_send') && ! data_get($log->payload, 'test_send')
+                    && data_get($log->meta, 'occurrence_version') === OrderNotificationOccurrence::VERSION
+                    && data_get($log->meta, 'occurrence_key') === data_get($claim->meta, 'occurrence_key')
+                    && is_string(data_get($log->meta, 'attempt_token'))
+                    && hash_equals(data_get($log->meta, 'attempt_token'), $attemptToken)
+                    && data_get($log->meta, 'recipient_decision.version') === OrderEmailRecipientPolicy::VERSION
+                    && data_get($log->meta, 'recipient_decision.reason') === 'authorized'
+                    && data_get($log->meta, 'recipient_decision.owner_id') === $decision['owner_id']
+                    && data_get($log->meta, 'recipient_decision.identity_version') === $decision['identity_version']
+                    && $log->recipient === $claim->recipient && $claim->recipient === $decision['recipient'];
+            });
+        } catch (Throwable) {
+            return OrderEmailRecipientPolicy::DENIED;
+        }
+        if (! $authorized) {
+            return OrderEmailRecipientPolicy::DENIED;
+        }
+
+        // Authorization-at-check, not revocation after transport handoff.
+        $sent = Mail::to($claim->recipient)->send(new OrderUpdateMail($order, $event, $title, $message));
+
         return $sent instanceof \Illuminate\Mail\SentMessage ? 'transport_accepted' : 'unknown';
     }
 
@@ -357,7 +399,7 @@ class OrderNotificationService
             return null;
         }
 
-        $recipient = $this->resolveRecipient($channel, $order);
+        $recipient = $channel === 'email' ? null : $this->resolveRecipient($channel, $order);
         $provider = $this->resolveProvider($channel);
         $token = bin2hex(random_bytes(32));
         try {
@@ -378,14 +420,22 @@ class OrderNotificationService
                     return null; // Never hand the existing token to a duplicate.
                 }
 
+                $decision = $channel === 'email' ? app(OrderEmailRecipientPolicy::class)->decide($order, $locked) : null;
+                $denied = $decision !== null && $decision['reason'] !== 'authorized';
+                if ($decision !== null) {
+                    $recipient = $decision['recipient'];
+                    unset($decision['recipient']);
+                }
                 $log = NotificationDispatchLog::query()->create([
                     'order_id' => $order->id,
-                    'user_id' => $order->user_id,
+                    'user_id' => $denied ? null : $order->user_id,
                     'event' => $event,
                     'channel' => $channel,
-                    'status' => NotificationDispatchLog::STATUS_PENDING,
-                    'title' => $title,
-                    'message' => $message,
+                    'status' => $denied ? NotificationDispatchLog::STATUS_SKIPPED : NotificationDispatchLog::STATUS_PENDING,
+                    'title' => $denied ? __('Email recipient not authorized.') : $title,
+                    'message' => $denied ? '' : $message,
+                    'error_message' => $denied ? OrderEmailRecipientPolicy::DENIED : null,
+                    'failed_at' => $denied ? now() : null,
                     'recipient' => $recipient,
                     'provider' => $provider,
                     'payload' => [
@@ -401,7 +451,8 @@ class OrderNotificationService
                         'occurrence_key' => $occurrence->key,
                         'attempt_token' => $token,
                         'outcome_version' => 1,
-                        'outcome' => 'in_flight',
+                        'outcome' => $denied ? 'recipient_denied' : 'in_flight',
+                        ...($decision !== null ? ['recipient_decision' => $decision] : []),
                     ],
                 ]);
                 if (! $log->exists || ! $log->getKey()) {
@@ -469,6 +520,9 @@ class OrderNotificationService
                 'outcome_version' => 1,
                 'outcome' => $outcome,
             ]);
+            if ($outcome === 'recipient_denied') {
+                $meta['recipient_decision']['reason'] = OrderEmailRecipientPolicy::DENIED;
+            }
             if (! $current->forceFill(array_merge($attributes, ['status' => $status, 'meta' => $meta]))->saveOrFail()) {
                 throw new \RuntimeException('Notification outcome was not persisted.');
             }
@@ -479,7 +533,7 @@ class OrderNotificationService
     protected function resolveRecipient(string $channel, Order $order): ?string
     {
         return match ($channel) {
-            'email' => trim((string) ($order->customer_email ?: $order->user?->email ?: '')) ?: null,
+            'email' => null, // Only the locked recipient decision may resolve email.
             'whatsapp' => trim((string) ($order->customer_phone ?: $order->user?->phone ?? '')) ?: null,
             'database' => $order->user?->email,
             default => null,
