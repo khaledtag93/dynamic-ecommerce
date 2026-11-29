@@ -27,10 +27,11 @@ class OutboundMailRouteIsolationContractTest extends TestCase
 {
     public function test_order_email_leaf_uses_global_fake_and_not_password_reset_named_mailer(): void
     {
+        $this->allowSyntheticLiveEmail();
         Mail::fake();
         Notification::fake();
 
-        $this->assertSame('array', config('mail.default'));
+        $this->assertSame('smtp', config('mail.default'));
         $this->assertNull(config('mail.mailers.qas_reset_capture'));
 
         $order = new Order([
@@ -51,11 +52,11 @@ class OutboundMailRouteIsolationContractTest extends TestCase
         $orderMail = Mail::sent(OrderUpdateMail::class)->sole();
         $this->assertSame('order-only@example.test', $orderMail->to[0]['address'] ?? null);
         $this->assertSame($order, $orderMail->order);
-        $this->assertSame('array', $orderMail->mailer);
+        $this->assertSame('smtp', $orderMail->mailer);
         Mail::assertSentCount(1);
         Mail::assertNotQueued(OrderUpdateMail::class);
         Notification::assertNothingSent();
-        $this->assertSame('array', config('mail.default'));
+        $this->assertSame('smtp', config('mail.default'));
     }
 
     public function test_order_email_leaf_does_not_send_when_recipient_is_absent(): void
@@ -80,6 +81,7 @@ class OutboundMailRouteIsolationContractTest extends TestCase
 
     public function test_admin_escalation_raw_mail_is_intercepted_without_dispatching_or_scanning(): void
     {
+        $this->allowSyntheticLiveEmail();
         Mail::fake();
         Notification::fake();
 
@@ -150,12 +152,13 @@ class OutboundMailRouteIsolationContractTest extends TestCase
         $this->assertSame('admin_emailed', $result);
         $this->assertSame('operator-only@example.test', $captured['to']);
         $this->assertStringContainsString('FAKE-ORDER-ADMIN', $captured['subject']);
-        $this->assertSame('array', config('mail.default'));
+        $this->assertSame('smtp', config('mail.default'));
         Notification::assertNothingSent();
     }
 
     public function test_growth_email_driver_uses_global_fake_and_missing_recipient_skips_without_send(): void
     {
+        $this->allowSyntheticLiveEmail();
         Mail::fake();
         Notification::fake();
 
@@ -173,7 +176,7 @@ class OutboundMailRouteIsolationContractTest extends TestCase
         Mail::assertSent(GrowthCampaignMail::class, 1);
         $growthMail = Mail::sent(GrowthCampaignMail::class)->sole();
         $this->assertSame('growth-only@example.test', $growthMail->to[0]['address'] ?? null);
-        $this->assertSame('array', $growthMail->mailer);
+        $this->assertSame('smtp', $growthMail->mailer);
         $this->assertSame('Synthetic growth title', $growthMail->payload['subject'] ?? null);
         Mail::assertSentCount(1);
         Mail::assertNotQueued(GrowthCampaignMail::class);
@@ -183,6 +186,14 @@ class OutboundMailRouteIsolationContractTest extends TestCase
         $this->assertSame('missing_email', $missing['meta']['reason']);
         Mail::assertSentCount(1);
         Notification::assertNothingSent();
-        $this->assertSame('array', config('mail.default'));
+        $this->assertSame('smtp', config('mail.default'));
+    }
+
+    private function allowSyntheticLiveEmail(): void
+    {
+        // Positive leaf contracts ONLY. Each test immediately fakes Mail.
+        // Separate policy tests cover actual isolated transport resolution.
+        $this->app->instance('env', 'production');
+        config(['app.env' => 'production', 'outbound.live_email' => true, 'mail.default' => 'smtp']);
     }
 }

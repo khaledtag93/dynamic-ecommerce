@@ -70,6 +70,9 @@ class NotificationWorkspaceClosureTest extends TestCase
 
     public function test_failed_whatsapp_test_send_is_not_reported_as_success(): void
     {
+        // Exercise the downstream failure contract with a mocked provider.
+        $this->app->instance('env', 'production');
+        config(['app.env' => 'production', 'outbound.live_whatsapp' => true]);
         $order = Order::query()->create([
             'order_number' => 'WA-TEST-FAIL',
             'customer_name' => 'WhatsApp Test',
@@ -102,6 +105,9 @@ class NotificationWorkspaceClosureTest extends TestCase
 
     public function test_whatsapp_automation_failure_is_not_recorded_as_sent(): void
     {
+        // Exercise the downstream failure contract with a mocked provider.
+        $this->app->instance('env', 'production');
+        config(['app.env' => 'production', 'outbound.live_whatsapp' => true]);
         $order = Order::query()->create([
             'order_number' => 'WA-AUTOMATION-FAIL',
             'customer_name' => 'WhatsApp Automation',

@@ -2,6 +2,8 @@
 
 namespace App\Services\Commerce;
 
+use App\Services\System\OutboundDeliveryPolicy;
+use App\Services\System\OutboundDeliveryBlocked;
 use App\Contracts\Services\WhatsAppServiceInterface;
 use App\Mail\OrderUpdateMail;
 use App\Models\NotificationAutomationRule;
@@ -405,6 +407,10 @@ class NotificationAutomationService
 
     protected function sendUsingChannel(Order $order, string $event, string $channel, string $message, string $title, NotificationAutomationRule $rule, bool $manual = false): string
     {
+        if (in_array($channel, ['email', 'whatsapp'], true) && ! app(OutboundDeliveryPolicy::class)->allowsDelivery($channel)) {
+            return OutboundDeliveryPolicy::BLOCKED;
+        }
+
         $rendered = $this->notificationTemplateService->renderForOrder($order, $event, $channel, null, [
             'custom_message' => $message,
         ]);
@@ -476,6 +482,14 @@ class NotificationAutomationService
             ])->save();
 
             return 'sent';
+        } catch (OutboundDeliveryBlocked $e) {
+            $log->forceFill([
+                'status' => NotificationDispatchLog::STATUS_SKIPPED,
+                'error_message' => OutboundDeliveryPolicy::BLOCKED,
+                'sent_at' => null,
+            ])->save();
+
+            return OutboundDeliveryPolicy::BLOCKED;
         } catch (\Throwable $e) {
             $log->forceFill([
                 'status' => NotificationDispatchLog::STATUS_FAILED,
@@ -489,6 +503,10 @@ class NotificationAutomationService
 
     protected function notifyAdminEmail(NotificationAutomationRule $rule, NotificationDispatchLog $log, Order $order): string
     {
+        if (! app(OutboundDeliveryPolicy::class)->allowsDelivery('email')) {
+            return OutboundDeliveryPolicy::BLOCKED;
+        }
+
         $email = trim((string) ($rule->admin_email ?: config('mail.from.address') ?: ''));
         if ($email === '') {
             return 'missing_admin_email';
@@ -503,9 +521,13 @@ class NotificationAutomationService
             'error' => $log->error_message ?: '—',
         ]);
 
-        Mail::raw($body, function ($message) use ($email, $subject) {
-            $message->to($email)->subject($subject);
-        });
+        try {
+            Mail::raw($body, function ($message) use ($email, $subject) {
+                $message->to($email)->subject($subject);
+            });
+        } catch (OutboundDeliveryBlocked $e) {
+            return OutboundDeliveryPolicy::BLOCKED;
+        }
 
         return 'admin_emailed';
     }

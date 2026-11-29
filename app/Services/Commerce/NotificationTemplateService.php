@@ -2,6 +2,7 @@
 
 namespace App\Services\Commerce;
 
+use App\Services\System\OutboundDeliveryPolicy;
 use App\Contracts\Services\WhatsAppServiceInterface;
 use App\Mail\OrderUpdateMail;
 use App\Models\NotificationDispatchLog;
@@ -161,6 +162,10 @@ class NotificationTemplateService
 
     public function sendTest(Order $order, string $event, string $channel, ?string $locale = null, ?string $testEmail = null): void
     {
+        if (in_array($channel, ['email', 'whatsapp'], true) && ! app(OutboundDeliveryPolicy::class)->allowsDelivery($channel)) {
+            throw new RuntimeException(OutboundDeliveryPolicy::BLOCKED);
+        }
+
         $rendered = $this->renderForOrder($order, $event, $channel, $locale);
 
         if ($channel === 'database') {

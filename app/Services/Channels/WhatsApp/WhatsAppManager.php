@@ -2,6 +2,7 @@
 
 namespace App\Services\Channels\WhatsApp;
 
+use App\Services\System\OutboundDeliveryPolicy;
 use App\Contracts\Services\WhatsAppServiceInterface;
 use App\Enums\WhatsAppMessageType;
 use App\Jobs\SendWhatsAppMessageJob;
@@ -66,6 +67,10 @@ class WhatsAppManager implements WhatsAppServiceInterface
 
     public function retry(WhatsAppLog|int $log): ?WhatsAppLog
     {
+        if (! app(OutboundDeliveryPolicy::class)->allows('whatsapp')) {
+            return null;
+        }
+
         $log = $log instanceof WhatsAppLog ? $log : WhatsAppLog::query()->find($log);
 
         if (! $log || ! $log->order_id) {
@@ -106,7 +111,7 @@ class WhatsAppManager implements WhatsAppServiceInterface
 
     protected function queueMessage(Order $order, WhatsAppMessageType $messageType): void
     {
-        if (! $this->config->enabled() || ! $this->config->featureEnabled($messageType->value)) {
+        if (! app(OutboundDeliveryPolicy::class)->allows('whatsapp') || ! $this->config->enabled() || ! $this->config->featureEnabled($messageType->value)) {
             return;
         }
 
@@ -193,6 +198,14 @@ class WhatsAppManager implements WhatsAppServiceInterface
                 ])),
             ],
         ]);
+
+        if (! app(OutboundDeliveryPolicy::class)->allows('whatsapp')) {
+            return tap($log)->update([
+                'status' => WhatsAppLog::STATUS_SKIPPED,
+                'error_message' => OutboundDeliveryPolicy::BLOCKED,
+                'sent_at' => null,
+            ]);
+        }
 
         if (! $this->config->enabled()) {
             return tap($log)->update([

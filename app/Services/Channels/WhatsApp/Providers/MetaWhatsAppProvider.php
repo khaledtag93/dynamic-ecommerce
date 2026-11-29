@@ -3,6 +3,7 @@
 namespace App\Services\Channels\WhatsApp\Providers;
 
 use App\Services\Channels\WhatsApp\Support\WhatsAppPhoneNormalizer;
+use App\Services\System\OutboundDeliveryPolicy;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
@@ -16,6 +17,10 @@ class MetaWhatsAppProvider
 
     public function send(array $payload, array $config = []): array
     {
+        if (! app(OutboundDeliveryPolicy::class)->allows('whatsapp')) {
+            return $this->failureResponse(403, ['message' => OutboundDeliveryPolicy::BLOCKED], []);
+        }
+
         $baseUrl = rtrim((string) ($config['base_url'] ?? 'https://graph.facebook.com'), '/');
         $version = (string) ($config['graph_version'] ?? 'v23.0');
         $phoneNumberId = (string) ($config['phone_number_id'] ?? '');

@@ -2,6 +2,8 @@
 
 namespace App\Services\Growth\Channels;
 
+use App\Services\System\OutboundDeliveryPolicy;
+use App\Services\System\OutboundDeliveryBlocked;
 use App\Mail\GrowthCampaignMail;
 use App\Models\GrowthDelivery;
 use App\Models\User;
@@ -22,7 +24,15 @@ class SmtpEmailGrowthChannel implements GrowthChannelDriver
             ];
         }
 
-        Mail::to($email)->send(new GrowthCampaignMail($payload));
+        if (! app(OutboundDeliveryPolicy::class)->allowsDelivery('email')) {
+            return ['status' => 'skipped', 'recipient' => null, 'meta' => ['reason' => OutboundDeliveryPolicy::BLOCKED]];
+        }
+
+        try {
+            Mail::to($email)->send(new GrowthCampaignMail($payload));
+        } catch (OutboundDeliveryBlocked $e) {
+            return ['status' => 'skipped', 'recipient' => null, 'meta' => ['reason' => OutboundDeliveryPolicy::BLOCKED]];
+        }
 
         return [
             'status' => 'sent',

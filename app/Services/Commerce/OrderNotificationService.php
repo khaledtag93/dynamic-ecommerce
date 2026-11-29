@@ -2,6 +2,8 @@
 
 namespace App\Services\Commerce;
 
+use App\Services\System\OutboundDeliveryPolicy;
+use App\Services\System\OutboundDeliveryBlocked;
 use App\Contracts\Services\WhatsAppServiceInterface;
 use App\Mail\OrderUpdateMail;
 use App\Models\NotificationDispatchLog;
@@ -160,6 +162,16 @@ class OrderNotificationService
                 continue;
             }
 
+            // Policy blocks are terminal for this attempt; do not trigger an
+            // automatic retry/fallback. Preserve missing-recipient semantics.
+            if (in_array($channel, ['email', 'whatsapp'], true)
+                && filled($this->resolveRecipient($channel, $order))
+                && ! app(OutboundDeliveryPolicy::class)->allowsDelivery($channel)) {
+                $this->markDispatchSkipped($log, OutboundDeliveryPolicy::BLOCKED);
+
+                continue;
+            }
+
             try {
                 $result = match ($channel) {
                     'database' => $this->sendDatabase($event, $order, $channelMessage),
@@ -181,6 +193,8 @@ class OrderNotificationService
                 $this->markDispatchSent($log, [
                     'provider' => $channel === 'whatsapp' ? 'whatsapp' : $channel,
                 ]);
+            } catch (OutboundDeliveryBlocked $e) {
+                $this->markDispatchSkipped($log, OutboundDeliveryPolicy::BLOCKED);
             } catch (Throwable $e) {
                 $this->markDispatchFailed($log, $e->getMessage());
 
@@ -201,6 +215,11 @@ class OrderNotificationService
 
     public function retryDispatchLog(NotificationDispatchLog $log): array
     {
+        if (in_array($log->channel, ['email', 'whatsapp'], true)
+            && ! app(OutboundDeliveryPolicy::class)->allowsDelivery($log->channel)) {
+            return ['ok' => false, 'message' => OutboundDeliveryPolicy::BLOCKED, 'reason_code' => OutboundDeliveryPolicy::BLOCKED];
+        }
+
         $order = $log->order;
 
         if (! $order) {
@@ -295,6 +314,10 @@ class OrderNotificationService
             return false;
         }
 
+        if (! app(OutboundDeliveryPolicy::class)->allowsDelivery('email')) {
+            throw new OutboundDeliveryBlocked;
+        }
+
         Mail::to($email)->send(new OrderUpdateMail($order, $event, $title, $message));
 
         return true;
@@ -304,6 +327,10 @@ class OrderNotificationService
     {
         if (blank($order->customer_phone) && blank($order->user?->phone ?? null)) {
             return false;
+        }
+
+        if (! app(OutboundDeliveryPolicy::class)->allows('whatsapp')) {
+            throw new OutboundDeliveryBlocked;
         }
 
         match ($event) {

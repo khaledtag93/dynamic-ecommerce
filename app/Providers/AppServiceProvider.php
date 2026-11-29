@@ -17,6 +17,7 @@ use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use App\Support\LocalSafeBoot;
+use App\Services\System\GuardedMailManager;
 use Livewire\Livewire;
 
 class AppServiceProvider extends ServiceProvider
@@ -24,6 +25,9 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(WhatsAppServiceInterface::class, WhatsAppManager::class);
+
+        // Extend the deferred Laravel binding so all framework mail paths share it.
+        $this->app->extend('mail.manager', fn ($manager, $app) => new GuardedMailManager($app));
     }
 
     public function boot(): void
