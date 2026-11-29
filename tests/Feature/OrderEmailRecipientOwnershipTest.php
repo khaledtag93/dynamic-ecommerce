@@ -113,6 +113,11 @@ class OrderEmailRecipientOwnershipTest extends TestCase
             'pending_email_expires_at' => now()->addHour()])->save();
         $order = $this->order($owner);
         $this->permitFakeMail();
+        // MailFake snapshots the default driver at construction.
+        $this->assertTrue(Mail::isFake());
+        Mail::assertNothingOutgoing();
+        Mail::fake();
+        $this->assertTrue(Mail::isFake());
         $log = $this->dispatch($order, ['database', 'email']);
         $this->assertSame($owner->email, $log->recipient);
         $this->assertSame('authorized', $log->meta['recipient_decision']['reason']);
@@ -340,13 +345,21 @@ PHP;
         }
         $payload = ['order_id' => $order->id, 'event' => Dispatcher::EVENT_STATUS_UPDATED,
             'channel' => 'email', 'locale' => 'en', 'test_email' => 'override-c1@example.test'];
-        $this->actingAs($admin)->post(route('admin.settings.notifications.test-send'), $payload)
+        $this->actingAs($admin);
+        // Synthetic production policy makes real CSRF validation active.
+        $token = Str::random(40);
+        $this->withSession(['_token' => $token])
+            ->post(route('admin.settings.notifications.test-send'), $payload + ['_token' => $token])
             ->assertRedirect()->assertSessionHas('error', __('Real-order email test sends are paused for privacy.'));
         $this->assertNull(session('success'));
-        $this->post(route('admin.settings.notifications.test-send'), array_merge($payload, ['event' => 'invalid']))
+        $token = Str::random(40);
+        $this->withSession(['_token' => $token])
+            ->post(route('admin.settings.notifications.test-send'), array_merge($payload, ['event' => 'invalid', '_token' => $token]))
             ->assertSessionHasErrors('event');
         $this->assertNull(session()->getOldInput('test_email'));
-        $this->actingAs($owner)->post(route('admin.settings.notifications.test-send'), $payload)->assertRedirect('/');
+        $token = Str::random(40);
+        $this->actingAs($owner)->withSession(['_token' => $token])
+            ->post(route('admin.settings.notifications.test-send'), $payload + ['_token' => $token])->assertRedirect('/');
         $this->assertSame(0, Dispatch::where('order_id', $order->id)->count());
         $this->assertSame(0, \App\Models\AdminActivityLog::where('type', 'notification_test_send')->where('subject_id', $order->id)->count());
         app()->setLocale('ar');

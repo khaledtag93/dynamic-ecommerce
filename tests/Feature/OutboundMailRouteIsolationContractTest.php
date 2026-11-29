@@ -40,6 +40,11 @@ class OutboundMailRouteIsolationContractTest extends TestCase
         Notification::fake();
         \Illuminate\Support\Facades\Http::preventStrayRequests();
         $this->allowSyntheticLiveEmail();
+        // Recreate only before the first tested send, with the fake still installed.
+        $this->assertTrue(Mail::isFake());
+        Mail::assertNothingOutgoing();
+        Mail::fake();
+        $this->assertTrue(Mail::isFake());
 
         $this->assertSame('smtp', config('mail.default'));
         $this->assertNull(config('mail.mailers.qas_reset_capture'));
