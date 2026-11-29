@@ -218,7 +218,12 @@ class OutboundDeliveryPolicyTest extends TestCase
         Http::fake();
         $order = $this->order('OUTBOUND-AUTO');
         $automation = app(NotificationAutomationService::class);
-        $log = new NotificationDispatchLog(['channel' => 'email', 'event' => OrderNotificationService::EVENT_STATUS_UPDATED]);
+        $log = new NotificationDispatchLog([
+            'channel' => 'email',
+            'event' => OrderNotificationService::EVENT_STATUS_UPDATED,
+            'message' => 'Synthetic notification message',
+            'title' => 'Synthetic notification title',
+        ]);
         foreach ([
             [NotificationAutomationRule::ACTION_RETRY_SAME_CHANNEL, null],
             [NotificationAutomationRule::ACTION_FALLBACK_CHANNEL, 'whatsapp'],
