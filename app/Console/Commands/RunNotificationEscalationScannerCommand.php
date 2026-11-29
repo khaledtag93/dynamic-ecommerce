@@ -27,7 +27,7 @@ class RunNotificationEscalationScannerCommand extends Command
             $isManual ? __('Manual stale pending scanner run completed.') : __('Scheduled stale pending scanner run completed.'),
             null,
             null,
-            $result
+            \App\Support\NotificationActionFeedback::scanner($result)
         );
 
         $this->info(__('Scanned: :scanned | Matched: :matched | Recovered: :recovered', [

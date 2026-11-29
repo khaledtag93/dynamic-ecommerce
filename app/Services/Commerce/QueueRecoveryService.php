@@ -2,6 +2,7 @@
 
 namespace App\Services\Commerce;
 
+use App\Support\NotificationActionFeedback as Feedback;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -29,9 +30,8 @@ class QueueRecoveryService
         $ok = $exitCode === 0;
 
         Log::info('Queue failed job retry requested.', [
-            'failed_job_identifier' => $identifier,
+            'failed_job_identifier' => Feedback::identifier($identifier),
             'exit_code' => $exitCode,
-            'output' => $output,
             'ok' => $ok,
         ]);
 

@@ -6177,5 +6177,22 @@
     "Sample preview unavailable.": "المعاينة التجريبية غير متاحة.",
     "Historical scanner markers; delivery is not confirmed.": "علامات ماسح تاريخية؛ لا يوجد تأكيد للتسليم.",
     "Historically marked recovery records": "سجلات تحمل علامات استرداد تاريخية",
-    "Recorded at: :time": "تم التسجيل في: :time"
+    "Recorded at: :time": "تم التسجيل في: :time",
+    "A WhatsApp retry was recorded.": "تم تسجيل إعادة محاولة واتساب.",
+    "Action blocked by a safety guard; review required.": "منع حاجز الأمان العملية؛ يلزم المراجعة.",
+    "Action could not be completed.": "تعذر إكمال العملية.",
+    "In-app test recorded; delivery is not confirmed.": "تم تسجيل اختبار الإشعار داخل التطبيق؛ لم يتم تأكيد التسليم.",
+    "Invalid action input.": "مدخلات العملية غير صالحة.",
+    "Local notification review activity recorded.": "تم تسجيل نشاط مراجعة الإشعار محليًا.",
+    "Notification automation rule was saved.": "تم حفظ قاعدة أتمتة الإشعارات.",
+    "Notification retry requested; delivery unconfirmed.": "تم طلب إعادة محاولة الإشعار؛ التسليم غير مؤكد.",
+    "Notification template was updated.": "تم تحديث قالب الإشعار.",
+    "Outbound delivery blocked by policy.": "تم منع الإرسال وفق سياسة الحماية.",
+    "Outcome unconfirmed; review required.": "النتيجة غير مؤكدة؛ يلزم المراجعة.",
+    "Please check the :field field.": "يرجى مراجعة الحقل :field.",
+    "Queue retry outcome unconfirmed; review required.": "نتيجة إعادة محاولة المهمة غير مؤكدة؛ يلزم المراجعة.",
+    "Queue retry permitted by the safety guard.": "سمح حاجز الأمان بطلب إعادة محاولة المهمة.",
+    "WhatsApp attempt recorded; recipient delivery is not confirmed.": "تم تسجيل محاولة واتساب؛ لم يتم تأكيد وصول الرسالة للمستلم.",
+    "WhatsApp attempt requires review.": "محاولة واتساب تحتاج إلى مراجعة.",
+    "WhatsApp retry permitted by the safety guard.": "سمح حاجز الأمان بطلب إعادة محاولة واتساب."
 }

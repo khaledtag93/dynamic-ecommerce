@@ -63,7 +63,8 @@ class AdminNotificationWorkspaceClosureTest extends TestCase
 
         $this->assertStringContainsString('$retrySucceeded = $retried?->status === WhatsAppLog::STATUS_SENT;', $controller);
         $this->assertStringContainsString("\$retrySucceeded ? 'whatsapp_log_retried' : 'whatsapp_log_retry_failed'", $controller);
-        $this->assertStringContainsString("\$retried?->error_message ?: __('WhatsApp retry could not be completed safely.')", $controller);
+        $this->assertStringContainsString('Feedback::whatsappFailure($retried)', $controller);
+        $this->assertStringNotContainsString('$retried?->error_message', $controller);
         $this->assertStringNotContainsString("return back()->with(\$retried ? 'success' : 'error'", $controller);
     }
 

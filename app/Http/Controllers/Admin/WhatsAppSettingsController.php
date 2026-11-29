@@ -12,6 +12,7 @@ use App\Services\Commerce\StoreSettingsService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use App\Support\NotificationPrivacy;
+use App\Support\NotificationActionFeedback as Feedback;
 use Illuminate\Http\Response;
 
 class WhatsAppSettingsController extends Controller
@@ -129,7 +130,7 @@ class WhatsAppSettingsController extends Controller
             ->whereIn('key', StoreSettingsService::sensitiveSettingKeys())
             ->delete();
 
-        return back()->with('success', __('WhatsApp settings were saved successfully.'));
+        return Feedback::response('success', __('WhatsApp settings were saved successfully.'));
     }
 
     public function retry(WhatsAppLog $log): RedirectResponse
@@ -137,15 +138,13 @@ class WhatsAppSettingsController extends Controller
         $inspection = $this->notificationActionSafetyService->inspectWhatsAppRetry($log);
 
         if (! ($inspection['allowed'] ?? false)) {
-            return back()->with('error', $inspection['message'] ?? __('This WhatsApp retry was blocked by a safety guard.'));
+            return Feedback::response('error', Feedback::guardMessage($inspection));
         }
 
         $retried = $this->whatsAppService->retry($log);
 
         return $this->whatsAppResultResponse(
-            $retried,
-            __('The WhatsApp message retry was executed safely.'),
-            __('The WhatsApp retry could not be completed safely.')
+            $retried
         );
     }
 
@@ -164,7 +163,7 @@ class WhatsAppSettingsController extends Controller
             : Order::query()->latest('id')->first();
 
         if (! $order) {
-            return back()->with('error', __('Create at least one order before running a WhatsApp test send.'));
+            return Feedback::response('error', __('Create at least one order before running a WhatsApp test send.'));
         }
 
         $meta = (array) ($order->meta ?? []);
@@ -179,9 +178,7 @@ class WhatsAppSettingsController extends Controller
         };
 
         return $this->whatsAppResultResponse(
-            $result,
-            __('WhatsApp test send was executed successfully.'),
-            __('WhatsApp test send could not be completed successfully.')
+            $result
         );
     }
 
@@ -198,9 +195,7 @@ class WhatsAppSettingsController extends Controller
         };
 
         return $this->whatsAppResultResponse(
-            $result,
-            __('WhatsApp event was re-sent successfully.'),
-            __('WhatsApp event could not be re-sent successfully.')
+            $result
         );
     }
 
@@ -220,18 +215,16 @@ class WhatsAppSettingsController extends Controller
         };
 
         return $this->whatsAppResultResponse(
-            $result,
-            __('WhatsApp event was executed successfully.'),
-            __('WhatsApp event could not be completed successfully.')
+            $result
         );
     }
 
-    protected function whatsAppResultResponse(?WhatsAppLog $log, string $successMessage, string $fallbackError): RedirectResponse
+    protected function whatsAppResultResponse(?WhatsAppLog $log): RedirectResponse
     {
         if ($log && $log->status === WhatsAppLog::STATUS_SENT) {
-            return back()->with('success', $successMessage);
+            return Feedback::response('success', Feedback::whatsappRecorded());
         }
 
-        return back()->with('error', $log?->error_message ?: $fallbackError);
+        return Feedback::response('error', Feedback::whatsappFailure($log));
     }
 }

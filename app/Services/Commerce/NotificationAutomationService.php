@@ -374,18 +374,16 @@ class NotificationAutomationService
         $activity = $this->adminActivityLogService->log(
             'notification_escalation',
             'rule_triggered',
-            __('Automation rule :rule escalated notification issue for order :order.', [
-                'rule' => $rule->name,
-                'order' => $order->order_number,
-            ]),
+            __('Local notification review activity recorded.'),
             optional(auth()->user())->id,
             $order,
             [
                 'notification_dispatch_log_id' => $log->id,
                 'automation_rule_id' => $rule->id,
+                // Preserve the exact internal matching key for B1 safety limits.
                 'event' => $log->event,
-                'channel' => $log->channel,
-                'status' => $log->status,
+                'channel' => \App\Support\NotificationActionFeedback::channel($log->channel),
+                'status' => \App\Support\NotificationActionFeedback::status($log->status),
             ]
         );
 

@@ -5458,5 +5458,22 @@
     "Sample preview unavailable.": "Sample preview unavailable.",
     "Historical scanner markers; delivery is not confirmed.": "Historical scanner markers; delivery is not confirmed.",
     "Historically marked recovery records": "Historically marked recovery records",
-    "Recorded at: :time": "Recorded at: :time"
+    "Recorded at: :time": "Recorded at: :time",
+    "A WhatsApp retry was recorded.": "A WhatsApp retry was recorded.",
+    "Action blocked by a safety guard; review required.": "Action blocked by a safety guard; review required.",
+    "Action could not be completed.": "Action could not be completed.",
+    "In-app test recorded; delivery is not confirmed.": "In-app test recorded; delivery is not confirmed.",
+    "Invalid action input.": "Invalid action input.",
+    "Local notification review activity recorded.": "Local notification review activity recorded.",
+    "Notification automation rule was saved.": "Notification automation rule was saved.",
+    "Notification retry requested; delivery unconfirmed.": "Notification retry requested; delivery unconfirmed.",
+    "Notification template was updated.": "Notification template was updated.",
+    "Outbound delivery blocked by policy.": "Outbound delivery blocked by policy.",
+    "Outcome unconfirmed; review required.": "Outcome unconfirmed; review required.",
+    "Please check the :field field.": "Please check the :field field.",
+    "Queue retry outcome unconfirmed; review required.": "Queue retry outcome unconfirmed; review required.",
+    "Queue retry permitted by the safety guard.": "Queue retry permitted by the safety guard.",
+    "WhatsApp attempt recorded; recipient delivery is not confirmed.": "WhatsApp attempt recorded; recipient delivery is not confirmed.",
+    "WhatsApp attempt requires review.": "WhatsApp attempt requires review.",
+    "WhatsApp retry permitted by the safety guard.": "WhatsApp retry permitted by the safety guard."
 }

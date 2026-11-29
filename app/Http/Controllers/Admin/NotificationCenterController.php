@@ -18,6 +18,7 @@ use App\Services\Commerce\OrderNotificationService;
 use App\Services\Commerce\QueueRecoveryService;
 use App\Services\Commerce\StoreSettingsService;
 use App\Support\NotificationPrivacy;
+use App\Support\NotificationActionFeedback as Feedback;
 use Illuminate\Http\Response;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -656,7 +657,7 @@ class NotificationCenterController extends Controller
             ]
         );
 
-        return back()->with('success', __('Notification center settings were saved successfully.'));
+        return Feedback::response('success', __('Notification center settings were saved successfully.'));
     }
 
     public function saveTemplate(Request $request): RedirectResponse
@@ -688,18 +689,18 @@ class NotificationCenterController extends Controller
         $this->adminActivityLogService->log(
             'notification_template',
             'template_saved',
-            __('Notification template :name was updated.', ['name' => $template->name]),
+            __('Notification template was updated.'),
             optional(auth()->user())->id,
             null,
             [
                 'notification_template_id' => $template->id,
-                'event' => $template->event,
-                'channel' => $template->channel,
-                'locale' => $template->locale,
+                'event' => Feedback::event($template->event),
+                'channel' => Feedback::channel($template->channel),
+                'locale' => NotificationPrivacy::known($template->locale, ['ar', 'en']),
             ]
         );
 
-        return back()->with('success', __('Notification template was saved successfully.'));
+        return Feedback::response('success', __('Notification template was saved successfully.'));
     }
 
     public function saveAutomationRule(Request $request): RedirectResponse
@@ -744,25 +745,25 @@ class NotificationCenterController extends Controller
         $this->adminActivityLogService->log(
             'notification_automation',
             'rule_saved',
-            __('Notification automation rule :name was saved.', ['name' => $rule->name]),
+            __('Notification automation rule was saved.'),
             optional(auth()->user())->id,
             null,
             [
                 'notification_automation_rule_id' => $rule->id,
-                'trigger_status' => $rule->trigger_status,
-                'action_type' => $rule->action_type,
-                'source_channel' => $rule->source_channel,
-                'target_channel' => $rule->target_channel,
+                'trigger_status' => NotificationPrivacy::known($rule->trigger_status, ['failed', 'skipped', 'pending_stale']),
+                'action_type' => Feedback::actionType($rule->action_type),
+                'source_channel' => $rule->source_channel === null ? null : Feedback::channel($rule->source_channel),
+                'target_channel' => $rule->target_channel === null ? null : Feedback::channel($rule->target_channel),
             ]
         );
 
-        return back()->with('success', __('Notification automation rule was saved successfully.'));
+        return Feedback::response('success', __('Notification automation rule was saved successfully.'));
     }
 
 
     public function runScanner(): RedirectResponse
     {
-        $result = $this->notificationAutomationService->scanStalePending(true);
+        $result = Feedback::scanner($this->notificationAutomationService->scanStalePending(true));
 
         $this->adminActivityLogService->log(
             'notification_automation',
@@ -773,7 +774,9 @@ class NotificationCenterController extends Controller
             $result
         );
 
-        return back()->with('success', __('Scanner review completed. Scanned: :scanned | Needs review: :reviewed | Recovered: :recovered', $result));
+        return Feedback::response('success', __('Scanner review completed. Scanned: :scanned | Needs review: :reviewed | Recovered: :recovered', [
+            'scanned' => $result['scanned'], 'reviewed' => $result['reviewed'], 'recovered' => $result['recovered'],
+        ]));
     }
 
     public function runEscalation(NotificationDispatchLog $log): RedirectResponse
@@ -788,19 +791,19 @@ class NotificationCenterController extends Controller
             $log->order,
             [
                 'notification_dispatch_log_id' => $log->id,
-                'executed_rules' => $executed,
+                'executed_rules' => Feedback::rules($executed),
             ]
         );
 
         if (empty($executed)) {
-            return back()->with('error', __('No active automation rules matched this notification log yet.'));
+            return Feedback::response('error', __('No active automation rules matched this notification log yet.'));
         }
 
         if (! in_array('activity_created', array_column($executed, 'result'), true)) {
-            return back()->with('error', __('Notification resend is paused for safety. Review the original attempt.'));
+            return Feedback::response('error', __('Notification resend is paused for safety. Review the original attempt.'));
         }
 
-        return back()->with('success', __('Local review activity recorded. No notification was resent.'));
+        return Feedback::response('success', __('Local review activity recorded. No notification was resent.'));
     }
 
     public function sendTest(Request $request): RedirectResponse
@@ -831,8 +834,7 @@ class NotificationCenterController extends Controller
                 null,
             );
         } catch (\Throwable $e) {
-            return back()->with('error', $validated['channel'] === 'email'
-                ? __('Real-order email test sends are paused for privacy.') : $e->getMessage());
+            return Feedback::response('error', Feedback::testFailure($validated['channel'], $e));
         }
 
         $this->adminActivityLogService->log(
@@ -851,7 +853,7 @@ class NotificationCenterController extends Controller
             ]
         );
 
-        return back()->with('success', __('Notification test send was executed successfully.'));
+        return Feedback::response('success', $validated['channel'] === 'whatsapp' ? Feedback::whatsappRecorded() : __('In-app test recorded; delivery is not confirmed.'));
     }
 
     public function retryFailedQueueJob(Request $request): RedirectResponse
@@ -869,16 +871,16 @@ class NotificationCenterController extends Controller
                 __('A failed queue job retry was blocked by a production safety guard.'),
                 optional(auth()->user())->id,
                 null,
-                $inspection
+                Feedback::inspection($inspection)
             );
 
-            return back()->with('error', $inspection['message'] ?? __('Queue retry was blocked by a safety guard.'));
+            return Feedback::response('error', Feedback::guardMessage($inspection));
         }
 
         try {
             $result = $this->queueRecoveryService->retryFailedJob($validated['failed_job_id']);
         } catch (\Throwable $e) {
-            return back()->with('error', $e->getMessage());
+            return Feedback::response('error', __('Outcome unconfirmed; review required.'));
         }
 
         $this->adminActivityLogService->log(
@@ -887,14 +889,14 @@ class NotificationCenterController extends Controller
             __('A failed queue job retry was requested from the admin monitoring center.'),
             optional(auth()->user())->id,
             null,
-            array_merge($inspection, $result)
+            array_merge(Feedback::inspection($inspection), Feedback::queueResult($result))
         );
 
-        return back()->with(
+        return Feedback::response(
             $result['ok'] ? 'success' : 'error',
             $result['ok']
                 ? __('Failed queue job retry was requested successfully.')
-                : __('Queue retry command finished with warnings: :output', ['output' => $result['output'] ?: __('No command output')])
+                : __('Queue retry outcome unconfirmed; review required.')
         );
     }
 
@@ -909,14 +911,14 @@ class NotificationCenterController extends Controller
                 __('A notification dispatch retry was blocked by a production safety guard.'),
                 optional(auth()->user())->id,
                 $log->order,
-                array_merge($inspection, [
+                array_merge(Feedback::inspection($inspection), [
                     'notification_dispatch_log_id' => $log->id,
-                    'channel' => $log->channel,
-                    'event' => $log->event,
+                    'channel' => Feedback::channel($log->channel),
+                    'event' => Feedback::event($log->event),
                 ])
             );
 
-            return back()->with('error', $inspection['message'] ?? __('This notification retry was blocked by a safety guard.'));
+            return Feedback::response('error', Feedback::guardMessage($inspection));
         }
 
         $result = $this->orderNotificationService->retryDispatchLog($log);
@@ -926,20 +928,20 @@ class NotificationCenterController extends Controller
             ($result['ok'] ?? false) ? 'dispatch_log_retried' : 'dispatch_log_retry_failed',
             ($result['ok'] ?? false)
                 ? __('A notification dispatch retry was requested for :channel on event :event.', [
-                    'channel' => $log->channel,
-                    'event' => $log->event,
+                    'channel' => Feedback::channel($log->channel),
+                    'event' => Feedback::event($log->event),
                 ])
                 : __('A notification dispatch retry could not be completed safely.'),
             optional(auth()->user())->id,
             $log->order,
-            array_merge($inspection, $result, [
+            array_merge(Feedback::inspection($inspection), ['ok' => ($result['ok'] ?? false) === true], [
                 'notification_dispatch_log_id' => $log->id,
-                'channel' => $log->channel,
-                'event' => $log->event,
+                'channel' => Feedback::channel($log->channel),
+                'event' => Feedback::event($log->event),
             ])
         );
 
-        return back()->with(($result['ok'] ?? false) ? 'success' : 'error', $result['message'] ?? __('Notification retry finished.'));
+        return Feedback::response(($result['ok'] ?? false) ? 'success' : 'error', ($result['ok'] ?? false) ? __('Notification retry requested; delivery unconfirmed.') : __('Outcome unconfirmed; review required.'));
     }
 
     public function retryWhatsAppLog(WhatsAppLog $log): RedirectResponse
@@ -953,14 +955,14 @@ class NotificationCenterController extends Controller
                 __('A WhatsApp retry was blocked by a production safety guard.'),
                 optional(auth()->user())->id,
                 $log->order,
-                array_merge($inspection, [
+                array_merge(Feedback::inspection($inspection), [
                     'whatsapp_log_id' => $log->id,
-                    'message_type' => $log->message_type,
-                    'status' => $log->status,
+                    'message_type' => Feedback::messageType($log->message_type),
+                    'status' => Feedback::status($log->status),
                 ])
             );
 
-            return back()->with('error', $inspection['message'] ?? __('This WhatsApp retry was blocked by a safety guard.'));
+            return Feedback::response('error', Feedback::guardMessage($inspection));
         }
 
         $retried = $this->whatsAppService->retry($log);
@@ -970,23 +972,24 @@ class NotificationCenterController extends Controller
             'notification_retry',
             $retrySucceeded ? 'whatsapp_log_retried' : 'whatsapp_log_retry_failed',
             $retrySucceeded
-                ? __('A WhatsApp retry was requested for :type.', ['type' => $log->message_type])
-                : ($retried?->error_message ?: __('A WhatsApp retry could not be completed safely.')),
+                ? __('A WhatsApp retry was recorded.')
+                : Feedback::whatsappFailure($retried),
             optional(auth()->user())->id,
             $log->order,
-            array_merge($inspection, [
+            array_merge(Feedback::inspection($inspection), [
                 'whatsapp_log_id' => $log->id,
-                'message_type' => $log->message_type,
-                'status' => $log->status,
-                'retried_log_id' => $retried?->id,
+                'message_type' => Feedback::messageType($log->message_type),
+                'status' => Feedback::status($log->status),
+                'retried_log_id' => Feedback::number($retried?->id),
+                'result_status' => Feedback::status($retried?->status),
             ])
         );
 
-        return back()->with(
+        return Feedback::response(
             $retrySucceeded ? 'success' : 'error',
             $retrySucceeded
-                ? __('WhatsApp retry was executed safely.')
-                : ($retried?->error_message ?: __('WhatsApp retry could not be completed safely.'))
+                ? Feedback::whatsappRecorded()
+                : Feedback::whatsappFailure($retried)
         );
     }
 }
