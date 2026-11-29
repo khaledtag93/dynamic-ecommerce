@@ -12,6 +12,7 @@ use App\Services\Growth\GrowthAttributionService;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class OrderActionService
@@ -155,13 +156,15 @@ class OrderActionService
             $freshOrder = $lockedOrder->fresh(['items', 'refunds', 'user']);
             $this->analyticsTracker->syncRealizedPurchase($freshOrder);
 
-            $this->orderNotificationService->notifyCancelled(
+            $this->notifyAfterCommit(
                 $freshOrder,
+                'notifyCancelled',
                 __('Your order :order was cancelled.', ['order' => $freshOrder->order_number])
             );
 
-            $this->orderNotificationService->notifyDeliveryUpdated(
+            $this->notifyAfterCommit(
                 $freshOrder,
+                'notifyDeliveryUpdated',
                 __('Delivery for order :order is now :status.', [
                     'order' => $freshOrder->order_number,
                     'status' => $freshOrder->delivery_status_label,
@@ -313,10 +316,10 @@ class OrderActionService
                 $this->growthAttributionService->refreshOrderAttribution((int) $freshOrder->id);
             }
 
-            $this->orderNotificationService->notifyStatusUpdated($freshOrder);
+            $this->notifyAfterCommit($freshOrder, 'notifyStatusUpdated');
 
             if ($oldDeliveryStatus !== $freshOrder->delivery_status) {
-                $this->orderNotificationService->notifyDeliveryUpdated($freshOrder);
+                $this->notifyAfterCommit($freshOrder, 'notifyDeliveryUpdated');
             }
 
             return $freshOrder;
@@ -558,13 +561,61 @@ class OrderActionService
             $this->growthAttributionService->refreshOrderAttribution((int) $freshOrder->id);
             $this->analyticsTracker->syncRealizedPurchase($freshOrder);
 
-            $this->orderNotificationService->notifyRefundRecorded($freshOrder);
+            $this->notifyAfterCommit($freshOrder, 'notifyRefundRecorded');
 
             return [
                 'order' => $freshOrder,
                 'refund' => $refund,
                 'created' => true,
             ];
+        });
+    }
+
+    /**
+     * Retain the event-time order attributes and loaded customer identity.
+     * Do not refresh to a later business state or expose a mutable returned
+     * model to the callback. The existing dispatcher owns channel selection.
+     */
+    private function notifyAfterCommit(Order $order, string $method, ?string $message = null): void
+    {
+        $snapshot = clone $order;
+        if ($order->relationLoaded('user') && $order->user !== null) {
+            $snapshot->setRelation('user', clone $order->user);
+        }
+        $locale = app()->getLocale();
+
+        DB::afterCommit(function () use ($snapshot, $method, $message, $locale): void {
+            $previousLocale = app()->getLocale();
+            try {
+                try {
+                    if ($previousLocale !== $locale) {
+                        app()->setLocale($locale);
+                    }
+                    if ($message === null) {
+                        $this->orderNotificationService->{$method}($snapshot);
+                    } else {
+                        $this->orderNotificationService->{$method}($snapshot, $message);
+                    }
+                } finally {
+                    if (app()->getLocale() !== $previousLocale) {
+                        app()->setLocale($previousLocale);
+                    }
+                }
+            } catch (\Throwable $exception) {
+                // The business transaction has committed. Never report a
+                // notification failure as a rolled-back commerce operation
+                // or retry an uncertain outbound attempt here.
+                try {
+                    Log::error('Committed order notification failed.', [
+                        'order_id' => $snapshot->getKey(),
+                        'notification' => $method,
+                        'exception_type' => $exception::class,
+                    ]);
+                } catch (\Throwable) {
+                    // A logging outage must not turn a committed action into
+                    // a reported business failure either.
+                }
+            }
         });
     }
 
