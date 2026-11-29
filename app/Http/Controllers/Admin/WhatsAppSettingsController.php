@@ -12,6 +12,7 @@ use App\Services\Commerce\StoreSettingsService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use App\Support\NotificationPrivacy;
+use App\Services\Commerce\WhatsAppRecipientPolicy;
 use App\Support\NotificationActionFeedback as Feedback;
 use Illuminate\Http\Response;
 
@@ -135,6 +136,9 @@ class WhatsAppSettingsController extends Controller
 
     public function retry(WhatsAppLog $log): RedirectResponse
     {
+        if (! WhatsAppRecipientPolicy::allows()) {
+            return Feedback::response('error', WhatsAppRecipientPolicy::feedback());
+        }
         $inspection = $this->notificationActionSafetyService->inspectWhatsAppRetry($log);
 
         if (! ($inspection['allowed'] ?? false)) {
@@ -158,6 +162,9 @@ class WhatsAppSettingsController extends Controller
             'order_id' => ['nullable', 'integer', 'exists:orders,id'],
         ]);
 
+        if (! WhatsAppRecipientPolicy::allows()) {
+            return Feedback::response('error', WhatsAppRecipientPolicy::feedback());
+        }
         $order = isset($validated['order_id'])
             ? Order::query()->findOrFail($validated['order_id'])
             : Order::query()->latest('id')->first();
@@ -188,6 +195,9 @@ class WhatsAppSettingsController extends Controller
             'message_type' => ['required', 'in:order_confirmation,order_status_update,delivery_update'],
         ]);
 
+        if (! WhatsAppRecipientPolicy::allows()) {
+            return Feedback::response('error', WhatsAppRecipientPolicy::feedback());
+        }
         $result = match ($validated['message_type']) {
             'order_confirmation' => $this->whatsAppService->sendOrderConfirmation($order),
             'order_status_update' => $this->whatsAppService->sendOrderStatusUpdate($order),
@@ -208,6 +218,9 @@ class WhatsAppSettingsController extends Controller
 
         $order = Order::query()->findOrFail($validated['order_id']);
 
+        if (! WhatsAppRecipientPolicy::allows()) {
+            return Feedback::response('error', WhatsAppRecipientPolicy::feedback());
+        }
         $result = match ($validated['message_type']) {
             'order_confirmation' => $this->whatsAppService->sendOrderConfirmation($order),
             'order_status_update' => $this->whatsAppService->sendOrderStatusUpdate($order),

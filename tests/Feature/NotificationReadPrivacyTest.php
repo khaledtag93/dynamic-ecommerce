@@ -134,15 +134,15 @@ class NotificationReadPrivacyTest extends TestCase
                     $response->assertSee('LC-20261129-C2AB12')->assertSee(__('Email hidden'))
                         ->assertSee(__('Email recipient not authorized.'))
                         ->assertSee(route('admin.settings.notifications.retry-log', $dispatch))
-                        ->assertSee(route('admin.settings.notifications.retry-whatsapp-log', $wa));
+                        ->assertDontSee(route('admin.settings.notifications.retry-whatsapp-log', $wa))->assertSee(__('WhatsApp sending paused.'));
                     $this->assertNotInstanceOf(Dispatch::class, $response->viewData('dispatchLogs')->items()[0]);
                     $this->assertFalse($response->viewData('activityTimeline')->contains(fn ($row) => $row->id === $unrelated->id));
                     $this->assertStringNotContainsString(self::PRIVATE[8], json_encode($response->viewData('dispatchLogs')));
                 }
                 if ($page === 'admin.settings.whatsapp') {
                     $response->assertSee('5432')->assertSee('whatsapp-log-'.$wa->id, false)
-                        ->assertSee(route('admin.settings.whatsapp.retry', $wa))
-                        ->assertSee(route('admin.settings.whatsapp.order-resend', $order));
+                        ->assertDontSee(route('admin.settings.whatsapp.retry', $wa))
+                        ->assertDontSee(route('admin.settings.whatsapp.order-resend', $order))->assertSee(__('WhatsApp sending paused.'));
                     $this->assertNotInstanceOf(WhatsAppLog::class, $response->viewData('logs')->items()[0]);
                 }
                 if ($page === 'admin.settings.notifications.diagnostics') {

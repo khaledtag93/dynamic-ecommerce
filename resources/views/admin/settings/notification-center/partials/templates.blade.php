@@ -302,7 +302,7 @@
                             <div class="col-md-6">
                                 <label class="form-label" for="notification_test_channel">{{ __('Channel') }}</label>
                                 <select id="notification_test_channel" class="form-select" name="channel" required>
-                                    @foreach(['database', 'whatsapp'] as $testChannel)
+                                    @foreach(['database'] as $testChannel)
                                         <option value="{{ $testChannel }}" @selected(($previewState['channel'] ?? '') === $testChannel)>{{ $channels[$testChannel]['label'] ?? ucfirst($testChannel) }}</option>
                                     @endforeach
                                 </select>
@@ -321,7 +321,7 @@
                                     <ul class="small text-muted mb-0 ps-3">
                                         <li>{{ __('Database test sends create an in-app notification for the linked order user.') }}</li>
                                         <li>{{ __('Real-order email test sends are paused for privacy.') }}</li>
-                                        <li>{{ __('WhatsApp test sends use the current order phone and the live provider configuration already set in admin.') }}</li>
+                                        <li>{{ __('WhatsApp recipient not authorized; sending paused.') }}</li>
                                     </ul>
                                 </div>
                             </div>

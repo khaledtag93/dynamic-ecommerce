@@ -6194,5 +6194,7 @@
     "Queue retry permitted by the safety guard.": "سمح حاجز الأمان بطلب إعادة محاولة المهمة.",
     "WhatsApp attempt recorded; recipient delivery is not confirmed.": "تم تسجيل محاولة واتساب؛ لم يتم تأكيد وصول الرسالة للمستلم.",
     "WhatsApp attempt requires review.": "محاولة واتساب تحتاج إلى مراجعة.",
-    "WhatsApp retry permitted by the safety guard.": "سمح حاجز الأمان بطلب إعادة محاولة واتساب."
+    "WhatsApp retry permitted by the safety guard.": "سمح حاجز الأمان بطلب إعادة محاولة واتساب.",
+    "WhatsApp recipient not authorized; sending paused.": "لم يتم إثبات ملكية رقم واتساب؛ تم تعليق الإرسال.",
+    "WhatsApp sending paused.": "تم تعليق إرسال واتساب."
 }

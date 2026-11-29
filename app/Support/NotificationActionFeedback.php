@@ -188,6 +188,9 @@ final class NotificationActionFeedback
             && $log?->error_message === OutboundDeliveryPolicy::BLOCKED) {
             return __('Outbound delivery blocked by policy.');
         }
+        if ($log?->status === WhatsAppLog::STATUS_SKIPPED && $log?->error_message === \App\Services\Commerce\WhatsAppRecipientPolicy::DENIED) {
+            return __('WhatsApp recipient not authorized; sending paused.');
+        }
         return match ($log?->status) {
             WhatsAppLog::STATUS_FAILED, WhatsAppLog::STATUS_SKIPPED => __('WhatsApp attempt requires review.'),
             default => __('Outcome unconfirmed; review required.'),
@@ -201,6 +204,9 @@ final class NotificationActionFeedback
         }
         if ($error->getMessage() === OutboundDeliveryPolicy::BLOCKED) {
             return __('Outbound delivery blocked by policy.');
+        }
+        if ($channel === 'whatsapp' && $error->getMessage() === \App\Services\Commerce\WhatsAppRecipientPolicy::DENIED) {
+            return __('WhatsApp recipient not authorized; sending paused.');
         }
         foreach ([
             'The selected order has no linked customer account for in-app testing.',

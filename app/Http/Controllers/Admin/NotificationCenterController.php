@@ -18,6 +18,7 @@ use App\Services\Commerce\OrderNotificationService;
 use App\Services\Commerce\QueueRecoveryService;
 use App\Services\Commerce\StoreSettingsService;
 use App\Support\NotificationPrivacy;
+use App\Services\Commerce\WhatsAppRecipientPolicy;
 use App\Support\NotificationActionFeedback as Feedback;
 use Illuminate\Http\Response;
 use Illuminate\Http\RedirectResponse;
@@ -823,6 +824,9 @@ class NotificationCenterController extends Controller
             // Overrides are intentionally ignored, not validated or flashed.
         ]);
 
+        if ($validated['channel'] === 'whatsapp' && ! WhatsAppRecipientPolicy::allows()) {
+            return Feedback::response('error', WhatsAppRecipientPolicy::feedback());
+        }
         $order = Order::query()->with('user:id,name,email')->findOrFail((int) $validated['order_id']);
 
         try {
@@ -946,6 +950,15 @@ class NotificationCenterController extends Controller
 
     public function retryWhatsAppLog(WhatsAppLog $log): RedirectResponse
     {
+        if (! WhatsAppRecipientPolicy::allows()) {
+            $this->adminActivityLogService->log(
+                'notification_retry', 'whatsapp_log_retry_blocked',
+                __('WhatsApp sending paused.'), optional(auth()->user())->id, $log->order,
+                ['whatsapp_log_id' => $log->id, 'reason_code' => WhatsAppRecipientPolicy::reason(),
+                    'message_type' => Feedback::messageType($log->message_type), 'status' => Feedback::status($log->status)]
+            );
+            return Feedback::response('error', WhatsAppRecipientPolicy::feedback());
+        }
         $inspection = $this->notificationActionSafetyService->inspectWhatsAppRetry($log);
 
         if (! ($inspection['allowed'] ?? false)) {

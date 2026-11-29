@@ -125,6 +125,9 @@ final class NotificationPrivacy
         if (! $error) {
             return null;
         }
+        if ($error === \App\Services\Commerce\WhatsAppRecipientPolicy::DENIED) {
+            return __('WhatsApp recipient not authorized; sending paused.');
+        }
         if ($error === 'email_recipient_not_authorized') {
             return __('Email recipient not authorized.');
         }

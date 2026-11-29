@@ -3,6 +3,7 @@
 namespace App\Services\Channels\WhatsApp;
 
 use App\Services\System\OutboundDeliveryPolicy;
+use App\Services\Commerce\WhatsAppRecipientPolicy;
 use App\Contracts\Services\WhatsAppServiceInterface;
 use App\Enums\WhatsAppMessageType;
 use App\Jobs\SendWhatsAppMessageJob;
@@ -48,26 +49,26 @@ class WhatsAppManager implements WhatsAppServiceInterface
     {
         $order = $order instanceof Order ? $order : Order::query()->find($order);
 
-        return $order ? $this->sendForOrder($order, WhatsAppMessageType::ORDER_CONFIRMATION) : null;
+        return $order && $order->exists && Order::query()->whereKey($order->id)->exists() ? $this->sendForOrder($order, WhatsAppMessageType::ORDER_CONFIRMATION) : null;
     }
 
     public function sendOrderStatusUpdate(Order|int $order): ?WhatsAppLog
     {
         $order = $order instanceof Order ? $order : Order::query()->find($order);
 
-        return $order ? $this->sendForOrder($order, WhatsAppMessageType::ORDER_STATUS_UPDATE) : null;
+        return $order && $order->exists && Order::query()->whereKey($order->id)->exists() ? $this->sendForOrder($order, WhatsAppMessageType::ORDER_STATUS_UPDATE) : null;
     }
 
     public function sendDeliveryUpdate(Order|int $order): ?WhatsAppLog
     {
         $order = $order instanceof Order ? $order : Order::query()->find($order);
 
-        return $order ? $this->sendForOrder($order, WhatsAppMessageType::DELIVERY_UPDATE) : null;
+        return $order && $order->exists && Order::query()->whereKey($order->id)->exists() ? $this->sendForOrder($order, WhatsAppMessageType::DELIVERY_UPDATE) : null;
     }
 
     public function retry(WhatsAppLog|int $log): ?WhatsAppLog
     {
-        if (! app(OutboundDeliveryPolicy::class)->allows('whatsapp')) {
+        if (! app(OutboundDeliveryPolicy::class)->allows('whatsapp') || ! WhatsAppRecipientPolicy::allows()) {
             return null;
         }
 
@@ -111,7 +112,7 @@ class WhatsAppManager implements WhatsAppServiceInterface
 
     protected function queueMessage(Order $order, WhatsAppMessageType $messageType): void
     {
-        if (! app(OutboundDeliveryPolicy::class)->allows('whatsapp') || ! $this->config->enabled() || ! $this->config->featureEnabled($messageType->value)) {
+        if (! app(OutboundDeliveryPolicy::class)->allows('whatsapp') || ! WhatsAppRecipientPolicy::allows() || ! $this->config->enabled() || ! $this->config->featureEnabled($messageType->value)) {
             return;
         }
 
@@ -136,6 +137,20 @@ class WhatsAppManager implements WhatsAppServiceInterface
 
     protected function sendForOrder(Order $order, WhatsAppMessageType $messageType, int $previousAttempts = 0, bool $force = false, ?WhatsAppLog $retrySourceLog = null): WhatsAppLog
     {
+        if (! WhatsAppRecipientPolicy::allows()) {
+            // No recipient lookup, rendering, pending attempt, or transport call.
+            return WhatsAppLog::create([
+                'order_id' => $order->id,
+                'provider' => 'meta',
+                'message_type' => $messageType->value,
+                'status' => WhatsAppLog::STATUS_SKIPPED,
+                'phone' => null, 'normalized_phone' => null,
+                'attempts' => 0,
+                'error_message' => WhatsAppRecipientPolicy::reason(),
+                'failed_at' => now(),
+                'meta' => ['recipient_policy_version' => 1],
+            ]);
+        }
         $normalizedPhone = $this->phoneNormalizer->normalize($order->customer_phone);
         $locale = $this->resolveLocale($order);
         $template = $this->config->template($messageType->value, $locale);

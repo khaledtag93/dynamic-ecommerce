@@ -286,6 +286,59 @@ class OrderOccurrenceClaimTest extends TestCase
         }
     }
 
+    public function test_real_mysql_workers_claim_one_terminal_whatsapp_denial_without_enqueue(): void
+    {
+        $order = $this->order(['status' => 'processing']);
+        $workers = [];
+        try {
+            DB::beginTransaction();
+            Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+            foreach (['en', 'ar'] as $locale) {
+                $worker = $this->worker($order, $locale, 'whatsapp');
+                $workers[] = $worker;
+                $worker->start();
+                $this->assertTrue($worker->waitUntil(fn ($type, $output) => str_contains($output, 'READY')));
+            }
+            usleep(200000);
+            foreach ($workers as $worker) {
+                $this->assertTrue($worker->isRunning());
+                $this->assertStringNotContainsString('DONE', $worker->getOutput());
+            }
+            $this->assertSame(0, DB::connection('r23_claim_observer')->table('notification_dispatch_logs')->where('order_id', $order->id)->count());
+            DB::commit();
+            foreach ($workers as $worker) {
+                $this->assertSame(0, $worker->wait(), $worker->getErrorOutput());
+                $this->assertStringContainsString('DONE', $worker->getOutput());
+                $this->assertStringNotContainsString('FAKE_LEAF', $worker->getOutput());
+            }
+            $log = $this->logs($order)->sole();
+            $this->assertSame('skipped', $log->status);
+            $this->assertSame('recipient_denied', $log->meta['outcome']);
+            $this->assertSame(\App\Services\Commerce\WhatsAppRecipientPolicy::DENIED, $log->error_message);
+            $this->assertNull($log->recipient);
+            $this->assertNull($log->user_id);
+            $this->assertNull($log->payload);
+            $this->assertNull($log->sent_at);
+            $this->assertSame('', $log->message);
+            $this->assertSame(64, strlen($log->meta['attempt_token']));
+            $before = $log->fresh()->getRawOriginal();
+            $this->assertSame([], app(\App\Services\Commerce\NotificationAutomationService::class)->executeForDispatch($log, true));
+            $this->assertSame($before, $log->fresh()->getRawOriginal());
+            $this->assertSame(0, \App\Models\WhatsAppLog::where('order_id', $order->id)->count());
+            Queue::assertNothingPushed();
+            Mail::assertNothingOutgoing();
+        } finally {
+            while (DB::transactionLevel() > 0) {
+                DB::rollBack();
+            }
+            foreach ($workers as $worker) {
+                if ($worker->isRunning()) {
+                    $worker->stop();
+                }
+            }
+        }
+    }
+
     public function test_original_token_completion_wins_against_waiting_mysql_scanner(): void
     {
         $service = $this->recordingDispatcher();
@@ -380,7 +433,7 @@ PHP;
         ], $overrides));
     }
 
-    private function worker(Order $order, string $locale): Process
+    private function worker(Order $order, string $locale, string $channel = 'database'): Process
     {
         $code = <<<'PHP'
 require 'vendor/autoload.php';
@@ -401,14 +454,23 @@ $order = App\Models\Order::findOrFail((int) $argv[1]);
 $occurrence = App\Services\Commerce\OrderNotificationOccurrence::status((int) $order->id, 'pending', 'processing');
 $service = app(Tests\Feature\OccurrenceRecordingDispatcher::class);
 app()->setLocale($argv[2]);
+if ($argv[3] === 'whatsapp') {
+    $app->instance('env', 'production');
+    config(['app.env'=>'production', 'outbound.live_whatsapp'=>true]);
+    $wa = Mockery::mock(App\Contracts\Services\WhatsAppServiceInterface::class);
+    $wa->shouldNotReceive('queueOrderStatusUpdate');
+    $app->instance(App\Contracts\Services\WhatsAppServiceInterface::class, $wa);
+    $service = app(Tests\Feature\OccurrenceRecordingDispatcher::class);
+}
 echo "READY\n";
-$service->dispatch($occurrence->event, $order, ['channels'=>['database'], 'locale'=>$argv[2]], $occurrence);
+$service->dispatch($occurrence->event, $order, ['channels'=>[$argv[3]], 'locale'=>$argv[2]], $occurrence);
+if ($argv[3] === 'whatsapp') { Mockery::close(); }
 foreach ($service->calls as $call) { echo "FAKE_LEAF\n"; }
 Illuminate\Support\Facades\Mail::assertNothingOutgoing();
 Illuminate\Support\Facades\Queue::assertNothingPushed();
 echo "DONE\n";
 PHP;
-        return new Process([PHP_BINARY, '-r', $code, (string) $order->id, $locale], base_path(), [
+        return new Process([PHP_BINARY, '-r', $code, (string) $order->id, $locale, $channel], base_path(), [
             'APP_ENV' => 'testing', 'MAIL_MAILER' => 'array', 'QUEUE_CONNECTION' => 'sync',
             'OUTBOUND_LIVE_EMAIL' => 'false', 'OUTBOUND_LIVE_WHATSAPP' => 'false',
         ], null, 30);

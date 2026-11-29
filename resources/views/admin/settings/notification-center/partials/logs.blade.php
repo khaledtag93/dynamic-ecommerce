@@ -189,10 +189,7 @@
                                     <div class="admin-helper-text">{{ $log->message_type }} • {{ $log->recipient }}</div>
                                     <div class="small text-danger mt-2 notification-error-summary">{{ $log->failure }}</div>
                                 </div>
-                                <form method="POST" action="{{ route('admin.settings.notifications.retry-whatsapp-log', $log->id) }}" data-submit-loading data-confirm-title="{{ __('Retry WhatsApp send') }}" data-confirm-message="{{ __('Retry this WhatsApp send now?') }}" data-confirm-subtitle="{{ __('A new WhatsApp attempt will be created only if the safety guard does not detect a duplicate active send.') }}" data-confirm-ok="{{ __('Retry send') }}" data-confirm-cancel="{{ __('Keep reviewing') }}">
-                                    @csrf
-                                    <button type="submit" class="btn btn-sm btn-outline-success" data-loading-text="{{ __('Retrying WhatsApp send...') }}" data-bs-toggle="tooltip" title="{{ __('Retry the linked WhatsApp notification immediately.') }}"><i class="mdi mdi-refresh"></i><span>{{ __('Retry send') }}</span></button>
-                                </form>
+                                <span class="admin-helper-text">{{ __('WhatsApp sending paused.') }}</span>
                             </div>
                         </div>
                     @empty

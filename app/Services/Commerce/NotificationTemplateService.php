@@ -168,6 +168,10 @@ class NotificationTemplateService
             throw new RuntimeException(__('Real-order email test sends are paused for privacy.'));
         }
 
+        if ($channel === 'whatsapp' && ! WhatsAppRecipientPolicy::allows()) {
+            throw new RuntimeException(WhatsAppRecipientPolicy::DENIED);
+        }
+
         $rendered = $this->renderForOrder($order, $event, $channel, $locale);
 
         if ($channel === 'database') {

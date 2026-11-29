@@ -119,7 +119,7 @@ class CommonNotificationRecoveryContainmentTest extends TestCase
         config(['app.env' => 'production', 'outbound.live_email' => true,
             'outbound.live_whatsapp' => true, 'mail.default' => 'smtp']);
         $wa = Mockery::mock(WhatsAppServiceInterface::class);
-        $wa->shouldReceive('queueOrderStatusUpdate')->once();
+        $wa->shouldNotReceive('queueOrderStatusUpdate');
         $this->app->instance(WhatsAppServiceInterface::class, $wa);
         $second = $this->order(['user_id' => $user->id, 'customer_email' => $user->email])->fresh(['user']);
         app(OrderNotificationService::class)->dispatch(OrderNotificationService::EVENT_STATUS_UPDATED, $second, [
@@ -127,9 +127,12 @@ class CommonNotificationRecoveryContainmentTest extends TestCase
         ], OrderNotificationOccurrence::status((int) $second->id, Order::STATUS_PENDING, Order::STATUS_PROCESSING));
         $logs = Dispatch::where('order_id', $second->id)->get()->keyBy('channel');
         $this->assertSame('unknown', $logs['email']->meta['outcome']);
-        $this->assertSame('dispatch_requested', $logs['whatsapp']->meta['outcome']);
+        $this->assertSame('recipient_denied', $logs['whatsapp']->meta['outcome']);
+        $this->assertSame('pending', $logs['email']->status);
+        $this->assertSame('skipped', $logs['whatsapp']->status);
+        $this->assertSame(\App\Services\Commerce\WhatsAppRecipientPolicy::DENIED, $logs['whatsapp']->error_message);
+        $this->assertNull($logs['whatsapp']->recipient);
         foreach ($logs as $log) {
-            $this->assertSame('pending', $log->status);
             $this->assertNull($log->sent_at);
         }
         Mail::assertSent(\App\Mail\OrderUpdateMail::class, 1);

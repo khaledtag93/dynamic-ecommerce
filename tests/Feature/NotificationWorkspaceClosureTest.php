@@ -84,13 +84,13 @@ class NotificationWorkspaceClosureTest extends TestCase
             $this->assertNull($logs[$channel]->sent_at);
             $this->assertSame(
                 $channel === 'email' ? \App\Services\Commerce\OrderEmailRecipientPolicy::DENIED
-                    : __('Recipient is missing or the channel is reserved for later.'),
+                    : ($channel === 'whatsapp' ? \App\Services\System\OutboundDeliveryPolicy::BLOCKED : __('Recipient is missing or the channel is reserved for later.')),
                 $logs[$channel]->error_message
             );
         }
     }
 
-    public function test_failed_whatsapp_test_send_is_not_reported_as_success(): void
+    public function test_unverified_whatsapp_test_send_is_denied_without_calling_provider(): void
     {
         // A synthetically permitted provider remains unreachable while recovery is paused.
         $this->app->instance('env', 'production');
@@ -105,17 +105,12 @@ class NotificationWorkspaceClosureTest extends TestCase
             'shipping_country' => 'Egypt',
         ]);
 
-        $failedLog = new WhatsAppLog([
-            'status' => WhatsAppLog::STATUS_FAILED,
-            'error_message' => 'Provider rejected the test request.',
-        ]);
-
         $whatsApp = \Mockery::mock(WhatsAppServiceInterface::class);
-        $whatsApp->shouldReceive('sendOrderStatusUpdate')->once()->with(\Mockery::on(fn ($value) => $value instanceof Order && $value->is($order)))->andReturn($failedLog);
+        $whatsApp->shouldNotReceive('sendOrderStatusUpdate');
         $this->app->instance(WhatsAppServiceInterface::class, $whatsApp);
 
         $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Provider rejected the test request.');
+        $this->expectExceptionMessage(\App\Services\Commerce\WhatsAppRecipientPolicy::DENIED);
 
         app(NotificationTemplateService::class)->sendTest(
             $order,

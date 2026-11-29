@@ -262,51 +262,8 @@
                 <div class="col-xl-4" id="wa-test-tools">
                     <div class="wa-section-card p-4 h-100">
                         <h4 class="mb-3">{{ __('Admin test send') }}</h4>
-                        <p class="admin-helper-text">{{ __('Send a controlled test using a real order or generated sample data, then review the result instantly in the logs below.') }}</p>
-                        <form method="POST" action="{{ route('admin.settings.whatsapp.test-send') }}" data-submit-loading>
-                            @csrf
-                            <div class="row g-3">
-                                <div class="col-12">
-                                    <label class="form-label fw-semibold">{{ __('Phone') }}</label>
-                                    <input type="text" class="form-control" name="phone" placeholder="201288599926">
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label fw-semibold">{{ __('Locale') }}</label>
-                                    <select name="locale" class="form-select">
-                                        <option value="ar">AR</option>
-                                        <option value="en">EN</option>
-                                    </select>
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label fw-semibold">{{ __('Type') }}</label>
-                                    <select name="message_type" class="form-select">
-                                        <option value="order_confirmation">{{ __('Order confirmation') }}</option>
-                                        <option value="order_status_update">{{ __('Order status update') }}</option>
-                                        <option value="delivery_update">{{ __('Delivery update') }}</option>
-                                    </select>
-                                </div>
-                                <div class="col-12">
-                                    <label class="form-label fw-semibold">{{ __('Sample order (optional)') }}</label>
-                                    <select name="order_id" class="form-select">
-                                        <option value="">{{ __('Use generated sample data') }}</option>
-                                        @foreach($recentOrders as $recentOrder)
-                                            <option value="{{ $recentOrder->id }}">{{ $recentOrder->order_number }}</option>
-                                        @endforeach
-                                    </select>
-                                </div>
-                                <div class="col-12">
-                                    <div class="admin-form-actions">
-                                        <div class="admin-form-actions-copy">
-                                            <div class="admin-form-actions-title">{{ __('Ready for a controlled test?') }}</div>
-                                            <div class="admin-form-actions-subtitle">{{ __('Send one WhatsApp test using a real order or generated sample data so the result can be reviewed immediately in the logs.') }}</div>
-                                        </div>
-                                        <div class="admin-form-actions-buttons">
-                                            <button type="submit" class="btn btn-outline-primary" data-loading-text="{{ __('Sending WhatsApp test...') }}">{{ __('Send test message now') }}</button>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </form>
+                        <p class="admin-helper-text">{{ __('WhatsApp recipient not authorized; sending paused.') }}</p>
+                        <div class="admin-helper-text">{{ __('WhatsApp sending paused.') }}</div>
                     </div>
                 </div>
             </div>
@@ -343,40 +300,8 @@
                 <div class="col-xl-4">
                     <div class="wa-section-card p-4 h-100">
                         <h4 class="mb-3">{{ __('Manual order event resend') }}</h4>
-                        <p class="admin-helper-text">{{ __('Resend a specific order event for a real order without waiting for another status update. This is useful for controlled production checks after template approval.') }}</p>
-                        <form method="POST" action="{{ route('admin.settings.whatsapp.order-resend', ['order' => 0]) }}" id="manual-order-event-form" data-submit-loading onsubmit="this.action=this.action.replace('/0','/'+this.querySelector('[name=order_id]').value);">
-                            @csrf
-                            <div class="row g-3">
-                                <div class="col-12">
-                                    <label class="form-label fw-semibold">{{ __('Order') }}</label>
-                                    <select name="order_id" class="form-select" required>
-                                        <option value="">{{ __('Select an order') }}</option>
-                                        @foreach($recentOrders as $recentOrder)
-                                            <option value="{{ $recentOrder->id }}">{{ $recentOrder->order_number }}</option>
-                                        @endforeach
-                                    </select>
-                                </div>
-                                <div class="col-12">
-                                    <label class="form-label fw-semibold">{{ __('Message type') }}</label>
-                                    <select name="message_type" class="form-select" required>
-                                        <option value="order_confirmation">{{ __('Order confirmation') }}</option>
-                                        <option value="order_status_update">{{ __('Order status update') }}</option>
-                                        <option value="delivery_update">{{ __('Delivery update') }}</option>
-                                    </select>
-                                </div>
-                                <div class="col-12">
-                                    <div class="admin-form-actions">
-                                        <div class="admin-form-actions-copy">
-                                            <div class="admin-form-actions-title">{{ __('Ready to resend?') }}</div>
-                                            <div class="admin-form-actions-subtitle">{{ __('Trigger a single controlled resend for the selected order event without waiting for a new customer action.') }}</div>
-                                        </div>
-                                        <div class="admin-form-actions-buttons">
-                                            <button type="submit" class="btn btn-light border" data-loading-text="{{ __('Resending selected event...') }}">{{ __('Resend selected event now') }}</button>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </form>
+                        <p class="admin-helper-text">{{ __('WhatsApp recipient not authorized; sending paused.') }}</p>
+                        <div class="admin-helper-text">{{ __('WhatsApp sending paused.') }}</div>
                     </div>
                 </div>
                 <div class="col-xl-8" id="wa-logs">
@@ -488,17 +413,10 @@
                                                 <div class="d-flex flex-column gap-2 align-items-end">
                                                     <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#{{ $collapseId }}" aria-expanded="false" title="{{ __('Review privacy-safe log details.') }}">{{ __('Open details') }}</button>
                                                     @if(in_array($log->status, ['failed', 'skipped'], true))
-                                                        <form method="POST" action="{{ route('admin.settings.whatsapp.retry', $log->id) }}" class="d-inline-block" data-submit-loading data-confirm-title="{{ __('Retry WhatsApp send') }}" data-confirm-message="{{ __('Retry this WhatsApp send now?') }}" data-confirm-subtitle="{{ __('A new attempt will be created only if production safety guards do not detect an active duplicate.') }}" data-confirm-ok="{{ __('Retry send') }}" data-confirm-cancel="{{ __('Keep reviewing') }}">
-                                                            @csrf
-                                                            <button type="submit" class="btn btn-sm btn-outline-primary" data-loading-text="{{ __('Retrying send...') }}" title="{{ __('Retry this WhatsApp log immediately.') }}">{{ __('Retry send') }}</button>
-                                                        </form>
+                                                        <div class="admin-helper-text">{{ __('WhatsApp sending paused.') }}</div>
                                                     @endif
                                                     @if($log->order_id && $log->message_type !== 'unknown')
-                                                        <form method="POST" action="{{ route('admin.settings.whatsapp.order-resend', $log->order_id) }}" class="d-inline-block" data-submit-loading data-confirm-title="{{ __('Resend this order event') }}" data-confirm-message="{{ __('Resend this order event now?') }}" data-confirm-subtitle="{{ __('A new WhatsApp notification attempt will be created for the selected order event.') }}" data-confirm-ok="{{ __('Resend event now') }}" data-confirm-cancel="{{ __('Keep reviewing') }}">
-                                                            @csrf
-                                                            <input type="hidden" name="message_type" value="{{ $log->message_type }}">
-                                                            <button type="submit" class="btn btn-sm btn-outline-dark" data-loading-text="{{ __('Resending event...') }}" title="{{ __('Create a fresh resend attempt for this order event.') }}">{{ __('Resend event') }}</button>
-                                                        </form>
+                                                        <div class="admin-helper-text">{{ __('WhatsApp sending paused.') }}</div>
                                                     @endif
                                                 </div>
                                             </td>

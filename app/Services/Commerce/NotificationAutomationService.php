@@ -127,6 +127,7 @@ class NotificationAutomationService
             if (! $order || ! $current || (int) $current->order_id !== (int) $order->id
                 || data_get($current->meta, 'test_send') || data_get($current->payload, 'test_send')
                 || data_get($current->meta, 'duplicate_guard')
+                || ($current->channel === 'whatsapp' && $current->error_message === WhatsAppRecipientPolicy::DENIED)
                 || $current->error_message === OutboundDeliveryPolicy::BLOCKED) {
                 return [];
             }

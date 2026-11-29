@@ -16,6 +16,7 @@ use App\Services\Commerce\NotificationAutomationService;
 use App\Services\Commerce\NotificationTemplateService;
 use App\Services\Commerce\QueueRecoveryService;
 use App\Support\NotificationActionFeedback as Feedback;
+use App\Services\Commerce\WhatsAppRecipientPolicy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -127,44 +128,66 @@ class NotificationActionFeedbackPrivacyTest extends TestCase
             ['whatsapp.retry', [$log], 'retry'],
             ['notifications.retry-whatsapp-log', [$log], 'retry'],
         ];
+        // Actual HTTP routes must deny even if a service mock could return sent.
+        $this->app->instance('env', 'production');
+        config(['app.env' => 'production', 'outbound.live_whatsapp' => true]);
+        foreach ($actions as [$action, $params, $method]) {
+            $this->wa->shouldNotReceive($method);
+            $token = Str::random(40);
+            $response = $this->withSession(['_token' => $token])->post(route('admin.settings.'.$action, $params), [
+                'order_id' => $order->id, 'message_type' => 'order_status_update',
+                'phone' => '01000000000', 'locale' => 'en', 'secret' => self::SECRET, '_token' => $token,
+            ]);
+            $this->assertTarget($response, $action);
+            $response->assertSessionHas('error', WhatsAppRecipientPolicy::feedback());
+            $this->assertNull(session('success'));
+        }
+        $row = AdminActivityLog::where('type', 'notification_retry')->latest('id')->firstOrFail();
+        $this->assertSame('whatsapp_log_retry_blocked', $row->action);
+        $this->assertSame($log->id, $row->meta['whatsapp_log_id']);
+        $this->assertSame(WhatsAppRecipientPolicy::DENIED, $row->meta['reason_code']);
+        $this->assertAuditSafe($row);
+
+        // Keep C2b's result formatter contract isolated from suspended actions.
+        $controller = app(\App\Http\Controllers\Admin\WhatsAppSettingsController::class);
+        $formatter = new \ReflectionMethod($controller, 'whatsAppResultResponse');
         foreach (['sent', 'failed', 'skipped', 'pending', null] as $status) {
-            foreach ($actions as [$action, $params, $method]) {
-                session()->forget(['success', 'error']);
-                $result = $status === null ? null : new WhatsAppLog(['status' => $status, 'error_message' => self::SECRET]);
-                $this->wa->shouldReceive($method)->once()->andReturn($result);
-                $response = $this->post(route('admin.settings.'.$action, $params), [
-                    'order_id' => $order->id, 'message_type' => 'order_status_update',
-                    'phone' => '01000000000', 'locale' => 'en', 'secret' => self::SECRET,
-                ]);
-                $this->assertTarget($response, $action);
-                if ($status === 'sent') {
-                    $response->assertSessionHas('success', Feedback::whatsappRecorded());
-                    $this->assertNull(session('error'));
-                } else {
-                    $response->assertSessionHas('error', Feedback::whatsappFailure($result));
-                    $this->assertNull(session('success'));
-                }
-                if ($action === 'notifications.retry-whatsapp-log') {
-                    $row = AdminActivityLog::where('type', 'notification_retry')->latest('id')->firstOrFail();
-                    $this->assertSame($status === 'sent' ? 'whatsapp_log_retried' : 'whatsapp_log_retry_failed', $row->action);
-                    $this->assertAuditSafe($row);
-                    $this->assertSame($log->id, $row->meta['whatsapp_log_id']);
-                }
+            session()->forget(['success', 'error']);
+            $result = $status === null ? null : new WhatsAppLog(['status' => $status, 'error_message' => self::SECRET]);
+            $response = $formatter->invoke($controller, $result);
+            $this->assertStringNotContainsString(self::SECRET, $response->getContent());
+            if ($status === 'sent') {
+                $this->assertSame(Feedback::whatsappRecorded(), session('success'));
+                $this->assertNull(session('error'));
+            } else {
+                $this->assertSame(Feedback::whatsappFailure($result), session('error'));
+                $this->assertNull(session('success'));
             }
         }
-        // Follow the last safe flash into the actual rendered GET layout.
-        $html = $this->get(route('admin.settings.notifications.logs'));
-        $html->assertOk()->assertSee(__('Outcome unconfirmed; review required.'));
-        $this->assertSafe($html);
-        $this->wa->shouldReceive('sendOrderStatusUpdate')->once()->andThrow(new RuntimeException(self::SECRET));
+        // Scoped Handler still sanitizes unexpected exceptions (no live action).
         config(['app.debug' => true]);
-        $failure = $this->post(route('admin.settings.whatsapp.send-order-event'), [
-            'order_id' => $order->id, 'message_type' => 'order_status_update',
+        $failure = app(\Illuminate\Contracts\Debug\ExceptionHandler::class)
+            ->render(request(), new RuntimeException(self::SECRET));
+        $this->assertSame(500, $failure->getStatusCode());
+        $this->assertStringNotContainsString(self::SECRET, $failure->getContent());
+        $this->app->instance('env', 'testing');
+        config(['app.env' => 'testing', 'outbound.live_whatsapp' => false, 'app.debug' => false]);
+        $html = $this->get(route('admin.settings.notifications.logs'));
+        $html->assertOk()->assertSee(__('WhatsApp sending paused.'));
+        $this->assertSafe($html);
+        $this->assertSame($before, $log->fresh()->getRawOriginal());
+        $this->assertSame($orderBefore, $order->fresh()->getRawOriginal());
+        // A still-reachable scoped action must also sanitize a real HTTP 500.
+        $this->mock(NotificationTemplateService::class, fn ($mock) =>
+            $mock->shouldReceive('saveTemplate')->once()->andThrow(new RuntimeException(self::SECRET)));
+        config(['app.debug' => true]);
+        $failure = $this->post(route('admin.settings.notifications.templates.save'), [
+            'event' => 'order_status_updated', 'channel' => 'email', 'locale' => 'en',
+            'body' => 'Synthetic', 'name' => 'Synthetic', 'subject' => 'Synthetic',
         ]);
         $failure->assertStatus(500)->assertSee(__('Outcome unconfirmed; review required.'));
         $this->assertSafe($failure);
-        $this->assertSame($before, $log->fresh()->getRawOriginal());
-        $this->assertSame($orderBefore, $order->fresh()->getRawOriginal());
+        config(['app.debug' => false]);
         Mail::assertNothingOutgoing();
         Queue::assertNothingPushed();
     }
@@ -350,18 +373,12 @@ class NotificationActionFeedbackPrivacyTest extends TestCase
         // Explicit synthetic live mode only after strict fake provider installed.
         $this->app->instance('env', 'production');
         config(['app.env' => 'production', 'outbound.live_whatsapp' => true]);
-        $this->wa->shouldReceive('sendOrderStatusUpdate')->once()->andReturn(new WhatsAppLog(['status' => 'failed', 'error_message' => self::SECRET]));
+        $this->wa->shouldNotReceive('sendOrderStatusUpdate');
         $token = Str::random(40);
         $response = $this->withSession(['_token' => $token])->post(route('admin.settings.notifications.test-send'), $payload + ['_token' => $token]);
         $this->assertTarget($response, 'notifications.test-send');
-        $response->assertSessionHas('error', __('Outcome unconfirmed; review required.'));
+        $response->assertSessionHas('error', WhatsAppRecipientPolicy::feedback());
         $this->assertSame(0, AdminActivityLog::where('action', 'test_sent')->count());
-        $this->wa->shouldReceive('sendOrderStatusUpdate')->once()->andReturn(new WhatsAppLog(['status' => 'sent', 'error_message' => self::SECRET]));
-        $token = Str::random(40);
-        $response = $this->withSession(['_token' => $token])->post(route('admin.settings.notifications.test-send'), $payload + ['_token' => $token]);
-        $this->assertTarget($response, 'notifications.test-send');
-        $response->assertSessionHas('success', Feedback::whatsappRecorded());
-        $this->assertAuditSafe(AdminActivityLog::where('action', 'test_sent')->sole());
         $this->app->instance('env', 'testing');
         config(['app.env' => 'testing', 'outbound.live_whatsapp' => false]);
         Mail::assertNothingOutgoing();
@@ -408,9 +425,9 @@ class NotificationActionFeedbackPrivacyTest extends TestCase
         config(['app.env' => 'production']);
         $this->post(route('admin.settings.whatsapp.retry', $log))->assertStatus(419);
         $token = Str::random(40);
-        $this->wa->shouldReceive('retry')->once()->andReturn(new WhatsAppLog(['status' => 'failed', 'error_message' => self::SECRET]));
+        $this->wa->shouldNotReceive('retry');
         $this->withSession(['_token' => $token])->post(route('admin.settings.whatsapp.retry', $log), ['_token' => $token])
-            ->assertSessionHas('error', __('WhatsApp attempt requires review.'));
+            ->assertSessionHas('error', WhatsAppRecipientPolicy::feedback());
         $this->app->instance('env', 'testing');
         config(['app.env' => 'testing']);
         $custom = Role::create(['slug' => 'c2b-settings-only', 'name' => 'Synthetic settings operator']);
@@ -419,11 +436,14 @@ class NotificationActionFeedbackPrivacyTest extends TestCase
             $operator = User::factory()->create(['role_as' => 1]);
             $operator->roles()->attach($role);
             $this->actingAs($operator->fresh())->withSession(['locale' => 'ar']);
-            $this->wa->shouldReceive('retry')->once()->andReturn(new WhatsAppLog(['status' => 'failed', 'error_message' => self::SECRET]));
-            $response = $this->post(route('admin.settings.whatsapp.retry', $log));
+            config(['outbound.live_whatsapp' => true]);
+            $this->app->instance('env', 'production'); config(['app.env' => 'production']);
+            $this->wa->shouldNotReceive('retry');
+            $token = Str::random(40);
+            $response = $this->withSession(['_token' => $token])->post(route('admin.settings.whatsapp.retry', $log), ['_token' => $token]);
             $this->assertTarget($response, 'whatsapp.retry');
-            $response->assertSessionHas('error', __('WhatsApp attempt requires review.'));
-            $this->assertNotSame('WhatsApp attempt requires review.', session('error'));
+            $response->assertSessionHas('error', WhatsAppRecipientPolicy::feedback());
+            $this->assertNotSame('WhatsApp recipient not authorized; sending paused.', session('error'));
         }
         Mail::assertNothingOutgoing();
         Queue::assertNothingPushed();

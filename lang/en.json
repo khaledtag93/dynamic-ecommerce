@@ -5475,5 +5475,7 @@
     "Queue retry permitted by the safety guard.": "Queue retry permitted by the safety guard.",
     "WhatsApp attempt recorded; recipient delivery is not confirmed.": "WhatsApp attempt recorded; recipient delivery is not confirmed.",
     "WhatsApp attempt requires review.": "WhatsApp attempt requires review.",
-    "WhatsApp retry permitted by the safety guard.": "WhatsApp retry permitted by the safety guard."
+    "WhatsApp retry permitted by the safety guard.": "WhatsApp retry permitted by the safety guard.",
+    "WhatsApp recipient not authorized; sending paused.": "WhatsApp recipient not authorized; sending paused.",
+    "WhatsApp sending paused.": "WhatsApp sending paused."
 }

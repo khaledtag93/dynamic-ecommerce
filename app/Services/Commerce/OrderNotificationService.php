@@ -153,6 +153,11 @@ class OrderNotificationService
         $preferredLocale = isset($payload['locale']) ? (string) $payload['locale'] : null;
 
         foreach ($channels as $channel) {
+            if ($channel === 'whatsapp' && ! WhatsAppRecipientPolicy::allows()) {
+                // Same B2 claim ownership and occurrence key, without rendering private data.
+                $this->claimDispatch($event, $channel, $order, '', '', [], $occurrence);
+                continue;
+            }
             $rendered = $this->notificationTemplateService->renderForOrder($order, $event, $channel, $preferredLocale, [
                 'custom_message' => $message,
             ]);
@@ -316,6 +321,9 @@ class OrderNotificationService
 
     protected function sendWhatsApp(string $event, Order $order): bool
     {
+        if (! WhatsAppRecipientPolicy::allows()) {
+            return false;
+        }
         if (blank($order->customer_phone) && blank($order->user?->phone ?? null)) {
             return false;
         }
@@ -399,8 +407,8 @@ class OrderNotificationService
             return null;
         }
 
-        $recipient = $channel === 'email' ? null : $this->resolveRecipient($channel, $order);
-        $provider = $this->resolveProvider($channel);
+        $recipient = in_array($channel, ['email', 'whatsapp'], true) ? null : $this->resolveRecipient($channel, $order);
+        $provider = $channel === 'whatsapp' && ! WhatsAppRecipientPolicy::allows() ? 'meta' : $this->resolveProvider($channel);
         $token = bin2hex(random_bytes(32));
         try {
             return DB::transaction(function () use ($event, $channel, $order, $title, $message, $meta, $occurrence, $recipient, $provider, $token): ?array {
@@ -421,7 +429,12 @@ class OrderNotificationService
                 }
 
                 $decision = $channel === 'email' ? app(OrderEmailRecipientPolicy::class)->decide($order, $locked) : null;
+                $waDenied = $channel === 'whatsapp' && ! WhatsAppRecipientPolicy::allows();
+                if ($waDenied) {
+                    $decision = ['version' => 1, 'reason' => WhatsAppRecipientPolicy::reason(), 'recipient' => null];
+                }
                 $denied = $decision !== null && $decision['reason'] !== 'authorized';
+                $denialReason = $waDenied ? $decision['reason'] : OrderEmailRecipientPolicy::DENIED;
                 if ($decision !== null) {
                     $recipient = $decision['recipient'];
                     unset($decision['recipient']);
@@ -432,13 +445,13 @@ class OrderNotificationService
                     'event' => $event,
                     'channel' => $channel,
                     'status' => $denied ? NotificationDispatchLog::STATUS_SKIPPED : NotificationDispatchLog::STATUS_PENDING,
-                    'title' => $denied ? __('Email recipient not authorized.') : $title,
+                    'title' => $waDenied ? WhatsAppRecipientPolicy::feedback() : ($denied ? __('Email recipient not authorized.') : $title),
                     'message' => $denied ? '' : $message,
-                    'error_message' => $denied ? OrderEmailRecipientPolicy::DENIED : null,
+                    'error_message' => $denied ? $denialReason : null,
                     'failed_at' => $denied ? now() : null,
                     'recipient' => $recipient,
                     'provider' => $provider,
-                    'payload' => [
+                    'payload' => $waDenied ? null : [
                         'order_number' => $order->order_number,
                         'status' => $order->status,
                         'delivery_status' => $order->delivery_status,
@@ -451,7 +464,7 @@ class OrderNotificationService
                         'occurrence_key' => $occurrence->key,
                         'attempt_token' => $token,
                         'outcome_version' => 1,
-                        'outcome' => $denied ? 'recipient_denied' : 'in_flight',
+                        'outcome' => $denied ? ($waDenied && $denialReason === OutboundDeliveryPolicy::BLOCKED ? 'policy_blocked' : 'recipient_denied') : 'in_flight',
                         ...($decision !== null ? ['recipient_decision' => $decision] : []),
                     ],
                 ]);
@@ -534,7 +547,7 @@ class OrderNotificationService
     {
         return match ($channel) {
             'email' => null, // Only the locked recipient decision may resolve email.
-            'whatsapp' => trim((string) ($order->customer_phone ?: $order->user?->phone ?? '')) ?: null,
+            'whatsapp' => null, // No trusted phone recipient proof.
             'database' => $order->user?->email,
             default => null,
         };
