@@ -75,6 +75,11 @@ return [
             'channel' => env('MAIL_LOG_CHANNEL'),
         ],
 
+        // Explicit QAS-only capture; the guarded manager owns all SMTP options.
+        'qas_mailtrap' => [
+            'transport' => 'qas_mailtrap',
+        ],
+
         'array' => [
             'transport' => 'array',
         ],
