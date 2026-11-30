@@ -17,6 +17,15 @@ final class GuardedMailManager extends MailManager
             return new ArrayTransport;
         }
 
+        if ($transport === 'qas_mailtrap') {
+            if (array_diff_key($config, ['transport' => true, 'name' => true]) !== []
+                || ($config['name'] ?? 'qas_mailtrap') !== 'qas_mailtrap') {
+                throw new OutboundDeliveryBlocked;
+            }
+
+            return QasMailtrapTransport::create();
+        }
+
         if (! app(OutboundDeliveryPolicy::class)->allows('email')) {
             throw new OutboundDeliveryBlocked;
         }
@@ -35,6 +44,10 @@ final class GuardedMailManager extends MailManager
         // Do not report an old cached array capture as a newly configured
         // live mailer (or reuse a live mailer as a local capture).
         if (($transport === 'array') !== ($mailer->getSymfonyTransport() instanceof ArrayTransport)) {
+            throw new OutboundDeliveryBlocked;
+        }
+
+        if (($transport === 'qas_mailtrap') !== ($mailer->getSymfonyTransport() instanceof QasMailtrapTransport)) {
             throw new OutboundDeliveryBlocked;
         }
 
