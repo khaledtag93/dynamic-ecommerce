@@ -245,7 +245,7 @@ Route::prefix('admin')
     ->name('admin.')
     ->group(function () {
         Route::get('/qa/commerce-evidence', QasCommerceEvidenceController::class)
-            ->name('qa.commerce-evidence');
+            ->middleware('throttle:30,1')->name('qa.commerce-evidence');
         Route::get('/', fn () => redirect()->route('admin.dashboard'));
         Route::middleware('permission:dashboard.view')->get('/dashboard', [DashBoardController::class, 'index'])->name('dashboard');
         Route::middleware('permission:dashboard.view')->controller(AnalyticsController::class)->group(function () {

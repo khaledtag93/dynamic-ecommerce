@@ -46,7 +46,8 @@ final class QasCommerceEvidenceGuard
             abort_unless(in_array($request->getRealMethod(), ['GET', 'HEAD'], true)
                 && $request->getMethod() === $request->getRealMethod(), 405);
             $session = config('session.driver');
-            $cache = config('cache.stores.'.config('cache.default').'.driver');
+            $cacheStore = config('cache.limiter') ?: config('cache.default');
+            $cache = config('cache.stores.'.$cacheStore.'.driver');
             abort_unless(($environment === 'QAS' ? $session === 'file' : in_array($session, ['array', 'file'], true))
                 && in_array($cache, ['array', 'file'], true) && config('auth.defaults.guard') === 'web', 503);
 

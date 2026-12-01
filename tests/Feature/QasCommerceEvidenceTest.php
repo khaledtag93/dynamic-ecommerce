@@ -20,6 +20,11 @@ class QasCommerceEvidenceTest extends TestCase
     private const RUN = 'QA-C1-20261201-6F3A9C';
     private const CASE_TAG = self::RUN.'-M1-B-AR-D-01';
 
+    private function evidence(string $suffix = '')
+    {
+        return $this->get(self::PATH.$suffix, ['Accept' => 'application/json']);
+    }
+
     private function fixtures(): User
     {
         $prefix = self::RUN;
@@ -63,6 +68,16 @@ class QasCommerceEvidenceTest extends TestCase
         DB::table('payments')->insert([
             'id' => 40, 'order_id' => 69, 'method' => 'cash_on_delivery', 'status' => 'failed', 'amount' => '100.00', 'currency' => 'EGP',
         ]);
+        foreach ([18 => ['order_out', -2, 3], 19 => ['refund_restock', 2, 5]] as $id => [$type, $delta, $balance]) {
+            DB::table('inventory_movements')->insert([
+                'id' => $id, 'product_id' => 17, 'order_id' => 69, 'type' => $type,
+                'quantity_change' => $delta, 'balance_after' => $balance,
+            ]);
+            DB::table('inventory_lot_movements')->insert([
+                'id' => $id - 3, 'inventory_lot_id' => 10, 'inventory_movement_id' => $id,
+                'order_id' => 69, 'order_item_id' => 35, 'quantity_change' => $delta, 'balance_after' => $balance,
+            ]);
+        }
         return $admin;
     }
 
@@ -70,14 +85,35 @@ class QasCommerceEvidenceTest extends TestCase
     {
         $admin = $this->fixtures();
         $queryLog = [];
-        DB::listen(static function (QueryExecuted $query) use (&$queryLog): void { $queryLog[] = $query->sql; });
+        $readOnlyProbe = null;
+        DB::listen(static function (QueryExecuted $query) use (&$queryLog, &$readOnlyProbe): void {
+            $queryLog[] = $query->sql;
+            if ($readOnlyProbe === null && str_contains($query->sql, 'from `order_items`')) {
+                // Synthetic CI-only no-op UPDATE must be rejected by MySQL itself.
+                try {
+                    $query->connection->getPdo()->exec('UPDATE products SET quantity=quantity WHERE id=17');
+                    $readOnlyProbe = false;
+                } catch (\PDOException $error) {
+                    $readOnlyProbe = (int) ($error->errorInfo[1] ?? 0) === 1792;
+                }
+            }
+        });
         $this->withSession([auth('web')->getName() => $admin->id])->actingAs($admin);
-        $response = $this->getJson(self::PATH.'?case='.self::CASE_TAG);
+        $response = $this->evidence('?case='.self::CASE_TAG);
         $response->assertOk()->assertJsonPath('status', 'EVIDENCE_ONLY')->assertJsonPath('environment', 'TEST_ONLY')
             ->assertJsonPath('case.matching_orders', 1)->assertJsonPath('case.orders.0.id', 69)
             ->assertJsonPath('case.orders.0.payment_status', 'failed')->assertJsonPath('case.orders.0.grand_total', '100.00')
             ->assertJsonPath('case.orders.0.items.0.id', 35)->assertJsonPath('case.orders.0.payments.0.id', 40)
-            ->assertJsonPath('case.orders.0.payments.0.paid', false);
+            ->assertJsonPath('case.orders.0.payments.0.paid', false)
+            ->assertJsonPath('case.orders.0.refund_ledger_total', '0.00')
+            ->assertJsonPath('case.orders.0.inventory_movements.0.quantity_change', -2)
+            ->assertJsonPath('case.orders.0.inventory_movements.1.balance_after', 5)
+            ->assertJsonPath('case.orders.0.lot_movements.0.inventory_lot_id', 10)
+            ->assertJsonPath('case.orders.0.lot_movements.1.inventory_movement_id', 19)
+            ->assertJsonPath('lots.2.quantity_on_hand', 4)
+            ->assertJsonPath('variants.0.price', '75.25')
+            ->assertJsonPath('products.1.base_price', '0.10');
+        $this->assertTrue($readOnlyProbe, 'MySQL must reject even a no-op UPDATE within the snapshot.');
         foreach (['private-test-name', 'private-test-address', 'qa-flowra-b@example.invalid', 'QA-NO-CONTACT'] as $private) {
             $response->assertDontSee($private);
         }
@@ -87,15 +123,48 @@ class QasCommerceEvidenceTest extends TestCase
         foreach ($queryLog as $sql) {
             $this->assertMatchesRegularExpression('/^\s*select\b/i', $sql);
         }
-        $this->getJson(self::PATH.'?case=invalid')->assertStatus(422);
-        $this->getJson(self::PATH.'?sql=SELECT+1')->assertStatus(422);
+        $this->evidence()->assertOk()->assertJsonPath('run_order_count', 1)->assertJsonPath('case', null);
+        $this->evidence('?case='.self::RUN.'-M2-B-AR-D-02')->assertOk()->assertJsonPath('case.matching_orders', 0);
+        $this->evidence('?case=invalid')->assertStatus(422);
+        $this->evidence('?sql=SELECT+1')->assertStatus(422);
+        $this->evidence('?case[]='.self::CASE_TAG)->assertStatus(422);
+        $this->evidence('?case='.self::CASE_TAG.'&case='.self::CASE_TAG)->assertStatus(422);
+        $this->call('HEAD', self::PATH, [], [], [], ['HTTP_ACCEPT' => 'application/json'])->assertOk();
+        $this->get('/admin/qa/%63ommerce-evidence', ['Accept' => 'application/json'])->assertOk();
         $this->postJson(self::PATH, [])->assertStatus(405);
         config(['session.driver' => 'database']);
-        $this->getJson(self::PATH)->assertStatus(503);
-        config(['session.driver' => 'array']);
+        $this->evidence()->assertStatus(503);
+        config(['session.driver' => 'array', 'cache.limiter' => 'database']);
+        $this->evidence()->assertStatus(503);
+        config(['cache.limiter' => null]);
+        $this->app->instance('env', 'staging');
+        config(['app.env' => 'staging', 'app.url' => 'https://v42.tag-marketplace.com']);
+        $this->get('https://v42.tag-marketplace.com'.self::PATH, ['Accept' => 'application/json'])->assertNotFound();
+        $this->app->instance('env', 'testing');
+        config(['app.env' => 'testing', 'app.url' => 'http://localhost']);
+        $customer = User::where('email', 'qa-flowra-b@example.invalid')->firstOrFail();
+        $this->withSession([auth('web')->getName() => $customer->id])->actingAs($customer)->evidence()->assertForbidden();
+        $staff = User::factory()->create(['role_as' => 1]);
+        $roleId = DB::table('roles')->insertGetId(['name' => 'Evidence partial test', 'slug' => 'evidence-partial-test', 'is_system' => false]);
+        $staff->roles()->attach($roleId);
+        $role = \App\Models\Role::findOrFail($roleId);
+        $role->permissions()->attach(DB::table('permissions')->where('slug', 'settings.manage')->value('id'));
+        $this->withSession([auth('web')->getName() => $staff->id])->actingAs($staff)->evidence()->assertForbidden();
+        $this->withSession([auth('web')->getName() => $admin->id])->actingAs($admin);
+        DB::table('orders')->where('id', 69)->update(['user_id' => $staff->id]);
+        $this->evidence('?case='.self::CASE_TAG)->assertStatus(409)->assertJsonPath('status', 'BLOCKED');
+        DB::table('orders')->where('id', 69)->update(['user_id' => $customer->id]);
+        $duplicate = (array) DB::table('orders')->where('id', 69)->first();
+        unset($duplicate['id']);
+        $duplicate['order_number'] = 'CI-DUPLICATE';
+        $duplicateId = DB::table('orders')->insertGetId($duplicate);
+        $this->evidence('?case='.self::CASE_TAG)->assertStatus(409);
+        DB::table('orders')->where('id', $duplicateId)->delete();
+        DB::table('products')->where('id', 18)->update(['sku' => 'foreign-fixture-marker']);
+        $this->evidence()->assertStatus(409)->assertDontSee('foreign-fixture-marker');
         $this->app->instance('env', 'production');
         config(['app.env' => 'production']);
-        $this->getJson(self::PATH)->assertNotFound();
+        $this->evidence()->assertNotFound();
     }
 
     public function test_fresh_http_boot_does_not_sync_authorization_defaults(): void
