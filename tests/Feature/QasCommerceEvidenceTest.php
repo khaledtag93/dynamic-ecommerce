@@ -156,10 +156,10 @@ class QasCommerceEvidenceTest extends TestCase
         $this->evidence()->assertStatus(503);
         config(['cache.limiter' => null]);
         $this->app->instance('env', 'staging');
-        config(['app.env' => 'staging', 'app.url' => 'https://v42.tag-marketplace.com']);
+        config(['app.env' => 'staging', 'app.url' => 'https://v42.tag-marketplace.com', 'session.driver' => 'file']);
         $this->get('https://v42.tag-marketplace.com'.self::PATH, ['Accept' => 'application/json'])->assertNotFound();
         $this->app->instance('env', 'testing');
-        config(['app.env' => 'testing', 'app.url' => 'http://localhost']);
+        config(['app.env' => 'testing', 'app.url' => 'http://localhost', 'session.driver' => 'array']);
         $customer = User::where('email', 'qa-flowra-b@example.invalid')->firstOrFail();
         $this->withSession([auth('web')->getName() => $customer->id])->actingAs($customer)->evidence()->assertForbidden();
         $staff = User::factory()->create(['role_as' => 1]);
@@ -195,6 +195,10 @@ class QasCommerceEvidenceTest extends TestCase
 
     public function test_fresh_http_boot_does_not_sync_authorization_defaults(): void
     {
+        // In the disposable CI schema only, leave a missing default so a boot
+        // sync would perform real DML if the route-specific skip regressed.
+        app(\App\Services\Auth\AuthorizationService::class)->syncDefaults();
+        DB::table('permissions')->where('slug', 'settings.manage')->delete();
         $original = $this->app;
         $queries = [];
         try {
@@ -216,5 +220,21 @@ class QasCommerceEvidenceTest extends TestCase
             Facade::clearResolvedInstances();
             Facade::setFacadeApplication($original);
         }
+        $this->assertDatabaseMissing('permissions', ['slug' => 'settings.manage']);
+
+        // An unrelated fresh HTTP boot must retain the existing sync behavior.
+        try {
+            Facade::clearResolvedInstances();
+            $normal = require base_path('bootstrap/app.php');
+            $request = Request::create('/login', 'GET');
+            $kernel = $normal->make(Kernel::class);
+            $response = $kernel->handle($request);
+            $kernel->terminate($request, $response);
+        } finally {
+            Application::setInstance($original);
+            Facade::clearResolvedInstances();
+            Facade::setFacadeApplication($original);
+        }
+        $this->assertDatabaseHas('permissions', ['slug' => 'settings.manage']);
     }
 }
