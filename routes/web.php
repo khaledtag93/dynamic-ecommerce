@@ -27,6 +27,7 @@ use App\Http\Controllers\Admin\PaymentSettingsController;
 use App\Http\Controllers\Admin\NotificationController as AdminNotificationController;
 use App\Http\Controllers\Admin\NotificationCenterController;
 use App\Http\Controllers\Admin\SafeRuntimeEvidenceController;
+use App\Http\Controllers\Admin\QasCommerceEvidenceController;
 use App\Http\Controllers\Admin\InventoryController;
 use App\Http\Controllers\Admin\PaymentController;
 use App\Http\Controllers\Admin\PosController;
@@ -243,6 +244,8 @@ Route::prefix('admin')
     ->middleware(['web', 'auth', 'isAdmin'])
     ->name('admin.')
     ->group(function () {
+        Route::get('/qa/commerce-evidence', QasCommerceEvidenceController::class)
+            ->name('qa.commerce-evidence');
         Route::get('/', fn () => redirect()->route('admin.dashboard'));
         Route::middleware('permission:dashboard.view')->get('/dashboard', [DashBoardController::class, 'index'])->name('dashboard');
         Route::middleware('permission:dashboard.view')->controller(AnalyticsController::class)->group(function () {
