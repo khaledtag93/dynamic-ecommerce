@@ -61,8 +61,11 @@ final class QasCommerceEvidenceGuard
 
             // Refuse stale/incorrect cached routing before any action executes.
             $route = app('router')->getRoutes()->match($request);
+            // Laravel retains the bare invokable class in the controller metadata;
+            // the normalized 'uses' action is the actual dispatch target.
             abort_unless($route->getName() === 'admin.qa.commerce-evidence'
-                && $route->getActionName() === QasCommerceEvidenceController::class.'@__invoke', 404);
+                && $route->uri() === self::PATH
+                && $route->getAction('uses') === QasCommerceEvidenceController::class.'@__invoke', 404);
             // Existing session only; no remember-cookie login or token write.
             $request->cookies->remove(Auth::guard('web')->getRecallerName());
             abort_unless($connection->transactionLevel() === 0 && ! $connection->getPdo()->inTransaction(), 503);

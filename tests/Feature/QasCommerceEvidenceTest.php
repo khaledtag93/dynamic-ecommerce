@@ -102,6 +102,11 @@ class QasCommerceEvidenceTest extends TestCase
     public function test_snapshot_exact_scoped_read_only_and_fail_closed(): void
     {
         $admin = $this->fixtures();
+        $route = app('router')->getRoutes()->match(Request::create(self::PATH, 'GET'));
+        $this->assertSame('admin.qa.commerce-evidence', $route->getName());
+        $this->assertSame('admin/qa/commerce-evidence', $route->uri());
+        $this->assertSame(\App\Http\Controllers\Admin\QasCommerceEvidenceController::class, $route->getActionName());
+        $this->assertSame(\App\Http\Controllers\Admin\QasCommerceEvidenceController::class.'@__invoke', $route->getAction('uses'));
         $queryLog = [];
         $readOnlyProbe = null;
         DB::listen(static function (QueryExecuted $query) use (&$queryLog, &$readOnlyProbe): void {
@@ -140,6 +145,17 @@ class QasCommerceEvidenceTest extends TestCase
         $this->assertNotEmpty($queryLog);
         foreach ($queryLog as $sql) {
             $this->assertMatchesRegularExpression('/^\s*select\b/i', $sql);
+        }
+        // A route with the right name and URI but an unrelated executable
+        // action must still be rejected by the early guard, before dispatch.
+        $originalAction = $route->getAction();
+        $wrongAction = $originalAction;
+        $wrongAction['uses'] = static fn () => response()->json(['unexpected_dispatch' => true]);
+        try {
+            $route->setAction($wrongAction);
+            $this->evidence()->assertNotFound()->assertDontSee('unexpected_dispatch');
+        } finally {
+            $route->setAction($originalAction);
         }
         $this->evidence()->assertOk()->assertJsonPath('run_order_count', 1)->assertJsonPath('case', null);
         $this->evidence('?case='.self::RUN.'-M2-B-AR-D-02')->assertOk()->assertJsonPath('case.matching_orders', 0);
