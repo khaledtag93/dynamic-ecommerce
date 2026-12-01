@@ -48,8 +48,10 @@ final class QasCommerceEvidenceGuard
             $session = config('session.driver');
             $cacheStore = config('cache.limiter') ?: config('cache.default');
             $cache = config('cache.stores.'.$cacheStore.'.driver');
+            $defaultCache = config('cache.stores.'.config('cache.default').'.driver');
             abort_unless(($environment === 'QAS' ? $session === 'file' : in_array($session, ['array', 'file'], true))
-                && in_array($cache, ['array', 'file'], true) && config('auth.defaults.guard') === 'web', 503);
+                && in_array($cache, ['array', 'file'], true) && in_array($defaultCache, ['array', 'file'], true)
+                && config('auth.defaults.guard') === 'web', 503);
 
             $connection = DB::connection();
             abort_unless($connection->getDriverName() === 'mysql', 404);

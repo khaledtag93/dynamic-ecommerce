@@ -6,7 +6,8 @@ use App\Models\User;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Application;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\RefreshDatabaseState;
+use Illuminate\Contracts\Console\Kernel as ConsoleKernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Facade;
@@ -14,7 +15,24 @@ use Tests\TestCase;
 
 class QasCommerceEvidenceTest extends TestCase
 {
-    use DatabaseMigrations;
+    // No nested test transaction: the endpoint must create its own real
+    // MySQL READ ONLY transaction. Rebuild only the isolated CI schema;
+    // do not run migration down() or disturb RefreshDatabase's suite state.
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->assertTrue(app()->environment('testing'));
+        $this->assertSame('dynamic_test', DB::selectOne('SELECT DATABASE() AS db')->db);
+        RefreshDatabaseState::$migrated = false;
+        $this->artisan('migrate:fresh')->assertExitCode(0);
+        $this->app[ConsoleKernel::class]->setArtisan(null);
+    }
+
+    protected function tearDown(): void
+    {
+        RefreshDatabaseState::$migrated = false;
+        parent::tearDown();
+    }
 
     private const PATH = '/admin/qa/commerce-evidence';
     private const RUN = 'QA-C1-20261201-6F3A9C';
@@ -98,7 +116,7 @@ class QasCommerceEvidenceTest extends TestCase
                 }
             }
         });
-        $this->withSession([auth('web')->getName() => $admin->id])->actingAs($admin);
+        $this->withSession([auth('web')->getName() => $admin->id]);
         $response = $this->evidence('?case='.self::CASE_TAG);
         $response->assertOk()->assertJsonPath('status', 'EVIDENCE_ONLY')->assertJsonPath('environment', 'TEST_ONLY')
             ->assertJsonPath('case.matching_orders', 1)->assertJsonPath('case.orders.0.id', 69)
@@ -160,6 +178,14 @@ class QasCommerceEvidenceTest extends TestCase
         $duplicateId = DB::table('orders')->insertGetId($duplicate);
         $this->evidence('?case='.self::CASE_TAG)->assertStatus(409);
         DB::table('orders')->where('id', $duplicateId)->delete();
+        $overflowIds = [];
+        foreach (range(1, 12) as $sequence) {
+            $duplicate['order_number'] = 'CI-OVERFLOW-'.$sequence;
+            $duplicate['notes'] = self::RUN.'-M2-B-EN-D-'.str_pad((string) $sequence, 2, '0', STR_PAD_LEFT);
+            $overflowIds[] = DB::table('orders')->insertGetId($duplicate);
+        }
+        $this->evidence()->assertStatus(409);
+        DB::table('orders')->whereIn('id', $overflowIds)->delete();
         DB::table('products')->where('id', 18)->update(['sku' => 'foreign-fixture-marker']);
         $this->evidence()->assertStatus(409)->assertDontSee('foreign-fixture-marker');
         $this->app->instance('env', 'production');
