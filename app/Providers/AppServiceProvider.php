@@ -44,7 +44,8 @@ class AppServiceProvider extends ServiceProvider
         Livewire::component('admin.product.index', ProductIndex::class);
         Livewire::component('admin.product.product-form', ProductForm::class);
 
-        if (! LocalSafeBoot::shouldSkipBootDatabaseTouches()) {
+        if (! LocalSafeBoot::shouldSkipBootDatabaseTouches()
+            && ! \App\Http\Middleware\QasCommerceEvidenceGuard::isEvidenceRequest($this->app)) {
             try {
                 if (Schema::hasTable('roles') && Schema::hasTable('permissions')) {
                     app(AuthorizationService::class)->syncDefaults();
