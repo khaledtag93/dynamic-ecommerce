@@ -2,9 +2,20 @@
     'use strict';
 
     let feedbackTimer = null;
+    let feedbackHideTimer = null;
 
     function feedbackNode() {
         return document.querySelector('[data-live-cart-feedback]');
+    }
+
+    function hideFeedback() {
+        const node = feedbackNode();
+        if (!node || node.classList.contains('d-none') || node.classList.contains('is-leaving')) return;
+
+        clearTimeout(feedbackTimer);
+        clearTimeout(feedbackHideTimer);
+        node.classList.add('is-leaving');
+        feedbackHideTimer = window.setTimeout(() => node.classList.add('d-none'), 180);
     }
 
     function showFeedback(message, isError) {
@@ -12,6 +23,7 @@
         if (!node) return;
 
         clearTimeout(feedbackTimer);
+        clearTimeout(feedbackHideTimer);
         const messageNode = node.querySelector('[data-live-cart-feedback-message]');
         const icon = node.querySelector('[data-live-cart-feedback-icon]');
         if (messageNode) messageNode.textContent = message || node.dataset.error || '';
@@ -20,13 +32,8 @@
         if (icon) icon.className = isError ? 'bi bi-exclamation-circle-fill' : 'bi bi-check-circle-fill';
         node.classList.remove('d-none', 'is-leaving');
 
-        const hide = () => {
-            node.classList.add('is-leaving');
-            window.setTimeout(() => node.classList.add('d-none'), 180);
-        };
-
-        node.querySelector('[data-live-cart-feedback-close]')?.addEventListener('click', hide, { once: true });
-        feedbackTimer = window.setTimeout(hide, 4200);
+        node.querySelector('[data-live-cart-feedback-close]')?.addEventListener('click', hideFeedback, { once: true });
+        feedbackTimer = window.setTimeout(hideFeedback, 4200);
     }
 
     function updateCartCount(count) {
