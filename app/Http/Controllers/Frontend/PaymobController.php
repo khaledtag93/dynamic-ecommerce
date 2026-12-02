@@ -83,7 +83,7 @@ class PaymobController extends Controller
                 'gateway_diagnostics' => $this->gateway->configurationDiagnostics(),
             ]);
 
-            $payment = $order->payments()->latest('id')->first();
+            $payment = $order->payments()->whereNull('meta->paymob_reconciliation->original_payment_id')->latest('id')->first();
 
             if (! $payment) {
                 $this->logWarning('Paymob redirect aborted: no payment record found', [
@@ -381,7 +381,7 @@ class PaymobController extends Controller
         try {
             $order->load(['items', 'payments']);
 
-            $payment = $order->payments()->latest('id')->first();
+            $payment = $order->payments()->whereNull('meta->paymob_reconciliation->original_payment_id')->latest('id')->first();
 
             if (! $payment) {
                 $this->logWarning('Paymob result page opened without payment record', [

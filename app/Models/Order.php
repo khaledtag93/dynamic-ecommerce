@@ -237,7 +237,9 @@ class Order extends Model
 
     public function latestPayment()
     {
-        return $this->hasOne(Payment::class)->latestOfMany();
+        return $this->hasOne(Payment::class)->ofMany('id', 'max', function ($query) {
+            $query->whereNull('meta->paymob_reconciliation->original_payment_id');
+        });
     }
 
     public function getStatusLabelAttribute(): string

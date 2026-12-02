@@ -534,6 +534,10 @@ Route::prefix('admin')
             Route::get('/payments/{payment}', [PaymentController::class, 'show'])->name('payments.show');
         });
         Route::middleware('permission:payments.manage')->patch('/payments/{payment}/status', [PaymentController::class, 'updateStatus'])->name('payments.update-status');
+        Route::middleware(['permission:payments.view', 'permission:payments.manage', 'permission:orders.manage'])->group(function () {
+            Route::post('/payments/{payment}/reconciliation/capture', [PaymentController::class, 'reconcileCapture'])->name('payments.reconcile-capture');
+            Route::post('/payments/{payment}/reconciliation/refund', [PaymentController::class, 'reconcileRefund'])->name('payments.reconcile-refund');
+        });
 
         Route::middleware('permission:payments.settings')->group(function () {
             Route::get('/settings/payments', [PaymentSettingsController::class, 'edit'])->name('settings.payments');

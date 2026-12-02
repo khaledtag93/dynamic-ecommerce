@@ -283,7 +283,7 @@
 <body>
 @php
     $currency = $order->currency ?: 'EGP';
-    $latestPayment = $order->payments->sortByDesc('id')->first();
+    $latestPayment = $order->payments->reject(fn ($row) => filled(data_get($row->meta, 'paymob_reconciliation.original_payment_id')))->sortByDesc('id')->first();
     $placedAt = $order->placed_at ?: $order->created_at;
     $netAfterRefunds = max(0, (float) $order->grand_total - (float) $order->refund_total);
 @endphp

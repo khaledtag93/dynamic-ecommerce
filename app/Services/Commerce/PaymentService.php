@@ -810,7 +810,13 @@ class PaymentService
 
     public function reconcileProviderReversalEvidence(Order $order, int|float|string $canonicalRefundTotal, ?int $actorId = null): void
     {
-        $canonicalRefundCents = max(0, $this->moneyToCents($canonicalRefundTotal));
+        // A targeted excess refund cannot reconcile unrelated provider
+        // reversal evidence merely by increasing an aggregate refund total.
+        $targetedExcessCents = (int) $order->refunds()
+            ->whereNotNull('allocation->paymob_reconciliation->refund_transaction_id')
+            ->get(['amount'])
+            ->sum(fn ($refund) => $this->moneyToCents($refund->amount));
+        $canonicalRefundCents = max(0, $this->moneyToCents($canonicalRefundTotal) - $targetedExcessCents);
         if ($canonicalRefundCents < 1) {
             return;
         }

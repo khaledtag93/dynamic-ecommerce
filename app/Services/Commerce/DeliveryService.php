@@ -49,6 +49,18 @@ class DeliveryService
                 ]);
             }
 
+            if ($statusChanged && in_array($newStatus, [
+                Order::DELIVERY_STATUS_PREPARING, Order::DELIVERY_STATUS_SHIPPED,
+                Order::DELIVERY_STATUS_OUT_FOR_DELIVERY, Order::DELIVERY_STATUS_DELIVERED,
+            ], true) && $lockedOrder->payment_method === Order::PAYMENT_METHOD_ONLINE
+                && $lockedOrder->payments()->where('provider', 'paymob')
+                    ->where('meta->paymob_attempts->needs_attention', true)
+                    ->lockForUpdate()->first(['id'])) {
+                throw ValidationException::withMessages([
+                    'delivery_status' => __('Online payment evidence requires review before fulfillment.'),
+                ]);
+            }
+
             $updates = array_intersect_key($attributes, array_flip([
                 'shipping_provider',
                 'tracking_number',

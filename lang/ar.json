@@ -6205,5 +6205,19 @@
     "Payment result received. Please contact support if any amount was deducted.": "تم استلام نتيجة الدفع. يرجى التواصل مع الدعم إذا تم خصم أي مبلغ.",
     "Payment session started.": "تم بدء جلسة الدفع.",
     "The secure payment page could not be opened. Please contact support.": "تعذر فتح صفحة الدفع الآمنة. يرجى التواصل مع الدعم.",
-    "This payment session needs review before another payment can be started. Please contact support.": "تحتاج جلسة الدفع هذه إلى مراجعة قبل بدء عملية دفع أخرى. يرجى التواصل مع الدعم."
+    "This payment session needs review before another payment can be started. Please contact support.": "تحتاج جلسة الدفع هذه إلى مراجعة قبل بدء عملية دفع أخرى. يرجى التواصل مع الدعم.",
+    "Amount in minor units": "المبلغ بأصغر وحدة للعملة",
+    "Confirm the completed transaction against an independent provider statement outside Flowra. Enter non-secret evidence references only. This action records evidence; it does not initiate a payment or refund.": "تحقق من اكتمال المعاملة باستخدام كشف مستقل من مزود الدفع خارج Flowra. أدخل مراجع الأدلة غير السرية فقط. يسجل هذا الإجراء الدليل ولا ينفذ دفعًا أو ردًا.",
+    "I independently verified that this exact transaction completed at the provider.": "أقر بأنني تحققت بشكل مستقل من اكتمال هذه المعاملة المحددة لدى مزود الدفع.",
+    "Independent evidence reference": "مرجع دليل مستقل",
+    "Merchant account reference": "مرجع حساب التاجر",
+    "Payment reconciliation evidence is incomplete or conflicts with the ledger.": "أدلة تسوية الدفع غير مكتملة أو تتعارض مع السجل المالي.",
+    "Provider owner ID": "معرف المالك لدى مزود الدفع",
+    "Provider refund transaction ID": "معرف معاملة الرد لدى مزود الدفع",
+    "Record verified excess capture": "تسجيل تحصيل زائد متحقق منه",
+    "Record verified excess refund": "تسجيل رد تحصيل زائد متحقق منه",
+    "Resolve excess payment evidence before recording an order refund.": "يرجى تسوية أدلة التحصيل الزائد قبل تسجيل رد مبلغ للطلب.",
+    "Verified excess payment evidence recorded.": "تم تسجيل دليل التحصيل الزائد المتحقق منه.",
+    "Verified excess payment refund": "رد تحصيل زائد متحقق منه",
+    "Provider completion time (UTC, YYYY-MM-DDTHH:MM:SSZ)": "وقت اكتمال المعاملة لدى مزود الدفع بتوقيت UTC (YYYY-MM-DDTHH:MM:SSZ)"
 }

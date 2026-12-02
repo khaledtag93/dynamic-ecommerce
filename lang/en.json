@@ -5486,5 +5486,19 @@
     "Payment result received. Please contact support if any amount was deducted.": "Payment result received. Please contact support if any amount was deducted.",
     "Payment session started.": "Payment session started.",
     "The secure payment page could not be opened. Please contact support.": "The secure payment page could not be opened. Please contact support.",
-    "This payment session needs review before another payment can be started. Please contact support.": "This payment session needs review before another payment can be started. Please contact support."
+    "This payment session needs review before another payment can be started. Please contact support.": "This payment session needs review before another payment can be started. Please contact support.",
+    "Amount in minor units": "Amount in minor units",
+    "Confirm the completed transaction against an independent provider statement outside Flowra. Enter non-secret evidence references only. This action records evidence; it does not initiate a payment or refund.": "Confirm the completed transaction against an independent provider statement outside Flowra. Enter non-secret evidence references only. This action records evidence; it does not initiate a payment or refund.",
+    "I independently verified that this exact transaction completed at the provider.": "I independently verified that this exact transaction completed at the provider.",
+    "Independent evidence reference": "Independent evidence reference",
+    "Merchant account reference": "Merchant account reference",
+    "Payment reconciliation evidence is incomplete or conflicts with the ledger.": "Payment reconciliation evidence is incomplete or conflicts with the ledger.",
+    "Provider owner ID": "Provider owner ID",
+    "Provider refund transaction ID": "Provider refund transaction ID",
+    "Record verified excess capture": "Record verified excess capture",
+    "Record verified excess refund": "Record verified excess refund",
+    "Resolve excess payment evidence before recording an order refund.": "Resolve excess payment evidence before recording an order refund.",
+    "Verified excess payment evidence recorded.": "Verified excess payment evidence recorded.",
+    "Verified excess payment refund": "Verified excess payment refund",
+    "Provider completion time (UTC, YYYY-MM-DDTHH:MM:SSZ)": "Provider completion time (UTC, YYYY-MM-DDTHH:MM:SSZ)"
 }

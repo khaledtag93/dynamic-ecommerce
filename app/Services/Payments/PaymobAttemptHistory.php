@@ -304,7 +304,6 @@ final class PaymobAttemptHistory
 
     private static function addAttention(array &$history, array $evidence): void
     {
-        $history['needs_attention'] = true;
         foreach ($history['attention'] as $existing) {
             if (($existing['kind'] ?? null) === $evidence['kind']
                 && ($existing['local_attempt_id'] ?? null) === ($evidence['local_attempt_id'] ?? null)
@@ -313,6 +312,7 @@ final class PaymobAttemptHistory
                 return;
             }
         }
+        $history['needs_attention'] = true;
         $history['attention'][] = $evidence + [
             'resolved' => false,
             'observed_at' => now()->toIso8601String(),
@@ -533,6 +533,7 @@ final class PaymobAttemptHistory
             'provider_voided' => $voided,
             'signed_flags' => $flags,
             'provider_created_at' => $identity['provider_created_at'] ?? null,
+            'provider_owner_id' => $identity['provider_owner_id'] ?? null,
         ];
 
         $seen = collect($history['observations'])->contains(function ($existing) use ($observation) {
@@ -551,9 +552,22 @@ final class PaymobAttemptHistory
         $transactionConflict = Payment::query()->useWritePdo()
             ->where('provider', 'paymob')->where('id', '!=', $payment->id)
             ->whereJsonContains('meta->paymob_attempts->observations', ['transaction_id' => $transactionId])->exists();
+        // A separately verified supplemental capture may share this same
+        // observed transaction, but never a different attempt owner.
+        $ledgerOwners = Payment::query()->useWritePdo()->where('provider', 'paymob')
+            ->where('id', '!=', $payment->id)
+            ->where('transaction_reference', $transactionId)
+            ->whereIn('status', [Payment::STATUS_PAID, Payment::STATUS_REFUNDED])
+            ->get();
+        $transactionConflict = $transactionConflict || $ledgerOwners->contains(fn ($owner) =>
+            data_get($owner->meta, 'paymob_reconciliation.original_payment_id') !== (string) $payment->id
+            || data_get($owner->meta, 'paymob_reconciliation.provider_order_id') !== $providerId
+            || $owner->transaction_reference !== $transactionId);
         $transactionConflict = $transactionConflict || collect($history['observations'])->contains(fn ($existing) =>
             ($existing['transaction_id'] ?? null) === $transactionId
-            && ($existing['provider_order_id'] ?? null) !== $providerId);
+            && (($existing['provider_order_id'] ?? null) !== $providerId
+                || (isset($existing['provider_owner_id'], $observation['provider_owner_id'])
+                    && $existing['provider_owner_id'] !== $observation['provider_owner_id'])));
         $terminal = in_array($payment->status, [Payment::STATUS_PAID, Payment::STATUS_REFUNDED], true);
         $active = $attempt && $attempt['local_attempt_id'] === $history['latest_attempt_id'];
         $captured = $history['canonical_capture_transaction_id'] ?? null;

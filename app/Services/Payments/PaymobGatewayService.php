@@ -1031,6 +1031,7 @@ class PaymobGatewayService
                     'is_standalone_payment', 'is_refunded', 'is_voided', 'error_occured',
                 ])),
                 'provider_created_at' => $fields['created_at'],
+                'provider_owner_id' => $fields['owner'],
                 'amount_cents' => $fields['amount_cents'],
                 'currency' => $fields['currency'],
             ],

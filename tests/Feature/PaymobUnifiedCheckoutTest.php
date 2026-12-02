@@ -802,8 +802,10 @@ class PaymobUnifiedCheckoutTest extends TestCase
             'integration_id' => '4345907',
             'amount_cents' => '10000',
             'currency' => 'EGP',
+            'provider_owner_id' => '123',
             'merchant_account_reference' => 'synthetic-merchant',
             'evidence_reference' => 'synthetic-capture-statement-001',
+            'provider_completed_at' => '2026-09-29T16:05:00Z',
             'verified' => true,
         ]];
     }
@@ -819,6 +821,8 @@ class PaymobUnifiedCheckoutTest extends TestCase
         $this->assertSame(Payment::STATUS_PAID, $extra->status);
         $this->assertSame('TX-FINANCE-EXCESS', $extra->transaction_reference);
         $this->assertSame('100.00', $extra->amount);
+        $this->assertSame('2026-09-29T16:05:00Z', $extra->paid_at->utc()->format('Y-m-d\TH:i:s\Z'));
+        $this->assertSame($payment->id, $order->fresh()->latestPayment->id);
         $this->assertSame((string) $payment->id, data_get($extra->meta, 'paymob_reconciliation.original_payment_id'));
         $this->assertNull(data_get($extra->meta, 'paymob_order_id'));
         $this->assertSame($actor->id, data_get($extra->meta, 'paymob_reconciliation.verified_by'));
@@ -835,10 +839,16 @@ class PaymobUnifiedCheckoutTest extends TestCase
     {
         [$order, $payment, $capture] = $this->duplicateCaptureFixture();
         $url = '/admin/payments/'.$payment->id.'/reconciliation/capture';
-        $this->actingAs(User::factory()->create())->postJson($url, $capture)->assertForbidden();
-        $this->actingAs($this->createSuperAdmin());
+        // The existing AdminMiddleware redirects ordinary customers.
+        $this->actingAs(User::factory()->create())->postJson($url, $capture)->assertRedirect('/');
+        $owner = $this->createSuperAdmin();
+        $financeOnly = User::factory()->create(['role_as' => 1]);
+        $financeOnly->roles()->attach(\App\Models\Role::query()->where('slug', 'finance_manager')->firstOrFail()->id);
+        $this->actingAs($financeOnly)->postJson($url, $capture)->assertForbidden();
+        $this->actingAs($owner);
         $this->postJson($url, array_replace($capture, ['verified' => false]))->assertUnprocessable();
         $this->postJson($url, array_replace($capture, ['amount_cents' => '10001']))->assertUnprocessable();
+        $this->postJson($url, array_replace($capture, ['provider_owner_id' => '124']))->assertUnprocessable();
         $this->postJson($url, array_replace($capture, ['transaction_id' => 'TX-FINANCE-ORIGINAL']))->assertUnprocessable();
         $this->assertSame(1, $order->payments()->count());
         $this->assertDatabaseCount('order_refunds', 0);
@@ -856,6 +866,7 @@ class PaymobUnifiedCheckoutTest extends TestCase
             'refund_transaction_id' => 'RF-FINANCE-001',
             'amount_cents' => '4000',
             'evidence_reference' => 'synthetic-refund-statement-001',
+            'provider_completed_at' => '2026-09-29T17:00:00Z',
         ]);
         $this->postJson($base.'refund', $refund)->assertOk();
         $this->postJson($base.'refund', $refund)->assertOk();
@@ -873,6 +884,7 @@ class PaymobUnifiedCheckoutTest extends TestCase
         $this->postJson($base.'refund', array_replace($refund, [
             'refund_transaction_id' => 'RF-FINANCE-002', 'amount_cents' => '6000',
             'evidence_reference' => 'synthetic-refund-statement-002',
+            'provider_completed_at' => '2026-09-29T18:00:00Z',
         ]))->assertOk();
         $this->assertSame(Payment::STATUS_REFUNDED, $extra->fresh()->status);
         $this->assertSame(Payment::STATUS_PAID, $payment->fresh()->status);
@@ -882,9 +894,43 @@ class PaymobUnifiedCheckoutTest extends TestCase
         $this->assertSame(0.0, (float) $order->fresh()->commercial_refund_total);
         $this->assertSame(100.0, $order->fresh()->refundable_balance);
         $this->assertSame(2, $order->refunds()->count());
+        $this->postJson(route('payments.paymob.callback'), $this->signedCallback([
+            'order' => 265715421, 'id' => 'TX-FINANCE-EXCESS',
+        ]))->assertOk();
+        $this->assertFalse(data_get($payment->fresh()->meta, 'paymob_attempts.needs_attention'));
         app(PaymentService::class)->syncOrderPaymentStatus($order->fresh());
         $this->assertSame(Order::PAYMENT_STATUS_PARTIALLY_REFUNDED, $order->fresh()->payment_status);
         $this->assertSame(Payment::STATUS_PAID, $payment->fresh()->status);
+        Http::assertSentCount(1);
+    }
+
+    public function test_order_level_refund_and_shipping_cannot_bypass_unresolved_excess_evidence(): void
+    {
+        [$order, $payment, $capture] = $this->duplicateCaptureFixture();
+        $actor = $this->createSuperAdmin();
+        $this->actingAs($actor)->postJson('/admin/payments/'.$payment->id.'/reconciliation/capture', $capture)->assertOk();
+        try {
+            app(\App\Services\Commerce\OrderActionService::class)->refund(
+                $order->fresh(), '100.00', 'Unallocated synthetic refund', null, $actor->id
+            );
+            $this->fail('An unrelated order-level refund must not consume the unresolved excess.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->assertArrayHasKey('refund', $exception->errors());
+        }
+        $this->assertDatabaseCount('order_refunds', 0);
+        // Represent an already-processing order; a newly observed exception
+        // must prevent advancing delivery even without a new order status change.
+        $order->update(['status' => Order::STATUS_PROCESSING, 'delivery_status' => Order::DELIVERY_STATUS_PREPARING]);
+        try {
+            app(\App\Services\Commerce\DeliveryService::class)->update($order->fresh(), [
+                'delivery_status' => Order::DELIVERY_STATUS_SHIPPED,
+            ]);
+            $this->fail('Unresolved excess payment must block shipping.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->assertArrayHasKey('delivery_status', $exception->errors());
+        }
+        $this->assertSame(Order::DELIVERY_STATUS_PREPARING, $order->fresh()->delivery_status);
+        $this->assertNull($order->fresh()->shipped_at);
         Http::assertSentCount(1);
     }
 

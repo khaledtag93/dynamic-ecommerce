@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Payment;
 use App\Services\Commerce\PaymentService;
+use App\Services\Payments\PaymobCaptureReconciliation;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Http\RedirectResponse;
@@ -111,6 +112,24 @@ class PaymentController extends Controller
             'statusOptions' => array_intersect_key(Payment::statusOptions(), array_flip($allowedStatuses)),
             'paymentLocked' => in_array($payment->status, [Payment::STATUS_PAID, Payment::STATUS_REFUNDED], true),
         ]);
+    }
+
+    public function reconcileCapture(Request $request, Payment $payment, PaymobCaptureReconciliation $service)
+    {
+        $extra = $service->capture($payment, $request->user(), $request->all());
+
+        return $request->expectsJson()
+            ? response()->json(['payment_id' => $extra->id])
+            : back()->with('success', __('Verified excess payment evidence recorded.'));
+    }
+
+    public function reconcileRefund(Request $request, Payment $payment, PaymobCaptureReconciliation $service)
+    {
+        $refund = $service->refund($payment, $request->user(), $request->all());
+
+        return $request->expectsJson()
+            ? response()->json(['refund_id' => $refund->id])
+            : back()->with('success', __('Verified excess payment evidence recorded.'));
     }
 
     public function updateStatus(Request $request, Payment $payment): RedirectResponse

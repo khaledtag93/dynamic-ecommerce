@@ -456,6 +456,18 @@ class OrderActionService
                 }
             }
 
+            // Unresolved excess captures must be refunded against their
+            // verified transaction, never an unallocated order-level amount.
+            if ($lockedOrder->payment_method === Order::PAYMENT_METHOD_ONLINE
+                && $lockedOrder->payments()->where('provider', 'paymob')
+                    ->where('meta->paymob_attempts->needs_attention', true)
+                    ->whereJsonContains('meta->paymob_attempts->attention', ['kind' => 'distinct_success', 'resolved' => false])
+                    ->lockForUpdate()->first(['id'])) {
+                throw ValidationException::withMessages([
+                    'refund' => __('Resolve excess payment evidence before recording an order refund.'),
+                ]);
+            }
+
             $alreadyRefundedCents = $this->moneyToCents($lockedOrder->refunds()->sum('amount'));
             $capturedTotalCents = $this->moneyToCents($lockedOrder->payments()
                 ->whereIn('status', [Payment::STATUS_PAID, Payment::STATUS_REFUNDED])
