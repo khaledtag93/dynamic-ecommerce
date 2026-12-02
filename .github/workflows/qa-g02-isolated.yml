@@ -1,4 +1,4 @@
-name: G02 approved isolated commerce recovery (one attempt)
+name: G02 approved statement observer recovery (one attempt)
 
 on:
   push:
@@ -140,7 +140,7 @@ jobs:
           export QA_OBSERVER_PASSWORD="$(openssl rand -hex 24)"
           export QA_FIXTURE_PASSWORD_KEY="$(openssl rand -hex 32)"
           export QA_SNAPSHOT_HMAC="$(openssl rand -hex 32)"
-          export QA_G02_EXECUTION_APPROVED=true QA_APPROVAL_CHECKPOINT=7358585466
+          export QA_G02_EXECUTION_APPROVED=true QA_APPROVAL_CHECKPOINT=7358786456
           docker volume create "$dbvol" >/dev/null
           docker volume create "$storage" >/dev/null
           docker volume create "$cache" >/dev/null
