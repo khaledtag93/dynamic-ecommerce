@@ -579,8 +579,14 @@ class PurchaseSettlementIntegrityTest extends TestCase
             foreach ($inventoryRoutes as $name) {
                 $this->assertSame(0, $sidebarLinkCount($response->getContent(), $name));
             }
-            $purchases = $this->get(route($purchaseRoute))->assertOk()->assertDontSee(__('New purchase'));
+            $purchases = $this->get(route($purchaseRoute))->assertOk()
+                ->assertDontSee('href="'.route('admin.purchases.create').'"', false)
+                ->assertSee(__('Try clearing the filters or wait for new purchase activity.'))
+                ->assertDontSee(__('Try clearing the filters or create a new purchase order.'));
             $this->assertSame(1, $sidebarLinkCount($purchases->getContent(), $purchaseRoute, true));
+            $this->get(route($purchaseRoute), ['X-Live-List' => '1'])->assertOk()
+                ->assertSee(__('Try clearing the filters or wait for new purchase activity.'))
+                ->assertDontSee(__('Try clearing the filters or create a new purchase order.'));
         }
 
         foreach (array_merge($inventoryRoutes, ['admin.purchases.create']) as $name) {
@@ -592,6 +598,12 @@ class PurchaseSettlementIntegrityTest extends TestCase
         foreach (array_merge($inventoryRoutes, [$purchaseRoute]) as $name) {
             $this->assertSame(1, $sidebarLinkCount($response->getContent(), $name));
         }
+
+        $this->get(route($purchaseRoute))->assertOk()
+            ->assertSee('href="'.route('admin.purchases.create').'"', false)
+            ->assertSee(__('Try clearing the filters or create a new purchase order.'));
+        $this->get(route($purchaseRoute), ['X-Live-List' => '1'])->assertOk()
+            ->assertSee(__('Try clearing the filters or create a new purchase order.'));
 
         $response = $this->actingAs($cashier)->get(route('admin.dashboard'))->assertOk();
         foreach (array_merge($inventoryRoutes, [$purchaseRoute]) as $name) {
