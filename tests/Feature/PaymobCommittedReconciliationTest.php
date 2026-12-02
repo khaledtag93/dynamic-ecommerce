@@ -17,6 +17,7 @@ use App\Services\Payments\PaymobGatewayService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Symfony\Component\Process\InputStream;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
@@ -156,26 +157,53 @@ class PaymobCommittedReconciliationTest extends TestCase
         $lock = 'flowra-paymob-'.substr(hash('sha256', $schema), 0, 48);
         $this->assertSame(1, (int) DB::selectOne('SELECT GET_LOCK(?, 0) AS acquired', [$lock])->acquired);
         $processes = [];
+        $inputs = [];
         $released = false;
         try {
             foreach ($operations as [$method, $paymentId, $evidence]) {
                 $process = new Process([PHP_BINARY, '-r', self::worker(), $schema, $method,
                     (string) $paymentId, (string) $actor->id, json_encode($evidence, JSON_THROW_ON_ERROR)], base_path());
-                $process->setTimeout(25);
+                $process->setTimeout(40);
+                $input = new InputStream();
+                $process->setInput($input);
                 $process->start();
                 $processes[] = $process;
+                $inputs[] = $input;
             }
+            // Read accumulated output rather than waiting for a future
+            // callback chunk that may already have been consumed by start().
+            // Neither worker attempts GET_LOCK until both are ready.
             $connections = [];
-            foreach ($processes as $process) {
-                $this->assertTrue($process->waitUntil(fn ($type, $data) => str_contains($data, 'READY')), 'Worker did not reach barrier');
-                $this->assertSame(1, preg_match('/READY ([0-9]+)/', $process->getOutput(), $match));
-                $connections[] = (int) $match[1];
-            }
+            $readyDeadline = microtime(true) + 20;
+            do {
+                foreach ($processes as $i => $process) {
+                    if (isset($connections[$i])) {
+                        continue;
+                    }
+                    if (preg_match('/^READY ([0-9]+)$/m', $process->getOutput(), $match) === 1) {
+                        $connections[$i] = (int) $match[1];
+                    } else {
+                        $this->assertTrue($process->isRunning(), 'Worker exited before barrier, index='.$i.', exit='.$process->getExitCode());
+                    }
+                }
+                if (count($connections) === 2) {
+                    break;
+                }
+                usleep(20000);
+            } while (microtime(true) < $readyDeadline);
+            $this->assertCount(2, $connections, 'Both workers must reach readiness barrier');
             $this->assertNotSame($connections[0], $connections[1]);
+            foreach ($inputs as $input) {
+                $input->write("GO\n");
+                $input->close();
+            }
             // Prove both independent sessions are actually blocked on the
             // same advisory lock before permitting either to write.
             $deadline = microtime(true) + 2;
             do {
+                foreach ($processes as $i => $process) {
+                    $this->assertTrue($process->isRunning(), 'Worker exited before lock contention, index='.$i.', exit='.$process->getExitCode());
+                }
                 $waiting = DB::selectOne(
                     'SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE ID IN (?, ?) AND INFO LIKE ? AND STATE = ?',
                     [$connections[0], $connections[1], '%GET_LOCK(%', 'User lock']
@@ -230,6 +258,7 @@ $evidence = json_decode($argv[5], true, 512, JSON_THROW_ON_ERROR);
 $connection = (int)$db->selectOne('SELECT CONNECTION_ID() AS id')->id;
 if (!in_array($argv[2], ['capture','refund'], true)) { exit(94); }
 echo "READY ".$connection."\n"; flush();
+if (trim((string)fgets(STDIN)) !== 'GO') { exit(96); }
 try {
     $result = app(\App\Services\Payments\PaymobCaptureReconciliation::class)->{$argv[2]}($payment, $actor, $evidence);
     $out = ['status'=>'ok','id'=>$result->id];
