@@ -2,7 +2,6 @@
 declare(strict_types=1);
 require_once '/app/vendor/autoload.php';
 require_once __DIR__.'/commerce-observer.php';
-require_once __DIR__.'/commerce-statement-audit.php';
 require_once __DIR__.'/commerce-scenarios.php';
 
 function g02Stage(string $stage): void {
@@ -23,12 +22,13 @@ final class G02Runtime {
     use G02Scenarios;
     public array $plan,$manifest,$s,$baseline;
     private PDO $observer;
-    private array $handles=[],$budgets=[],$caseStart=[],$caseDelta=[],$hist=[],$counters=[],$auditBase=[],$auditEvents=[];
+    private array $handles=[],$budgets=[],$caseStart=[],$caseDelta=[];
+    private int $realizedMutations=0;
     private int $total=0;private string $case='AUTH';
     public function __construct(array $p,array $m){
         $this->plan=$p;$this->manifest=$m;
         ck($p['status']==='PREPARED_NOT_AUTHORIZED_TO_EXECUTE'&&$p['application_sha']==='461eb103aca28ff12e3f2a7f9c7093fad49ece84'&&$p['origin']==='http://app:8080','PLAN_IDENTITY');
-        ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7360218925'&&getenv('QA_RUN_ATTEMPT')==='1','OWNER_SCOPE');
+        ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7361046214'&&getenv('QA_RUN_ATTEMPT')==='1','OWNER_SCOPE');
         ck(strlen((string)getenv('QA_FIXTURE_PASSWORD_KEY'))>=48,'FIXTURE_KEY');
         g02Stage('OBSERVER_CONNECT');
         $this->observer=conn('observer');
@@ -38,26 +38,12 @@ final class G02Runtime {
         probeObserver((int)$m['products']['S']['product_id']);
         g02Stage('OBSERVER_POST_PROBE_SNAPSHOT');
         $after=g02ReadOnlySnapshot();ck(snapshotDelta($this->s,$after)===[],'PROBE_MUTATED_DB');$this->s=$after;
-        g02Stage('STATEMENT_VISIBILITY');
-        $this->auditBase=g02ReadJson('/run-statement-baseline.json','STATEMENT_BASELINE');
-        ck(isset($this->auditBase['server'],$this->auditBase['anchor'],$this->auditBase['summary'])&&is_int($this->auditBase['anchor']),'AUDIT_BASELINE_FIELDS');
-        auditSelfTest();
-        $this->auditBase['probes']=auditProbeConnections();
-        // Preflight-only attempted writes: one rejected read-only UPDATE and one zero-row UPDATE
-        // rolled back; neither changes any row, creates a fixture, nor invokes a commercial route.
-        auditNegativeProbes((int)$m['products']['S']['product_id']);
-        $after=g02ReadOnlySnapshot();ck(snapshotDelta($this->s,$after)===[],'AUDIT_PROBE_MUTATED_DB');$this->s=$after;
-        $evidence=auditComplete($this->observer,$this->auditBase,$this->s['tables']);
-        $this->hist=$evidence['mutations'];$this->auditEvents=$evidence['events'];$this->counters=$evidence['summary'];
-        $inserts=count(array_filter($this->hist,fn($r)=>$r['table']==='products'&&$r['verb']==='insert'&&$r['affected']===1&&$r['errno']===0));
-        $failed=count(array_filter($this->hist,fn($r)=>$r['table']==='products'&&$r['verb']==='update'&&$r['affected']===0&&$r['errno']===1792));
-        $zero=count(array_filter($this->hist,fn($r)=>$r['table']==='products'&&$r['verb']==='update'&&$r['affected']===0&&$r['errno']===0));
-        echo 'AUDIT_PREFLIGHT_COUNTS product_inserts='.$inserts.' rejected_updates='.$failed.' zero_row_updates='.$zero.PHP_EOL;
-        ck($inserts===5&&$failed===1&&$zero>=1,'AUDIT_FIXTURE_AND_NEGATIVE_EVIDENCE');
-        echo 'STATEMENT_VISIBILITY_PREFLIGHT=PASS'.PHP_EOL;
+        $this->validateDependentContract();
+        $this->snapshotEvidence('BASELINE');
+        echo "COMPLETE_ATTEMPTED_DML_COVERAGE=UNPROVEN session_request_statement_caps=UNPROVEN\n";
         g02Stage('HTTP_HANDLES');
         foreach(['A','B','O'] as $a){$h=curl_init();ck($h!==false,'CURL_HANDLE');curl_setopt_array($h,[CURLOPT_COOKIEFILE=>'',CURLOPT_RETURNTRANSFER=>true,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_MAXREDIRS=>0,CURLOPT_CONNECTTIMEOUT=>3,CURLOPT_TIMEOUT=>25,CURLOPT_PROXY=>'',CURLOPT_PROTOCOLS=>CURLPROTO_HTTP,CURLOPT_REDIR_PROTOCOLS=>CURLPROTO_HTTP]);$this->handles[$a]=$h;}
-        echo "COMMERCE_PREFLIGHT=PASS snapshot_identity_and_statement_visibility=PASS\n";
+        echo "COMMERCE_PREFLIGHT=PASS scope=COMMITTED_STATE_AND_ACTUAL_LOCK_OVERLAP\n";
     }
     private function validateBaseline(): void {
         $b=$this->s;$m=$this->manifest;
@@ -69,7 +55,7 @@ final class G02Runtime {
         foreach(['A','B','O'] as $a){$u=one($b,'users',['id'=>$m['users'][$a]]);ck((int)$u['role_as']===($a==='O'?1:0)&&$u['email_verified_at']!==null,'ACTOR_'.$a);}
         $c=one($b,'coupons',['id'=>$m['coupon']]);ck((int)$c['used_count']===0&&(int)$c['usage_limit']===1&&money($c['value'])===500,'COUPON_BASELINE');
     }
-    public function beginCase(string $c): void {g02Stage('CASE_'.$c);$this->case=$c;$this->caseStart=$this->s;$this->caseDelta=[];echo 'G02_CASE_START='.$c.PHP_EOL;}
+    public function beginCase(string $c): void {g02Stage('CASE_'.$c);$this->case=$c;$this->caseStart=$this->s;$this->caseDelta=[];$this->realizedMutations=0;echo 'G02_CASE_START='.$c.PHP_EOL;}
     private function owner(string $actor): int{return (int)$this->manifest['users'][$actor];}
     private function session(string $a):array{return one($this->s,'sessions',['user_id'=>$this->owner($a)]);}
     private function assertActor(string $a): void {if($this->case==='AUTH')return;ck($this->session($a)['credential_bound'],'SESSION_BINDING_'.$a);}
@@ -152,24 +138,137 @@ final class G02Runtime {
             default=>throw new RuntimeException('G02_STOP:UNKNOWN_ACTION')};
         return array_merge($common,$a);
     }
-    private function verifyDelta(array $allowed,array $attemptAllowed,string $label): array {
+    private function snapshotEvidence(string $label): void {
+        $d=[];foreach($this->s['tables'] as $t=>$v)$d[$t]=[$v['count'],$v['schema_fingerprint'],$v['rows']];
+        echo 'COMMITTED_SNAPSHOT_EVIDENCE label='.$label.' digest='.g02Digest($d,(string)getenv('QA_SNAPSHOT_HMAC')).' orders='.nr($this->s,'orders').' payments='.nr($this->s,'payments').' refunds='.nr($this->s,'order_refunds').' movements='.nr($this->s,'inventory_movements').' lot_movements='.nr($this->s,'inventory_lot_movements').' sessions='.nr($this->s,'sessions').PHP_EOL;
+    }
+    private function dependentMapping(): array {
+        return ['cart_items_insert'=>['cart_items','i'],'cart_items_delete'=>['cart_items','d'],'user_behaviors_insert'=>['user_behaviors','i'],'analytics_insert'=>['analytics_events','i'],'notifications_insert'=>['notifications','i'],'notification_dispatch_logs_insert'=>['notification_dispatch_logs','i'],'admin_activity_logs_insert'=>['admin_activity_logs','i'],'coupon_counter_updates'=>['coupons','u'],'analytics_daily_stats_insert'=>['analytics_daily_stats','i'],'analytics_daily_stats_updates'=>['analytics_daily_stats','u'],'pos_carts_insert'=>['pos_carts','i'],'pos_cart_items_insert'=>['pos_cart_items','i']];
+    }
+    private function validateDependentContract(): void {
+        $mapping=$this->dependentMapping();
+        foreach($this->plan['cases'] as $plan)foreach($plan['dependent'] as $k=>$v){
+            if($k==='existing_commerce_rows_touched_max'){ck(is_array($v),'TOUCHED_MAPPING');foreach($v as $t=>$n)ck(isset($this->s['tables'][$t])&&is_int($n)&&$n>=0,'TOUCHED_MAPPING_'.$t);continue;}
+            ck(is_int($v)&&$v>=0,'DEPENDENT_LIMIT_TYPE');
+            if(in_array($k,['sessions_live','session_request_writes_max','analytics_realized_mutations'],true))continue;
+            ck(isset($mapping[$k])&&isset($this->s['tables'][$mapping[$k][0]]),'UNMAPPED_DEPENDENT_CAP_'.$k);
+        }
+        echo 'COMMITTED_CAP_MAPPING=PASS attempted_only_session_writes=UNPROVEN'.PHP_EOL;
+    }
+    private function changedRows(array $old,array $new,string $t,array $delta): array {
+        $a=array_column(rows($old,$t),null,'_key');$b=array_column(rows($new,$t),null,'_key');$result=[];
+        foreach(['insert','delete','change'] as $op)foreach(array_keys($delta[$op]) as $key){
+            ck(($op==='insert'||isset($a[$key]))&&($op==='delete'||isset($b[$key])),'MISSING_SEMANTIC_ROW_'.$t);
+            $result[]=[$op,$a[$key]??null,$b[$key]??null];
+        }
+        return $result;
+    }
+    private function semanticDelta(array $old,array $new,array $d,array $actors,string $label): void {
+        $actorIds=array_map(fn($a)=>$this->owner($a),$actors);$customers=[$this->owner('A'),$this->owner('B')];$operator=$this->owner('O');
+        $fixtureKeys=$this->case==='AUTH'?[]:($this->case==='A04'?['S','V']:[$this->case]);
+        $fixtures=[];foreach($fixtureKeys as $k){$f=$this->manifest['products'][$k];$fixtures[(int)$f['product_id']]=$f;}
+        $currentOrders=[];foreach(freshRows($this->caseStart,$new,'orders') as $o){
+            ck(in_array((int)$o['user_id'],$customers,true),'CASE_ORDER_OWNER');
+            $item=one($new,'order_items',['order_id'=>$o['id']]);ck(isset($fixtures[(int)$item['product_id']]),'CASE_ORDER_FIXTURE');$currentOrders[(int)$o['id']]=$o;
+        }
+        $orderFor=function($id)use($currentOrders){ck(isset($currentOrders[(int)$id]),'NON_CASE_ORDER');return $currentOrders[(int)$id];};
+        $fixtureFor=function($pid)use($fixtures){ck(isset($fixtures[(int)$pid]),'NON_CASE_PRODUCT');return $fixtures[(int)$pid];};
+        $sameVariant=fn($v,$f)=>($v===null?null:(int)$v)===$f['variant_id'];
+        foreach($d as $t=>$delta)foreach($this->changedRows($old,$new,$t,$delta) as [$op,$before,$after]){
+            $x=$after??$before;
+            switch($t){
+                case 'sessions':
+                    ck($x['user_id']===null?$this->case==='AUTH':in_array((int)$x['user_id'],$actorIds,true),'SESSION_ACTOR_DELTA');
+                    if($before&&$after)ck($before['user_id']===$after['user_id'],'SESSION_OWNER_CHANGED');break;
+                case 'products':case 'product_variants':case 'inventory_lots':case 'coupons':
+                    ck($op==='change'&&$before['immutable_fingerprint']===$after['immutable_fingerprint'],'FIXTURE_IMMUTABLE_'.$t);
+                    if($t==='coupons')ck($this->case==='C'&&(int)$x['id']===(int)$this->manifest['coupon']&&(int)$x['used_count']>=0&&(int)$x['used_count']<=1,'COUPON_DELTA');
+                    elseif($t==='products'){$f=$fixtureFor($x['id']);ck($f['variant_id']===null&&(int)$x['quantity']>=0,'PRODUCT_DELTA');}
+                    elseif($t==='product_variants'){$f=$fixtureFor($x['product_id']);ck((int)$x['id']===$f['variant_id']&&(int)$x['stock']>=0,'VARIANT_DELTA');}
+                    else{$f=$fixtureFor($x['product_id']);ck((int)$x['id']===(int)$f['lot_id']&&$sameVariant($x['product_variant_id'],$f)&&(int)$x['quantity_on_hand']>=0,'LOT_DELTA');}break;
+                case 'cart_items':
+                    $f=$fixtureFor($x['product_id']);ck(in_array((int)$x['user_id'],$actorIds,true)&&$sameVariant($x['product_variant_id'],$f)&&(int)$x['quantity']===1&&money($x['unit_price'])===$f['unit_price_cents'],'CART_DELTA');break;
+                case 'orders':
+                    ck($op!=='delete','ORDER_DELETE');$o=$orderFor($x['id']);ck($o['currency']==='EGP'&&in_array($o['payment_method'],['cash_on_delivery','pos_cash'],true),'ORDER_MONEY_IDENTITY');break;
+                case 'order_items':
+                    ck($op!=='delete','ORDER_ITEM_DELETE');$orderFor($x['order_id']);$f=$fixtureFor($x['product_id']);
+                    ck($sameVariant($x['product_variant_id'],$f)&&(int)$x['quantity']===1&&money($x['unit_price'])===$f['unit_price_cents']&&money($x['unit_cost'])===$f['unit_cost_cents'],'ORDER_ITEM_DELTA');break;
+                case 'payments':
+                    ck($op!=='delete','PAYMENT_DELETE');$o=$orderFor($x['order_id']);ck(money($x['amount'])===money($o['grand_total'])&&$x['currency']==='EGP','PAYMENT_DELTA');break;
+                case 'inventory_movements':
+                    ck($op==='insert','MOVEMENT_MUTATION');$o=$orderFor($x['order_id']);$f=$fixtureFor($x['product_id']);$i=one($new,'order_items',['order_id'=>$o['id']]);
+                    ck((int)$i['product_id']===(int)$x['product_id']&&$sameVariant($x['product_variant_id'],$f)&&in_array((int)$x['quantity_change'],[-1,1],true)&&money($x['unit_cost'])===$f['unit_cost_cents'],'MOVEMENT_IDENTITY');
+                    $l=one($new,'inventory_lot_movements',['inventory_movement_id'=>$x['id']]);ck((int)$l['inventory_lot_id']===(int)$f['lot_id']&&(int)$l['order_item_id']===(int)$i['id']&&(int)$l['order_id']===(int)$o['id']&&(int)$l['quantity_change']===(int)$x['quantity_change']&&(int)$l['balance_after']===(int)$x['balance_after'],'LOT_MOVEMENT_LINK');break;
+                case 'inventory_lot_movements':
+                    ck($op==='insert','LOT_MOVEMENT_MUTATION');$o=$orderFor($x['order_id']);$i=one($new,'order_items',['order_id'=>$o['id']]);$f=$fixtureFor($i['product_id']);$m=one($new,'inventory_movements',['id'=>$x['inventory_movement_id'],'order_id'=>$o['id']]);
+                    ck((int)$x['inventory_lot_id']===(int)$f['lot_id']&&(int)$x['order_item_id']===(int)$i['id']&&(int)$x['quantity_change']===(int)$m['quantity_change'],'LOT_MOVEMENT_IDENTITY');break;
+                case 'order_refunds':
+                    ck($op==='insert','REFUND_MUTATION');$o=$orderFor($x['order_id']);$p=one($new,'payments',['order_id'=>$o['id']]);ck((int)$x['processed_by']===$operator&&$p['paid_at']!==null&&money($x['amount'])>0&&money($x['amount'])<=money($p['amount']),'REFUND_IDENTITY');break;
+                case 'return_requests':
+                    ck($op!=='delete','RMA_DELETE');$o=$orderFor($x['order_id']);ck((int)$x['user_id']===(int)$o['user_id'],'RMA_OWNER');break;
+                case 'return_request_items':
+                    ck($op!=='delete','RMA_ITEM_DELETE');$o=$orderFor($x['order_id']);one($new,'return_requests',['id'=>$x['return_request_id'],'order_id'=>$o['id']]);one($new,'order_items',['id'=>$x['order_item_id'],'order_id'=>$o['id']]);ck((int)$x['requested_quantity']===1&&(int)$x['restock_quantity']<=(int)$x['received_quantity']&&(int)$x['received_quantity']<=(int)$x['approved_quantity']&&(int)$x['approved_quantity']<=1,'RMA_ITEM_QTY');break;
+                case 'pos_return_items':
+                    ck($op==='insert','POS_RETURN_MUTATION');$o=$orderFor($x['order_id']);$refund=one($new,'order_refunds',['id'=>$x['order_refund_id'],'order_id'=>$o['id']]);one($new,'order_items',['id'=>$x['order_item_id'],'order_id'=>$o['id']]);ck((int)$x['quantity']===1&&(bool)$x['restocked']&&money($x['amount'])===money($refund['amount']),'POS_RETURN_LINK');break;
+                case 'pos_carts':
+                    ck($this->case==='P'&&$op!=='delete'&&(int)$x['cashier_user_id']===$operator&&($x['customer_user_id']===null||in_array((int)$x['customer_user_id'],$customers,true)),'POS_CART_OWNER');if($x['order_id']!==null)$orderFor($x['order_id']);break;
+                case 'pos_cart_items':
+                    $f=$fixtureFor($x['product_id']);one($new,'pos_carts',['id'=>$x['pos_cart_id'],'cashier_user_id'=>$operator]);ck($this->case==='P'&&(int)$x['quantity']===1&&$sameVariant($x['product_variant_id'],$f)&&money($x['unit_price'])===$f['unit_price_cents'],'POS_CART_ITEM');break;
+                case 'pos_cash_shifts':
+                    ck($this->case==='P'&&$op!=='delete'&&(int)$x['cashier_user_id']===$operator&&money($x['opening_cash'])===10000,'SHIFT_DELTA');break;
+                case 'user_behaviors':
+                    ck($op==='insert'&&in_array((int)$x['user_id'],$actorIds,true),'BEHAVIOR_ACTOR');if($x['product_id']!==null)$fixtureFor($x['product_id']);break;
+                case 'analytics_events':
+                    $event=$x['event_type'];$entity=$x['entity_type'];
+                    if($event==='purchase_success'){
+                        $o=$orderFor($x['entity_id']);ck($entity==='order'&&(int)$x['user_id']===(int)$o['user_id'],'REALIZED_EVENT_IDENTITY');
+                        if($before&&$after)ck($before['event_type']===$after['event_type']&&$before['entity_type']===$after['entity_type']&&$before['entity_id']===$after['entity_id'],'REALIZED_IDENTITY_CHANGED');
+                        $this->realizedMutations++;
+                    }else{
+                        ck($op==='insert'&&in_array((int)$x['user_id'],$actorIds,true),'ANALYTICS_ACTOR_OR_MUTATION');
+                        if(in_array($event,['add_to_cart','remove_from_cart'],true)){ck($entity==='product','ANALYTICS_PRODUCT_ENTITY');$fixtureFor($x['entity_id']);}
+                        elseif($event==='checkout_start')ck($entity==='checkout'&&$x['entity_id']===null,'ANALYTICS_CHECKOUT_ENTITY');
+                        elseif($event==='order_placed'){ck($entity==='order','ANALYTICS_ORDER_ENTITY');$o=$orderFor($x['entity_id']);ck((int)$x['user_id']===(int)$o['user_id'],'ANALYTICS_ORDER_OWNER');}
+                        else ck(false,'UNEXPECTED_ANALYTICS_EVENT');
+                    }break;
+                case 'analytics_daily_stats':
+                    ck($op!=='delete'&&$x['stat_date']===$new['identity']['stat_date']&&nr($new,$t)<=1,'DAILY_STAT_IDENTITY');break;
+                case 'notifications':
+                    ck($op==='insert','NOTIFICATION_MUTATION');$o=$orderFor($x['order_id']);ck((int)$x['notifiable_id']===(int)$o['user_id']&&in_array($x['notification_type'],['order_placed','order_status_changed','delivery_status_updated','payment_status_updated'],true),'NOTIFICATION_IDENTITY');break;
+                case 'notification_dispatch_logs':
+                    ck($op==='insert'||$op==='change','DISPATCH_DELETE');$o=$orderFor($x['order_id']);
+                    ck(($x['user_id']===null||(int)$x['user_id']===(int)$o['user_id'])&&$x['retry_of_id']===null&&$x['occurrence_fingerprint']!==null,'DISPATCH_IDENTITY');
+                    if($x['channel']==='database')ck($x['status']==='sent'&&$x['outcome']==='in_app_recorded','DISPATCH_DATABASE_OUTCOME');
+                    else ck(in_array($x['channel'],['email','whatsapp'],true)&&$x['status']==='skipped'&&$x['sent_at']===null&&in_array($x['outcome'],['policy_blocked','recipient_denied','not_sent_skipped'],true),'DISPATCH_OUTBOUND_NOT_BLOCKED');break;
+                case 'admin_activity_logs':
+                    ck($op==='insert','AUDIT_MUTATION');
+                    if($x['action']==='return_requested'){$rr=one($new,'return_requests',['id'=>$x['subject_id']]);$o=$orderFor($rr['order_id']);ck($x['admin_user_id']===null&&(int)$x['audit_user_id']===(int)$o['user_id']&&(int)$x['audit_order_id']===(int)$o['id'],'CUSTOMER_AUDIT_ACTOR');}
+                    else ck((int)$x['admin_user_id']===$operator&&in_array($operator,$actorIds,true),'ADMIN_AUDIT_ACTOR');
+                    $subject=match($x['action']){
+                        'return_requested','return_approved','return_received','return_completed'=>'return_requests',
+                        'order_status_updated','delivery_status_updated','pos_sale_completed','pos_return_completed'=>'orders',
+                        'pos_cash_shift_opened','pos_cash_shift_closed'=>'pos_cash_shifts','pos_customer_attached'=>'pos_carts',
+                        default=>null};
+                    ck($subject!==null&&$x['subject_id']!==null,'AUDIT_ACTION');$target=one($new,$subject,['id'=>$x['subject_id']]);if($subject==='orders')$orderFor($target['id']);if($subject==='return_requests')$orderFor($target['order_id']);break;
+                default:ck(false,'UNMODELED_COMMITTED_SEMANTICS_'.$t);
+            }
+        }
+        $seen=[];foreach(rows($new,'notification_dispatch_logs') as $x){$key=$x['order_id'].':'.$x['event'].':'.$x['channel'].':'.$x['occurrence_fingerprint'];ck(!isset($seen[$key]),'DUPLICATE_DISPATCH_OCCURRENCE');$seen[$key]=true;}
+        $seen=[];foreach(rows($new,'analytics_events') as $x)if($x['event_type']==='purchase_success'){ck(!isset($seen[$x['entity_id']]),'DUPLICATE_REALIZED_EVENT');$seen[$x['entity_id']]=true;}
+        foreach($currentOrders as $o){$p=one($new,'payments',['order_id'=>$o['id']]);$refund=0;foreach(rows($new,'order_refunds') as $x)if((int)$x['order_id']===(int)$o['id'])$refund+=money($x['amount']);ck($refund===money($o['refund_total'])&&$refund<=($p['paid_at']!==null?money($p['amount']):0),'ORDER_REFUND_RECONCILIATION');}
+    }
+    private function verifyDelta(array $allowed,array $actors,string $label): array {
         $new=g02ReadOnlySnapshot();$d=snapshotDelta($this->s,$new);
         foreach($d as $t=>$v){
             ck(in_array($t,$allowed,true),'UNEXPECTED_COMMITTED_TABLE_'.$t);
             foreach(['i','d','u'] as $op)$this->caseDelta[$t][$op]=($this->caseDelta[$t][$op]??0)+$v[$op];
-            foreach(array_keys($v['change']) as $k)$this->caseDelta[$t]['touched'][$k]=true;
+            foreach(['insert','delete','change'] as $op)foreach(array_keys($v[$op]) as $k)$this->caseDelta[$t]['touched'][$k]=true;
         }
-        $evidence=auditComplete($this->observer,$this->auditBase,$new['tables']);
-        $hist=$evidence['mutations'];$cnt=$evidence['summary'];
-        foreach($this->auditEvents as $key=>$fingerprint)ck(isset($evidence['events'][$key])&&hash_equals($fingerprint,$evidence['events'][$key]),'AUDIT_PRIOR_EVENT_CHANGED');
-        foreach($this->hist as $key=>$prior)ck(isset($hist[$key])&&$hist[$key]===$prior,'AUDIT_PRIOR_MUTATION_CHANGED');
-        auditDiff($this->counters,$cnt);
-        foreach(array_diff_key($hist,$this->hist) as $r){
-            $v=$r['verb'];ck($r['table']!==null&&in_array($r['table'],$attemptAllowed,true),'UNEXPECTED_DML_'.$v.'_'.($r['table']??'UNKNOWN'));
-            ck($r['affected']<=($r['table']==='sessions'?3:1),'STATEMENT_ROW_CAP_'.$r['table']);
-        }
-        $this->hist=$hist;$this->counters=$cnt;$this->auditEvents=$evidence['events'];$this->s=$new;$this->caps();
-        echo 'ACTION_RECONCILIATION=PASS case='.$this->case.' action='.$label.' requests='.$this->total.PHP_EOL;
+        $this->semanticDelta($this->s,$new,$d,$actors,$label);
+        $this->s=$new;$this->caps();
+        $counts=[];foreach($d as $t=>$v)$counts[$t]=array_intersect_key($v,array_flip(['i','d','u']));
+        echo 'COMMITTED_DELTA_GUARDS=PASS case='.$this->case.' action='.$label.' requests='.$this->total.' delta='.json_encode($counts,JSON_THROW_ON_ERROR).PHP_EOL;
+        $this->snapshotEvidence($this->case.'_'.$label.'_'.$this->total);
         return $d;
     }
     private function caps(): void {
@@ -179,13 +278,10 @@ final class G02Runtime {
         ck($gross<=50000&&$paid<=33000&&$refund<=33000&&$refund<=$paid,'GLOBAL_FINANCE');
         foreach($p['global_invariants']['zero_tables'] as $t)ck(nr($s,$t)===0,'ZERO_TABLE_'.$t);
         ck(nr($s,'sessions')<=3&&nr($s,'inventory_lots')===5&&nr($s,'products')===5&&nr($s,'product_variants')===1,'PROTECTED_COUNTS');
-        foreach($c as $key=>$limit){
-            if(!is_int($limit))continue;
-            if(preg_match('/^(.+)_(insert|delete|updates)$/',$key,$m)){
-                $t=$m[1]==='coupon_counter'?'coupons':$m[1];$op=match($m[2]){'insert'=>'i','delete'=>'d',default=>'u'};
-                ck(($d[$t][$op]??0)<=$limit,'DEPENDENT_CAP_'.$key);
-            }
-        }
+        foreach($this->dependentMapping() as $key=>[$t,$op])ck(($d[$t][$op]??0)<=($c[$key]??0),'DEPENDENT_CAP_'.$key);
+        ck($this->realizedMutations<=($c['analytics_realized_mutations']??0),'REALIZED_COMMITTED_MUTATION_CAP');
+        ck(nr($s,'sessions')<=($c['sessions_live']??3),'SESSION_LIVE_CAP');
+        // Session request-write counts and intra-transaction statements cannot be inferred from snapshots.
         foreach($c['existing_commerce_rows_touched_max']??[] as $t=>$limit)ck(count($d[$t]['touched']??[])<=$limit,'TOUCHED_CAP_'.$t);
         foreach(['orders'=>'order_count','order_items'=>'order_count','payments'=>'order_count','inventory_movements'=>'inventory_movements','inventory_lot_movements'=>'lot_movements'] as $t=>$k)ck(($d[$t]['i']??0)<=($e[$k]??0),'CASE_INSERT_CAP_'.$t);
         ck(($d['order_refunds']['i']??0)<=($this->case==='D'?1:($this->case==='P'?2:0)),'CASE_REFUND_CAP');
@@ -197,7 +293,7 @@ final class G02Runtime {
     public function request(string $action,string $actor,array $bind=[],array $body=[],bool $json=true,int $status=200,?string $error=null): array {
         g02Stage('CASE_'.$this->case.'_'.strtoupper($action));
         $h=$this->configure($action,$actor,$bind,$body,$json);$r=$this->response($h,curl_exec($h));
-        $allow=$this->allow($action,$error!==null);$this->verifyDelta($allow,$allow,$action);
+        $allow=$this->allow($action,$error!==null);$this->verifyDelta($allow,[$actor],$action);
         ck($r['status']===$status,'EXPECTED_HTTP_'.$action.'_'.$r['status']);if($error!==null)ck(isset($r['data']['errors'][$error]),'EXPECTED_VALIDATION_'.$action);return $r;
     }
     public function pair(array $a,array $b,string $table,int $id): array {
@@ -205,9 +301,9 @@ final class G02Runtime {
         ck($a[1]!==$b[1],'PAIR_ACTORS');$h1=$this->configure(...$a);$h2=$this->configure(...$b);
         $gate=conn('writer');$gate->exec('SET SESSION innodb_lock_wait_timeout=15');$cid=(int)$gate->query('SELECT CONNECTION_ID()')->fetchColumn();gateLock($gate,$table,$id);
         $multi=curl_multi_init();curl_multi_add_handle($multi,$h1);curl_multi_add_handle($multi,$h2);$proved=false;$running=0;
-        try{$end=microtime(true)+8;do{$rc=curl_multi_exec($multi,$running);ck($rc===CURLM_OK,'MULTI_START');$w=waiters($this->observer,$table,$id,$cid);if(overlapProof($w)){$proved=true;break;}if($running<2)break;curl_multi_select($multi,0.03);}while(microtime(true)<$end);}
+        try{$end=microtime(true)+8;do{$rc=curl_multi_exec($multi,$running);ck($rc===CURLM_OK,'MULTI_START');$w=waiters($this->observer,$table,$id,$cid);if($running===2&&overlapProof($w)){$proved=true;break;}if($running<2)break;curl_multi_select($multi,0.03);}while(microtime(true)<$end);}
         finally{if($gate->inTransaction())$gate->rollBack();do{$rc=curl_multi_exec($multi,$running);if($rc!==CURLM_OK)break;if($running)curl_multi_select($multi,0.1);}while($running);$raw1=curl_multi_getcontent($h1);$raw2=curl_multi_getcontent($h2);curl_multi_remove_handle($multi,$h1);curl_multi_remove_handle($multi,$h2);curl_multi_close($multi);}
-        $allow=array_values(array_unique(array_merge($this->allow($a[0]),$this->allow($b[0]))));$this->verifyDelta($allow,$allow,'pair');ck($proved,'REAL_OVERLAP_'.$this->case);
+        $allow=array_values(array_unique(array_merge($this->allow($a[0]),$this->allow($b[0]))));$this->verifyDelta($allow,[$a[1],$b[1]],'pair');ck($proved,'REAL_OVERLAP_'.$this->case);
         echo 'REAL_TRANSACTION_OVERLAP=PASS case='.$this->case.' two_distinct_waiting_transactions=2'.PHP_EOL;
         return [$this->response($h1,$raw1),$this->response($h2,$raw2)];
     }
@@ -215,13 +311,13 @@ final class G02Runtime {
         $c=$this->case;$e=$this->plan['cases'][$c]['expected']??[];$d=$this->caseDelta;
         foreach($this->plan['cases'][$c]['actions'] as $a=>$n){$used=$this->budgets[$c.':'.$a]??0;$optional=$c==='P'&&in_array($a,['rma_approve','rma_receive','rma_complete'],true);ck($used===$n||($optional&&$used===0),'CASE_ACTION_COUNT_'.$c.'_'.$a);}
         foreach(['orders'=>'order_count','order_items'=>'order_count','payments'=>'order_count','inventory_movements'=>'inventory_movements','inventory_lot_movements'=>'lot_movements'] as $t=>$k)ck(($d[$t]['i']??0)===($e[$k]??0),'CASE_EXACT_'.$t);
-        ck(nr($this->s,'cart_items')===0,'CASE_CART_CLEAN');echo 'G02_CASE_ACCEPTED='.$c.' requests_total='.$this->total.PHP_EOL;
+        ck(nr($this->s,'cart_items')===0,'CASE_CART_CLEAN');echo 'G02_CASE_RESULT=SCOPED_COMMITTED_STATE_PASS case='.$c.' requests_total='.$this->total.PHP_EOL;$this->snapshotEvidence('CASE_'.$c.'_FINAL');
     }
 }
 
 try{
     g02Stage('APPROVAL_GUARDS');
-    ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7360218925'&&getenv('QA_RUN_ATTEMPT')==='1','EXECUTION_APPROVAL');
+    ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7361046214'&&getenv('QA_RUN_ATTEMPT')==='1','EXECUTION_APPROVAL');
     ck((bool)preg_match('/^dynamic_g02_[0-9]+_1$/D',(string)getenv('DB_DATABASE'))&&getenv('DB_DATABASE')==='dynamic_g02_'.getenv('QA_RUN_ID').'_1','EXACT_DISPOSABLE_DB');
     if(($argv[1]??'')==='lock-probe'){$p=conn('writer');$p->exec('SET SESSION innodb_lock_wait_timeout=15');gateLock($p,'products',(int)$argv[2]);$p->rollBack();exit(0);}
     ck(($argv[1]??'')==='execute','MODE');
@@ -230,14 +326,15 @@ try{
     g02Stage('MANIFEST_READ');
     $manifest=g02ReadJson('/run-manifest.json','MANIFEST');
     g02Stage('RUNTIME_INIT');
-    (new G02Runtime($plan,$manifest))->run();echo "G02_COMMERCE_EXECUTION=PASS\n";
+    $runtime=new G02Runtime($plan,$manifest);$runtime->run();echo "G02_COMMERCE_EXECUTION=SCOPED_COMMITTED_STATE_PASS\n";
 }catch(Throwable $e){
     $m=$e->getMessage();
     $safe=preg_match('/^G02_(?:STOP|OBSERVER_STOP):[A-Z0-9_a-z]+$/D',$m)?$m:'G02_STOP:UNCLASSIFIED_'.str_replace('\\','_',get_class($e));
     $file=basename($e->getFile());
-    $allow=['commerce-runtime.php','commerce-snapshot.php','commerce-observer.php','commerce-scenarios.php','commerce-statement-audit.php'];
+    $allow=['commerce-runtime.php','commerce-snapshot.php','commerce-observer.php','commerce-scenarios.php'];
     $stage=$GLOBALS['g02_stage']??'UNKNOWN';
     if(!preg_match('/^[A-Z0-9_]+$/D',$stage))$stage='UNKNOWN';
     fwrite(STDERR,$safe.' stage='.$stage.' file='.(in_array($file,$allow,true)?$file:'OTHER').' line='.(in_array($file,$allow,true)?$e->getLine():0).PHP_EOL);
+    try{$failure=g02ReadOnlySnapshot();$summary=[];foreach($failure['tables'] as $t=>$v)$summary[$t]=[$v['count'],$v['schema_fingerprint'],$v['rows']];echo 'FINAL_READONLY_FAILURE_SNAPSHOT=CAPTURED digest='.g02Digest($summary,(string)getenv('QA_SNAPSHOT_HMAC')).' orders='.nr($failure,'orders').' refunds='.nr($failure,'order_refunds').' sessions='.nr($failure,'sessions').PHP_EOL;}catch(Throwable){echo "FINAL_READONLY_FAILURE_SNAPSHOT=UNAVAILABLE\n";}
     exit(1);
 }

@@ -32,8 +32,8 @@ function g02ReadOnlySnapshot(): array {
     $pdo->exec('SET TRANSACTION READ ONLY');
     $pdo->beginTransaction();
     try {
-        $identity=$pdo->query('SELECT DATABASE() db, CONNECTION_ID() cid, @@server_uuid sid, CURRENT_DATE() stat_date')->fetch(PDO::FETCH_ASSOC);
-        g02Assert($identity['db']===$db,'READER_DB_IDENTITY');
+        $identity=$pdo->query('SELECT DATABASE() db, CONNECTION_ID() cid, @@server_uuid sid, CURRENT_DATE() stat_date, CURRENT_USER() actor')->fetch(PDO::FETCH_ASSOC);
+        g02Assert($identity['db']===$db&&$identity['actor']==='qa_g02_reader@%','READER_DB_IDENTITY');
         $tables=$pdo->query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE' ORDER BY TABLE_NAME")->fetchAll(PDO::FETCH_COLUMN);
         g02Assert(count($tables)>0&&count($tables)<500,'TABLE_COUNT');
         $pkStmt=$pdo->prepare("SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND CONSTRAINT_NAME='PRIMARY' ORDER BY ORDINAL_POSITION");
@@ -59,6 +59,7 @@ function g02ReadOnlySnapshot(): array {
             'pos_cash_shifts'=>['id','cashier_user_id','opening_cash','closing_cash_counted','expected_cash','cash_variance','closed_at'],
             'notification_dispatch_logs'=>['id','order_id','user_id','event','channel','status','sent_at','retry_of_id'],
             'notifications'=>['type','notifiable_id'],
+            'analytics_daily_stats'=>['id','stat_date'],
             'analytics_events'=>['id','event_type','entity_type','entity_id','user_id'],
             'user_behaviors'=>['id','user_id','product_id','event'],
             'admin_activity_logs'=>['id','admin_user_id','type','action','subject_type','subject_id'],
@@ -86,6 +87,13 @@ function g02ReadOnlySnapshot(): array {
                     foreach($projection[$table] as $column)g02Assert(array_key_exists($column,$safe),'PROJECTION_'.$table.'_'.$column);
                     $safe['_key']=$rowKey;
                     $meta=isset($row['meta'])?json_decode($row['meta'],true):[];
+                    $immutable=match($table){'products'=>['quantity','updated_at'],'product_variants'=>['stock','updated_at'],'inventory_lots'=>['quantity_on_hand','updated_at'],'coupons'=>['used_count','updated_at'],default=>null};
+                    if($immutable!==null)$safe['immutable_fingerprint']=g02Digest(array_diff_key($row,array_flip($immutable)),$key);
+                    if($table==='notifications'){
+                        $data=json_decode((string)$row['data'],true,512,JSON_THROW_ON_ERROR);
+                        $safe['order_id']=$data['order_id']??null;$safe['notification_type']=$data['type']??null;
+                    }
+                    if($table==='admin_activity_logs'){$safe['audit_user_id']=$meta['user_id']??null;$safe['audit_order_id']=$meta['order_id']??null;}
                     if($table==='orders') {
                         $safe['shift_id']=$meta['pos_cash_shift_id']??null;
                         $safe['cashier_id']=$meta['cashier_user_id']??null;

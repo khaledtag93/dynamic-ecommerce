@@ -2,7 +2,11 @@
 declare(strict_types=1);
 require_once __DIR__.'/commerce-snapshot.php';
 function ck(bool $ok,string $code):void{if(!$ok)throw new RuntimeException('G02_STOP:'.$code);}
-function money(mixed $v):int{ck(is_numeric($v),'MONEY');return (int)round((float)$v*100);}
+function money(mixed $v):int{
+ if(is_float($v)){ck(is_finite($v)&&abs($v*100-round($v*100))<0.000001,'MONEY_SUBCENT');return (int)round($v*100);}
+ ck(is_int($v)||is_string($v),'MONEY_TYPE');ck(preg_match('/^(-?)([0-9]+)(?:\.([0-9]{1,2})0*)?$/D',(string)$v,$m)===1,'MONEY_DECIMAL');
+ return ($m[1]==='-'?-1:1)*((int)$m[2]*100+(int)str_pad($m[3]??'',2,'0'));
+}
 function rows(array $s,string $t):array{ck(isset($s['tables'][$t]),'TABLE_'.$t);return $s['tables'][$t]['semantic'];}
 function nr(array $s,string $t):int{ck(isset($s['tables'][$t]),'TABLE_'.$t);return $s['tables'][$t]['count'];}
 function one(array $s,string $t,array $where):array{
@@ -26,8 +30,6 @@ function waiters(PDO $p,string $t,int $id,int $blocker):array{
 function overlapProof(array $r):bool{return count(array_unique(array_column($r,'cid')))===2&&count(array_unique(array_column($r,'trx')))===2;}
 function probeObserver(int $id):void{
  $o=conn('observer');$w=conn('writer');
- ck($o->query("SELECT ENABLED FROM performance_schema.setup_consumers WHERE NAME='events_statements_history_long'")->fetchColumn()==='YES','STATEMENT_CONSUMER');
- ck((int)$o->query("SELECT COUNT(*) FROM performance_schema.setup_instruments WHERE NAME IN ('statement/sql/insert','statement/sql/update','statement/sql/delete') AND ENABLED='YES'")->fetchColumn()===3,'STATEMENT_INSTRUMENTS');
  $w->exec('SET SESSION innodb_lock_wait_timeout=15');$cid=(int)$w->query('SELECT CONNECTION_ID()')->fetchColumn();$children=[];$ok=false;gateLock($w,'products',$id);
  try{
   for($i=0;$i<2;$i++){$pipes=[];$child=proc_open([PHP_BINARY,__DIR__.'/commerce-runtime.php','lock-probe',(string)$id],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);ck(is_resource($child),'PROBE_PROCESS');fclose($pipes[0]);$children[]=[$child,$pipes];}

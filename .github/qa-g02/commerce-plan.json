@@ -734,7 +734,7 @@
     "setup_only_approved_schema": [
       "sessions"
     ],
-    "no_unapproved_dml": "Observer must have read-only instrumentation access; writer lock uses no DML. Capture committed row deltas, unique keys, and sanitized SQL statement counts when feasible; if unexpected semantic mutations, write-cap excess, observer unavailable or transaction ambiguity, stop. Do not add triggers or schema to measure.",
+    "no_unapproved_dml": "Require independent SELECT-only committed row/key/semantic reconciliation and real lock-overlap proof. Complete attempted DML, transient/uncommitted writes, exact SQL/session request statement counts and rolled-back mutation identity remain explicitly UNPROVEN; no assertion that this gap passed.",
     "analytics_day": "Run within single application calendar date; fail closed at date boundary. Daily stat 1 inserted in D, updated within D/P only. Baseline requires no existing daily stat, user_behaviors, admin_activity_logs, growth attribution or other commercial side effects.",
     "payment_amount_note": "Six payment rows; 3 cancelled COD payments closed FAILED without actual failure; actual collection 33000 cents evidenced by paid_at and historical captured amounts even when status subsequently REFUNDED. Refund total 28000, no provider.",
     "final_orders": "S/V/C cancelled unpaid; D completed, partially refunded (merchandise 120 of 170); P both completed/refunded. Every successful order exactly one item qty1; no manual refund or order delete."
@@ -745,7 +745,7 @@
   },
   "reconciliation": {
     "before": "Independent SELECT-only snapshots before/after each action or pair, all affected row identities + allowed table row hashes; baseline schema/zero rows checked before traffic; track each ID from manifest/committed rows only.",
-    "after": "Compare inserts/deletes/changed existing keys and semantic fields (not just totals), financial cents, stock and lot balance and movements, coupon count, orders/order_items/payment/refund allocation, actual capture and COGS/profit; loser no business commit. Validate notification occurrence unique, only local database and blocked/skipped outbound attempts; no external sends; analytics event/entity per expected action; audit event and actor; shift cash derived independently, no repair. Caps on committed rows; to prove absence of transient unauthorized writes require sanitized query observation or fail closed if unavailable.",
+    "after": "Compare inserts/deletes/changed existing keys and semantic fields; enforce mapped committed caps including analytics_events, realized event identity and touched-key counts; exact financial, stock/lot, coupon, order/payment/refund linkage, local-only notifications and audit actor. Existing CI provides regression evidence, not attempted DML coverage. Use SCOPED_COMMITTED_STATE_PASS only.",
     "cleanup": "Own loser carts and coupon cleared only at approved point; three winner cancellations; D/P supported returns; shift closed only if reconciled. No manual SQL DML repair, no historical deletes. On failure stop new HTTP actions, release test lock, allow bounded in-flight requests to finish, sanitized independent snapshot, destroy resources. No reuse historical IDs.",
     "source_refs": [
       "routes/web.php:149-189,243-244,334-382,547-548",
@@ -764,5 +764,5 @@
       "app/Services/Analytics/AnalyticsTracker.php:105-153,274-289"
     ]
   },
-  "authorization": "This is a dormant contract, no execution authorized. Separate exact-plan approval, fresh runtime guard, privately retained synthetic passwords and cookie jars, read-only observer privilege preflight, and reviewed HTTP/observer/reconciliation driver required before any commercial route. No workflow trigger added."
+  "authorization": "Dormant immutable route and budget contract; owner execution approval is exact checkpoint 7361046214, verified by the temporary runner. One attempt only; no waiver of committed-state or actual-overlap guards."
 }

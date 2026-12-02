@@ -38,7 +38,7 @@ trait G02Scenarios {
     $i=one($this->s,'order_items',['order_id'=>$id]);ck((int)$i['product_id']===$f['product_id']&&(int)$i['quantity']===1&&($i['product_variant_id']===null?null:(int)$i['product_variant_id'])===$f['variant_id']&&money($i['unit_cost'])===$f['unit_cost_cents']&&money($i['unit_price'])===$f['unit_price_cents'],'ORDER_ITEM_'.$k);
     $p=one($this->s,'payments',['order_id'=>$id]);ck(money($p['amount'])===$gross&&$p['currency']==='EGP','PAYMENT_AMOUNT_'.$k);
     ck($o['payment_method']===($k==='P'?'pos_cash':'cash_on_delivery')&&$o['sales_channel']===($k==='P'?'pos':'storefront'),'ORDER_CHANNEL_'.$k);
-    ck(count($i['lot_allocations'])===1&&(int)$i['lot_allocations'][0]['quantity']===1&&money($i['lot_allocations'][0]['unit_cost'])===$f['unit_cost_cents'],'ITEM_LOT_ALLOCATION_'.$k);
+    ck(count($i['lot_allocations'])===1&&(int)$i['lot_allocations'][0]['lot_id']===(int)$f['lot_id']&&(int)$i['lot_allocations'][0]['quantity']===1&&money($i['lot_allocations'][0]['unit_cost'])===$f['unit_cost_cents'],'ITEM_LOT_ALLOCATION_'.$k);
  }
  private function stock(string $k,int $qty):void {
     $f=$this->manifest['products'][$k];$r=$k==='V'?one($this->s,'product_variants',['id'=>$f['variant_id']]):one($this->s,'products',['id'=>$f['product_id']]);$l=one($this->s,'inventory_lots',['id'=>$f['lot_id']]);ck((int)$r[$k==='V'?'stock':'quantity']===$qty&&(int)$l['quantity_on_hand']===$qty&&money($l['unit_cost'])===$f['unit_cost_cents'],'STOCK_'.$k);
@@ -58,7 +58,7 @@ trait G02Scenarios {
     $this->deleteLine($lose,$ids[$lose]);if($c==='C'){$this->request('coupon_remove',$lose);ck(!$this->session($lose)['coupon_present'],'COUPON_SESSION_CLEAR');}
     $this->request('cancel',$win,['order'=>$oid],['cancelled_reason'=>'G02 synthetic cancellation']);$o=one($this->s,'orders',['id'=>$oid]);$this->assertOrder($o,$c,$total,$win,'cancelled','unpaid');$pay=one($this->s,'payments',['order_id'=>$oid]);ck($pay['status']==='failed'&&$pay['paid_at']===null&&$pay['cod_closure_reason']==='order_cancelled_before_collection','COD_CANCEL_CLOSURE');$this->stock($c,$f['quantity']);
     if($c==='C')ck((int)one($this->s,'coupons',['id'=>$this->manifest['coupon']])['used_count']===0&&$o['coupon_released'],'COUPON_RELEASE');
-    echo 'SINGLE_WINNER_AND_LOSER_ROLLBACK=PASS case='.$c.PHP_EOL;$this->finishCase();
+    echo 'SINGLE_WINNER_AND_LOSER_NO_COMMITTED_BUSINESS_DELTA=PASS case='.$c.PHP_EOL;$this->finishCase();
  }
  private function rmaBody(int $item):array{return ['items'=>[['order_item_id'=>$item,'quantity'=>1,'reason_code'=>'changed_mind','requested_resolution'=>'refund']]];}
  private function rmaFinish(int $rid,string $refund):void {
@@ -88,7 +88,17 @@ trait G02Scenarios {
     if(count($rmas)===1){ck($rr['status']===201&&$pr['status']===422&&isset($pr['data']['errors']['items']),'RMA_WIN_HTTP');$rid=(int)$rmas[0]['id'];$this->rmaFinish($rid,'80.00');$cash='180.00';$win='RMA';}
     else{ck($rr['status']===422&&isset($rr['data']['errors']['items'])&&$pr['status']===302,'POS_WIN_HTTP');one($this->s,'pos_return_items',['order_id'=>$id2,'order_item_id'=>$item2]);$cash='100.00';$win='POS';}
     $o=one($this->s,'orders',['id'=>$id2]);$this->assertOrder($o,'P',8000,'A','completed','refunded');ck(money($o['refund_total'])===8000,'P_CONTEST_REFUND');$this->stock('P',2);
-    $cashSales=0;$cashRefunds=0;foreach(rows($this->s,'orders') as $r)if($r['payment_method']==='pos_cash'&&(int)$r['shift_id']===$sid)$cashSales+=money($r['grand_total']);foreach(rows($this->s,'order_refunds') as $r)if((int)$r['shift_id']===$sid)$cashRefunds+=money($r['amount']);ck($cashSales===16000&&10000+$cashSales-$cashRefunds===money($cash),'SHIFT_RECON_BEFORE_CLOSE');
+    $cashSales=0;$cashRefunds=0;$posOrderIds=[];
+    foreach(rows($this->s,'orders') as $r)if($r['sales_channel']==='pos'&&$r['payment_method']==='pos_cash'){
+        ck((int)$r['shift_id']===$sid&&(int)$r['cashier_id']===$this->owner('O'),'SHIFT_SALE_ATTRIBUTION');$posOrderIds[]=(int)$r['id'];$cashSales+=money($r['grand_total']);
+    }
+    foreach(rows($this->s,'order_refunds') as $r)if(in_array((int)$r['order_id'],$posOrderIds,true)){
+        $items=array_values(array_filter(rows($this->s,'pos_return_items'),fn($x)=>(int)$x['order_refund_id']===(int)$r['id']));
+        if($items){
+            ck(count($items)===1&&(int)$r['processed_by']===$this->owner('O')&&(int)$r['shift_id']===$sid&&(int)$items[0]['order_id']===(int)$r['order_id']&&money($items[0]['amount'])===money($r['amount']),'SHIFT_REFUND_ATTRIBUTION');$cashRefunds+=money($r['amount']);
+        }else ck($r['shift_id']===null,'RMA_SHIFT_ATTRIBUTION');
+    }
+    ck(count($posOrderIds)===2&&$cashSales===16000&&$cashRefunds===($win==='POS'?16000:8000)&&10000+$cashSales-$cashRefunds===money($cash),'SHIFT_RECON_BEFORE_CLOSE');
     $this->request('shift_close','O',['posCashShift'=>$sid],['closing_cash_counted'=>$cash],false,302);$shift=one($this->s,'pos_cash_shifts',['id'=>$sid]);ck($shift['closed_at']!==null&&money($shift['expected_cash'])===money($cash)&&money($shift['closing_cash_counted'])===money($cash)&&money($shift['cash_variance'])===0,'SHIFT_RECON_CLOSED');echo 'POS_RMA_SINGLE_WINNER=PASS winner='.$win.PHP_EOL;$this->finishCase();
  }
  private function finalReconcile():void {
