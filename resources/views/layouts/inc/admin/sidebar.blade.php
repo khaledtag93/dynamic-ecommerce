@@ -162,7 +162,7 @@
     </details>
     @endif
 
-    @if($can('inventory.manage'))
+    @if($can('inventory.manage') || $can('purchasing.settlements.manage'))
     <details class="sidebar-group" data-admin-sidebar-group {{ $inventoryOpen ? 'open' : '' }}>
         <summary class="sidebar-group-summary" aria-expanded="{{ $inventoryOpen ? 'true' : 'false' }}" aria-label="{{ __('Inventory & sourcing') }}" title="{{ __('Inventory & sourcing') }}">
             <span class="sidebar-group-title-wrap">
@@ -175,18 +175,24 @@
         </summary>
         <div class="sidebar-group-body">
             <ul class="nav flex-column">
+                @if($can('inventory.manage'))
                 <li class="nav-item {{ $isRoute('admin.inventory.*') ? 'sidebar-current active' : '' }}">
                     <a class="nav-link" aria-current="{{ $isRoute('admin.inventory.*') ? 'page' : 'false' }}" href="{{ route('admin.inventory.index') }}"><i class="mdi mdi-warehouse menu-icon"></i><span class="menu-title">{{ __('Inventory') }}</span></a>
                 </li>
                 <li class="nav-item {{ $isRoute('admin.cost-calculator.*') ? 'sidebar-current active' : '' }}">
                     <a class="nav-link" aria-current="{{ $isRoute('admin.cost-calculator.*') ? 'page' : 'false' }}" href="{{ route('admin.cost-calculator.index') }}"><i class="mdi mdi-calculator-variant-outline menu-icon"></i><span class="menu-title">{{ __('Cost Calculator') }}</span></a>
                 </li>
+                @endif
+                @if($can('inventory.manage') || $can('purchasing.settlements.manage'))
                 <li class="nav-item {{ $isRoute('admin.purchases.*') ? 'sidebar-current active' : '' }}">
                     <a class="nav-link" aria-current="{{ $isRoute('admin.purchases.*') ? 'page' : 'false' }}" href="{{ route('admin.purchases.index') }}"><i class="mdi mdi-package-variant-plus menu-icon"></i><span class="menu-title">{{ __('Purchases') }}</span></a>
                 </li>
+                @endif
+                @if($can('inventory.manage'))
                 <li class="nav-item {{ $isRoute('admin.suppliers.*') ? 'sidebar-current active' : '' }}">
                     <a class="nav-link" aria-current="{{ $isRoute('admin.suppliers.*') ? 'page' : 'false' }}" href="{{ route('admin.suppliers.index') }}"><i class="mdi mdi-truck-delivery-outline menu-icon"></i><span class="menu-title">{{ __('Suppliers') }}</span></a>
                 </li>
+                @endif
             </ul>
         </div>
     </details>
