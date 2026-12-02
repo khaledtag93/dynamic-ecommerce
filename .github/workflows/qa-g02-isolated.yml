@@ -1,4 +1,4 @@
-name: G02 isolated runtime - setup recovery only
+name: G02 isolated runtime - approved session provisioning and setup only
 
 on:
   push:
@@ -186,6 +186,8 @@ jobs:
           options=(--network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp --env-file "$work/runtime.env" --mount "type=volume,source=$storage,target=/app/storage" --mount "type=volume,source=$cache,target=/app/bootstrap/cache")
           docker run --rm "${options[@]}" "$image" php /harness/setup.php preflight
           docker run --rm "${options[@]}" "$image" php artisan migrate --force --no-interaction
+          docker run --rm "${options[@]}" "$image" php /harness/setup.php provision
+          docker run --rm "${options[@]}" -e QA_READER_PASSWORD "$image" php /harness/setup.php connections
           export DB_DATABASE="$MYSQL_DATABASE" QA_RUN_ID="$GITHUB_RUN_ID" QA_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT"
           docker run --rm --network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only -e DB_DATABASE -e QA_READER_PASSWORD -e QA_RUN_ID -e QA_RUN_ATTEMPT "$image" php /harness/setup.php diagnose
           docker run --rm "${options[@]}" "$image" php /harness/setup.php seed
