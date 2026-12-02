@@ -455,6 +455,125 @@ class PaymobUnifiedCheckoutTest extends TestCase
         $this->assertSame('unified', $diagnostics['checkout_mode']);
     }
 
+    public function test_unified_retry_preserves_old_provider_order_identity_and_routes_historical_callback(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://accept.paymob.com/v1/intention/' => Http::sequence()
+                ->push(['id' => 'pi_attempt_a', 'intention_order_id' => 265715401, 'client_secret' => 'fake-secret-a'], 201)
+                ->push(['id' => 'pi_attempt_b', 'intention_order_id' => 265715402, 'client_secret' => 'fake-secret-b'], 201),
+        ]);
+        $order = $this->makeOnlineOrder(100);
+        $payment = $this->makePayment($order);
+        $gateway = app(PaymobGatewayService::class);
+        $gateway->checkoutUrl($order, $payment);
+        $this->travel(16)->minutes();
+        $gateway->checkoutUrl($order->fresh(), $payment->fresh());
+        Http::assertSentCount(2);
+        $fresh = $payment->fresh();
+        $this->assertSame('265715402', (string) data_get($fresh->meta, 'paymob_order_id'));
+        $attempts = collect(data_get($fresh->meta, 'paymob_attempts.attempts', []));
+        $this->assertCount(2, $attempts);
+        $this->assertSame(['265715401', '265715402'], $attempts->pluck('provider_order_id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+        $historical = $gateway->handleCallback($this->signedCallback(['order' => 265715401, 'id' => 'TX-OLD-A']));
+        $this->assertTrue($historical['valid']);
+        $this->assertSame($payment->id, $historical['payment']->id);
+        $this->assertSame('265715401', $historical['callback_identity']['provider_order_id']);
+        $this->assertSame('265715402', (string) data_get($payment->fresh()->meta, 'paymob_order_id'));
+    }
+
+    public function test_unified_unknown_initiation_outcome_blocks_new_provider_request(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://accept.paymob.com/v1/intention/' => Http::sequence()
+                ->push(['id' => 'pi_unresolved', 'intention_order_id' => 265715403], 201)
+                ->push(['id' => 'pi_second', 'intention_order_id' => 265715404, 'client_secret' => 'fake-secret'], 201),
+        ]);
+        $order = $this->makeOnlineOrder(100);
+        $payment = $this->makePayment($order);
+        $gateway = app(PaymobGatewayService::class);
+        try {
+            $gateway->checkoutUrl($order, $payment);
+            $this->fail('Incomplete intention response must not issue a checkout URL.');
+        } catch (PaymobCheckoutException $exception) {
+            $this->assertNotEmpty($exception->getMessage());
+        }
+        $this->travel(16)->minutes();
+        try {
+            $gateway->checkoutUrl($order->fresh(), $payment->fresh());
+            $this->fail('Unknown initiation outcome must block another checkout.');
+        } catch (PaymobCheckoutException|\Illuminate\Validation\ValidationException $exception) {
+            $this->assertNotEmpty($exception->getMessage());
+        }
+        Http::assertSentCount(1);
+    }
+
+    public function test_legacy_checkout_reuses_first_key_but_never_issues_second_key_for_same_provider_order(): void
+    {
+        config([
+            'services.paymob.secret_key' => '',
+            'services.paymob.public_key' => '',
+            'services.paymob.api_key' => 'fake-legacy-api-key',
+            'services.paymob.iframe_id' => '999999',
+        ]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://accept.paymob.com/api/auth/tokens' => Http::response(['token' => 'fake-auth-token']),
+            'https://accept.paymob.com/api/ecommerce/orders' => Http::response(['id' => 265715405]),
+            'https://accept.paymob.com/api/acceptance/payment_keys' => Http::sequence()
+                ->push(['token' => 'fake-first-key'])
+                ->push(['token' => 'fake-second-key']),
+        ]);
+        $order = $this->makeOnlineOrder(100);
+        $payment = $this->makePayment($order);
+        $gateway = app(PaymobGatewayService::class);
+        $this->assertSame('legacy_iframe', $gateway->checkoutMode());
+        $first = $gateway->checkoutUrl($order, $payment);
+        $this->assertSame($first, $gateway->checkoutUrl($order, $payment->fresh()));
+        Http::assertSentCount(3);
+        $this->travel(16)->minutes();
+        try {
+            $gateway->checkoutUrl($order->fresh(), $payment->fresh());
+            $this->fail('A second Legacy key for the same provider order is not safe.');
+        } catch (PaymobCheckoutException|\Illuminate\Validation\ValidationException $exception) {
+            $this->assertNotEmpty($exception->getMessage());
+        }
+        Http::assertSentCount(3);
+    }
+
+    public function test_distinct_authenticated_success_is_retained_without_duplicate_ledger_or_refund(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://accept.paymob.com/v1/intention/' => Http::response([
+                'id' => 'pi_duplicate_capture', 'intention_order_id' => 265715406, 'client_secret' => 'fake-secret',
+            ], 201),
+        ]);
+        $order = $this->makeOnlineOrder(100);
+        $payment = $this->makePayment($order);
+        app(PaymobGatewayService::class)->checkoutUrl($order, $payment);
+        $order->update(['status' => Order::STATUS_CANCELLED]);
+        $first = $this->signedCallback(['order' => 265715406, 'id' => 'TX-FIRST-CAPTURE']);
+        $second = $this->signedCallback(['order' => 265715406, 'id' => 'TX-SECOND-CAPTURE']);
+        $this->postJson(route('payments.paymob.callback'), $first)->assertOk();
+        $this->assertSame(Payment::STATUS_PAID, $payment->fresh()->status);
+        $this->postJson(route('payments.paymob.callback'), $first)->assertOk();
+        $this->postJson(route('payments.paymob.callback'), $second)->assertOk();
+        $this->postJson(route('payments.paymob.callback'), $second)->assertOk();
+        $fresh = $payment->fresh();
+        $evidence = collect(data_get($fresh->meta, 'paymob_attempts.attention', []));
+        $distinct = $evidence->where('transaction_id', 'TX-SECOND-CAPTURE')->values();
+        $this->assertCount(1, $distinct);
+        $this->assertSame('10000', (string) $distinct[0]['amount_cents']);
+        $this->assertFalse((bool) ($distinct[0]['resolved'] ?? false));
+        $this->assertSame('TX-FIRST-CAPTURE', $fresh->transaction_reference);
+        $this->assertSame(Payment::STATUS_PAID, $fresh->status);
+        $this->assertSame(Order::STATUS_CANCELLED, $order->fresh()->status);
+        $this->assertSame(1, $order->payments()->count());
+        $this->assertDatabaseCount('order_refunds', 0);
+    }
+
     private function makeOnlineOrder(float $grandTotal): Order
     {
         return Order::query()->create([
