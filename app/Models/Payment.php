@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
@@ -15,6 +16,7 @@ class Payment extends Model
     public const STATUS_PAID = 'paid';
     public const STATUS_FAILED = 'failed';
     public const STATUS_REFUNDED = 'refunded';
+    public const COD_CLOSURE_REASON = 'order_cancelled_before_collection';
 
     protected $fillable = [
         'order_id',
@@ -64,8 +66,29 @@ class Payment extends Model
         return $this->belongsTo(Order::class);
     }
 
+    public function isCodCancellationClosure(): bool
+    {
+        return $this->method === Order::PAYMENT_METHOD_COD
+            && $this->status === self::STATUS_FAILED
+            && data_get($this->meta, 'cod_closure_reason') === self::COD_CLOSURE_REASON;
+    }
+
+    public function scopeGenuineFailures(Builder $query): Builder
+    {
+        return $query->where('status', self::STATUS_FAILED)
+            ->where(function (Builder $query): void {
+                $query->where('method', '!=', Order::PAYMENT_METHOD_COD)
+                    ->orWhereNull('meta->cod_closure_reason')
+                    ->orWhere('meta->cod_closure_reason', '!=', self::COD_CLOSURE_REASON);
+            });
+    }
+
     public function getStatusLabelAttribute(): string
     {
+        if ($this->isCodCancellationClosure()) {
+            return __('Cancelled');
+        }
+
         return static::statusOptions()[$this->status] ?? Str::headline((string) $this->status);
     }
 
@@ -76,6 +99,10 @@ class Payment extends Model
 
     public function getStatusBadgeClassAttribute(): string
     {
+        if ($this->isCodCancellationClosure()) {
+            return 'badge-soft-secondary';
+        }
+
         return match ($this->status) {
             self::STATUS_PAID => 'badge-soft-success',
             self::STATUS_AUTHORIZED, self::STATUS_PENDING => 'badge-soft-warning',

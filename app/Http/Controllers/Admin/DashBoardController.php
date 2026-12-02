@@ -144,7 +144,7 @@ class DashBoardController extends Controller
         ];
 
         $failedPaymentsCount = $can('payments.view')
-            ? Payment::where('status', Payment::STATUS_FAILED)->count()
+            ? Payment::query()->genuineFailures()->count()
             : 0;
 
         $recentOrders = $can('orders.view')

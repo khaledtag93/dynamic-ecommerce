@@ -1777,7 +1777,7 @@ class BusinessIntegrityHardeningTest extends TestCase
         $service->cancel($order, 'cancelled for test');
 
         $this->assertSame(Order::STATUS_CANCELLED, $order->fresh()->status);
-        $this->assertSame(Order::PAYMENT_STATUS_FAILED, $order->fresh()->payment_status);
+        $this->assertSame(Order::PAYMENT_STATUS_UNPAID, $order->fresh()->payment_status);
         $this->assertSame(Payment::STATUS_FAILED, $payment->fresh()->status);
         $this->assertNotNull($payment->fresh()->failed_at);
     }

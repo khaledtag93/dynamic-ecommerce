@@ -46,11 +46,14 @@ class CodPaymentStatePolicyTest extends TestCase
             // Include a legacy PENDING snapshot, without a bulk historical rewrite.
             $order = $this->order(Order::PAYMENT_STATUS_PENDING);
             $payment = $this->payment($order, $status);
+            $payment->update(['meta' => ['existing_evidence' => 'retain']]);
             $cancelled = app(OrderActionService::class)->cancel($order, 'Synthetic D04 cancellation');
             $this->assertSame(Order::STATUS_CANCELLED, $cancelled->status);
             $this->assertSame(Order::DELIVERY_STATUS_CANCELLED, $cancelled->delivery_status);
             $this->assertSame(Order::PAYMENT_STATUS_UNPAID, $cancelled->payment_status);
             $this->assertSame(Payment::STATUS_FAILED, $payment->fresh()->status);
+            $this->assertTrue($payment->fresh()->isCodCancellationClosure());
+            $this->assertSame('retain', data_get($payment->fresh()->meta, 'existing_evidence'));
             $this->assertNull($payment->fresh()->paid_at);
             $this->assertSame('100.00', $payment->fresh()->amount);
             $this->assertSame('EGP', $payment->fresh()->currency);
@@ -107,6 +110,33 @@ class CodPaymentStatePolicyTest extends TestCase
             ->assertViewHas('stats', fn ($stats) => $stats['pending'] === 1
                 && $stats['captured_by_currency']->isEmpty());
         $this->assertSame(__('Cancelled'), $closed->fresh()->status_label);
+        $this->get(route('admin.dashboard'))->assertOk()
+            ->assertViewHas('failedPaymentsCount', 1);
+        $this->get(route('admin.payments.index', ['status' => Payment::STATUS_FAILED]))
+            ->assertOk()
+            ->assertViewHas('payments', fn ($rows) => $rows->getCollection()->pluck('id')->all() === [$failed->id]);
+        $this->withHeader('X-Live-List', '1')->get(route('admin.payments.index', ['queue' => 'failed']))
+            ->assertOk()
+            ->assertViewHas('payments', fn ($rows) => $rows->getCollection()->pluck('id')->all() === [$failed->id]);
+    }
+
+    public function test_cancellation_does_not_hide_existing_failure_or_unclassified_history(): void
+    {
+        $order = $this->order();
+        $failed = $this->payment($order, Payment::STATUS_FAILED);
+        $open = $this->payment($order, Payment::STATUS_PENDING);
+        app(OrderActionService::class)->cancel($order, 'Close only the open ledger');
+        app(PaymentService::class)->syncOrderPaymentStatus($order->fresh());
+        $this->assertSame(Order::PAYMENT_STATUS_FAILED, $order->fresh()->payment_status);
+        $this->assertFalse($failed->fresh()->isCodCancellationClosure());
+        $this->assertTrue($open->fresh()->isCodCancellationClosure());
+
+        $historical = $this->order(Order::PAYMENT_STATUS_FAILED);
+        $historical->update(['status' => Order::STATUS_CANCELLED]);
+        $unclassified = $this->payment($historical, Payment::STATUS_FAILED);
+        $this->assertFalse($unclassified->isCodCancellationClosure());
+        $this->assertSame(__('Failed'), $unclassified->status_label);
+        $this->assertEqualsCanonicalizing([$failed->id, $unclassified->id], Payment::query()->genuineFailures()->pluck('id')->all());
     }
 
     public function test_confirmed_capture_refund_and_non_cod_sync_are_preserved(): void

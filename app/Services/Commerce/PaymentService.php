@@ -928,8 +928,13 @@ class PaymentService
             $paidTotalCents >= $orderTotalCents && $orderTotalCents > 0 => Order::PAYMENT_STATUS_PAID,
             $paidTotalCents > 0 => Order::PAYMENT_STATUS_PENDING,
             $payments->contains(fn (Payment $payment) => $payment->status === Payment::STATUS_REFUNDED) => Order::PAYMENT_STATUS_REFUNDED,
-            $payments->contains(fn (Payment $payment) => in_array($payment->status, [Payment::STATUS_PENDING, Payment::STATUS_AUTHORIZED], true)) => Order::PAYMENT_STATUS_PENDING,
-            $payments->contains(fn (Payment $payment) => $payment->status === Payment::STATUS_FAILED) => Order::PAYMENT_STATUS_FAILED,
+            $payments->contains(fn (Payment $payment) => in_array($payment->status, [Payment::STATUS_PENDING, Payment::STATUS_AUTHORIZED], true)
+                && ($order->payment_method !== Order::PAYMENT_METHOD_COD || $payment->method !== Order::PAYMENT_METHOD_COD)) => Order::PAYMENT_STATUS_PENDING,
+            $order->payment_method === Order::PAYMENT_METHOD_COD
+                && $payments->contains(fn (Payment $payment) => $payment->method === Order::PAYMENT_METHOD_COD
+                    && in_array($payment->status, [Payment::STATUS_PENDING, Payment::STATUS_AUTHORIZED], true)) => Order::PAYMENT_STATUS_UNPAID,
+            $payments->contains(fn (Payment $payment) => $payment->status === Payment::STATUS_FAILED
+                && ($order->payment_method !== Order::PAYMENT_METHOD_COD || ! $payment->isCodCancellationClosure())) => Order::PAYMENT_STATUS_FAILED,
             default => Order::PAYMENT_STATUS_UNPAID,
         };
 

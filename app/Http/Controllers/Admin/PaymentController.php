@@ -33,7 +33,8 @@ class PaymentController extends Controller
         ];
 
         $attentionFilter = function ($query): void {
-            $query->whereIn('status', [Payment::STATUS_PENDING, Payment::STATUS_FAILED])
+            $query->where('status', Payment::STATUS_PENDING)
+                ->orWhere(fn ($failureQuery) => $failureQuery->genuineFailures())
                 ->orWhere('meta->provider_reversal_evidence->canonical_refund_recorded', false)
                 ->orWhere('meta->paymob_attempts->needs_attention', true);
         };
@@ -47,16 +48,17 @@ class PaymentController extends Controller
                         ->orWhereHas('order', fn ($orderQuery) => $orderQuery->where('order_number', 'like', $like));
                 });
             })
-            ->when($filters['status'], fn ($query, $status) => $query->where('status', $status))
+            ->when($filters['status'], fn ($query, $status) => $status === Payment::STATUS_FAILED
+                ? $query->genuineFailures() : $query->where('status', $status))
             ->when($filters['method'], fn ($query, $method) => $query->where('method', $method))
             ->when($filters['queue'] === 'attention', fn ($query) => $query->where($attentionFilter))
-            ->when($filters['queue'] === 'failed', fn ($query) => $query->where('status', Payment::STATUS_FAILED))
+            ->when($filters['queue'] === 'failed', fn ($query) => $query->genuineFailures())
             ->latest('id')
             ->paginate($filters['per_page'])
             ->withQueryString();
 
         $queueStats = [
-            'failed' => Payment::where('status', Payment::STATUS_FAILED)->count(),
+            'failed' => Payment::query()->genuineFailures()->count(),
             'attention' => Payment::query()->where($attentionFilter)->count(),
         ];
 
