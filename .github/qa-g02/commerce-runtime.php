@@ -27,7 +27,7 @@ final class G02Runtime {
     public function __construct(array $p,array $m){
         $this->plan=$p;$this->manifest=$m;
         ck($p['status']==='PREPARED_NOT_AUTHORIZED_TO_EXECUTE'&&$p['application_sha']==='461eb103aca28ff12e3f2a7f9c7093fad49ece84'&&$p['origin']==='http://app:8080','PLAN_IDENTITY');
-        ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7358585466'&&getenv('QA_RUN_ATTEMPT')==='1','OWNER_SCOPE');
+        ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7358786456'&&getenv('QA_RUN_ATTEMPT')==='1','OWNER_SCOPE');
         ck(strlen((string)getenv('QA_FIXTURE_PASSWORD_KEY'))>=48,'FIXTURE_KEY');
         g02Stage('OBSERVER_CONNECT');
         $this->observer=conn('observer');
@@ -38,9 +38,17 @@ final class G02Runtime {
         g02Stage('OBSERVER_POST_PROBE_SNAPSHOT');
         $after=g02ReadOnlySnapshot();ck(snapshotDelta($this->s,$after)===[],'PROBE_MUTATED_DB');$this->s=$after;
         g02Stage('STATEMENT_VISIBILITY');
+        $diagnostics=statementVisibilityDiagnostics($this->observer);
         $this->hist=mutationHistory($this->observer);$this->counters=mutationCounters($this->observer);
+        echo 'ORIGINAL_PRODUCT_INSERT_MATCHES='.count(array_filter($this->hist,fn($r)=>$r['table']==='products'&&$r['verb']==='insert'&&$r['affected']===1)).PHP_EOL;
+        echo 'ORIGINAL_MUTATION_COUNTERS='.json_encode($this->counters,JSON_THROW_ON_ERROR).PHP_EOL;
         ck(count(array_filter($this->hist,fn($r)=>$r['table']==='products'&&$r['verb']==='insert'&&$r['affected']===1))===5,'MUTATION_VISIBILITY_PROBE');
         ck(($this->counters['insert']??0)>=5,'ACCOUNT_MUTATION_COUNTER_PROBE');
+        // Until native execution events have an independently proved classifier, do not start HTTP.
+        // Existing DML-only history/counter reconciliation cannot cover opaque executions.
+        $writerEvents=$diagnostics['accounts']['qa_g02']??[];
+        ck(($writerEvents['statement/com/Execute']['count']??0)===0&&($writerEvents['statement/sql/execute_sql']['count']??0)===0,'NATIVE_EXECUTION_COVERAGE_UNPROVEN');
+        echo 'STATEMENT_VISIBILITY_PREFLIGHT=PASS'.PHP_EOL;
         g02Stage('HTTP_HANDLES');
         foreach(['A','B','O'] as $a){$h=curl_init();ck($h!==false,'CURL_HANDLE');curl_setopt_array($h,[CURLOPT_COOKIEFILE=>'',CURLOPT_RETURNTRANSFER=>true,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_MAXREDIRS=>0,CURLOPT_CONNECTTIMEOUT=>3,CURLOPT_TIMEOUT=>25,CURLOPT_PROXY=>'',CURLOPT_PROTOCOLS=>CURLPROTO_HTTP,CURLOPT_REDIR_PROTOCOLS=>CURLPROTO_HTTP]);$this->handles[$a]=$h;}
         echo "COMMERCE_PREFLIGHT=PASS snapshot_identity_and_statement_visibility=PASS\n";
@@ -201,7 +209,7 @@ final class G02Runtime {
 
 try{
     g02Stage('APPROVAL_GUARDS');
-    ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7358585466'&&getenv('QA_RUN_ATTEMPT')==='1','EXECUTION_APPROVAL');
+    ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7358786456'&&getenv('QA_RUN_ATTEMPT')==='1','EXECUTION_APPROVAL');
     ck((bool)preg_match('/^dynamic_g02_[0-9]+_1$/D',(string)getenv('DB_DATABASE'))&&getenv('DB_DATABASE')==='dynamic_g02_'.getenv('QA_RUN_ID').'_1','EXACT_DISPOSABLE_DB');
     if(($argv[1]??'')==='lock-probe'){$p=conn('writer');$p->exec('SET SESSION innodb_lock_wait_timeout=15');gateLock($p,'products',(int)$argv[2]);$p->rollBack();exit(0);}
     ck(($argv[1]??'')==='execute','MODE');
