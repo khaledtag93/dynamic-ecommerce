@@ -345,7 +345,7 @@ class SecureEmailChangeTest extends TestCase
             ->assertRedirect()->assertSessionHasNoErrors();
         $this->withCookie(config('session.cookie'), session()->getId());
         $this->assertAuthenticatedAs($user);
-        $this->assertTrue(\App\Services\Auth\SessionCredentialBinding::matches(session(), $user->fresh()));
+        $this->assertTrue(\App\Services\Auth\SessionCredentialBinding::matches(session()->driver(), $user->fresh()));
     }
 
     private function guestBrowser(): void

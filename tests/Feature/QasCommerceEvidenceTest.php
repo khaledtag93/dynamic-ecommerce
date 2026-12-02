@@ -103,7 +103,7 @@ class QasCommerceEvidenceTest extends TestCase
     private function withBoundSession(User $user): static
     {
         $this->withSession([auth('web')->getName() => $user->id]);
-        SessionCredentialBinding::bind(session(), $user);
+        SessionCredentialBinding::bind(session()->driver(), $user);
 
         return $this;
     }
