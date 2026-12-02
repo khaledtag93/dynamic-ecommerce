@@ -1,4 +1,4 @@
-name: G02 approved general log activation recovery (one attempt)
+name: G02 approved deterministic observer and commerce (one attempt)
 
 on:
   push:
@@ -138,13 +138,15 @@ jobs:
           export MYSQL_PWD="$MYSQL_PASSWORD"
           export QA_READER_PASSWORD="$(openssl rand -hex 24)"
           export QA_OBSERVER_PASSWORD="$(openssl rand -hex 24)"
+          export QA_PROBE_PASSWORD="$(openssl rand -hex 24)"
+          export QA_AUDIT_SCHEMA="qa_g02_audit_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
           export QA_FIXTURE_PASSWORD_KEY="$(openssl rand -hex 32)"
           export QA_SNAPSHOT_HMAC="$(openssl rand -hex 32)"
-          export QA_G02_EXECUTION_APPROVED=true QA_APPROVAL_CHECKPOINT=7359295921
+          export QA_G02_EXECUTION_APPROVED=true QA_APPROVAL_CHECKPOINT=7360218925
           docker volume create "$dbvol" >/dev/null
           docker volume create "$storage" >/dev/null
           docker volume create "$cache" >/dev/null
-          docker run -d --name "$db" --network "$net" --network-alias mysql --dns 127.0.0.1 --mount "type=volume,source=$dbvol,target=/var/lib/mysql" -e MYSQL_ROOT_PASSWORD -e MYSQL_PASSWORD -e MYSQL_DATABASE -e MYSQL_USER "$mysql_image" --performance-schema=ON --performance-schema-consumer-events-statements-history-long=ON --performance-schema-events-statements-history-long-size=100000 --innodb-lock-wait-timeout=20 >/dev/null
+          docker run -d --name "$db" --network "$net" --network-alias mysql --dns 127.0.0.1 --mount "type=volume,source=$dbvol,target=/var/lib/mysql" -e MYSQL_ROOT_PASSWORD -e MYSQL_PASSWORD -e MYSQL_DATABASE -e MYSQL_USER "$mysql_image" --performance-schema=ON --performance-schema-consumer-events-statements-history-long=ON --performance-schema-events-statements-history-long-size=100000 --performance-schema-max-sql-text-length=8192 --innodb-lock-wait-timeout=20 >/dev/null
           test "$(docker inspect "$db" --format '{{json .HostConfig.PortBindings}}')" = '{}'
           ready=0
           for i in $(seq 1 30); do
@@ -191,6 +193,7 @@ jobs:
           LOCAL_SAFE_BOOT=false
           FILESYSTEM_DISK=local
           PAYMOB_CURRENCY=EGP
+          QA_AUDIT_SCHEMA=$QA_AUDIT_SCHEMA
           QA_RUN_ID=$GITHUB_RUN_ID
           QA_RUN_ATTEMPT=$GITHUB_RUN_ATTEMPT
           ENV
@@ -202,19 +205,62 @@ jobs:
           docker run --rm "${options[@]}" -e QA_READER_PASSWORD "$image" php /harness/setup.php connections
           export DB_DATABASE="$MYSQL_DATABASE" QA_RUN_ID="$GITHUB_RUN_ID" QA_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT"
           docker run --rm --network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only -e DB_DATABASE -e QA_READER_PASSWORD -e QA_RUN_ID -e QA_RUN_ATTEMPT "$image" php /harness/setup.php diagnose
-          # Capture only numeric baseline metadata before logging, after migration/account setup.
-          docker run --rm --network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only --env-file "$work/runtime.env" -e QA_OBSERVER_PASSWORD "$image" php -d display_errors=0 -d log_errors=0 -r 'require "/harness/commerce-observer.php";require "/harness/commerce-statement-audit.php";try{echo json_encode(auditBaseline(conn("observer")),JSON_THROW_ON_ERROR);}catch(Throwable $e){exit(1);}' > "$work/statement-baseline.json"
+          # Disposable instrumentation only. Keep SQL errors private; no raw logs leave this volume.
+          root_sql() { docker exec -i "$db" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot --protocol=socket -N -B --raw'; }
+          audit="$QA_AUDIT_SCHEMA"
+          [[ "$audit" =~ ^qa_g02_audit_[0-9]+_1$ ]]
+          anchor="$(printf '%s\n' 'SELECT CONNECTION_ID();' | root_sql)"
+          [[ "$anchor" =~ ^[0-9]+$ ]]
+          limit=$((anchor+512))
+          body="INSERT INTO $audit.connection_map (connection_id,ps_thread_id,actor) SELECT CONNECTION_ID(),PS_CURRENT_THREAD_ID(),CASE SUBSTRING_INDEX(USER(),'@',1) WHEN 'qa_g02' THEN 'writer' WHEN 'qa_g02_reader' THEN 'reader' WHEN 'qa_g02_observer' THEN 'observer' WHEN 'qa_g02_probe' THEN 'probe' ELSE NULL END"
+          if ! root_sql > /dev/null 2>"$work/audit-bootstrap.err" <<SQL
+          CREATE DATABASE $audit;
+          CREATE TABLE $audit.connection_map (connection_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,ps_thread_id BIGINT UNSIGNED NOT NULL UNIQUE,actor ENUM('writer','reader','observer','probe') NOT NULL,CHECK(connection_id>$anchor AND connection_id<=$limit),CHECK(ps_thread_id>0)) ENGINE=InnoDB;
+          CREATE TABLE $audit.probe_rows (id INT NOT NULL PRIMARY KEY,value INT NOT NULL CHECK(value IN (0,1))) ENGINE=InnoDB;
+          INSERT INTO $audit.probe_rows(id,value) VALUES(1,0),(2,0);
+          CREATE USER 'qa_g02_definer'@'localhost' ACCOUNT LOCK;
+          CREATE USER 'qa_g02_probe'@'%' IDENTIFIED BY '$QA_PROBE_PASSWORD' PASSWORD EXPIRE NEVER;
+          GRANT INSERT ON $audit.connection_map TO 'qa_g02_definer'@'localhost';
+          CREATE DEFINER='qa_g02_definer'@'localhost' PROCEDURE $audit.register_connection() SQL SECURITY DEFINER MODIFIES SQL DATA $body;
+          GRANT EXECUTE ON PROCEDURE $audit.register_connection TO 'qa_g02_definer'@'localhost';
+          GRANT EXECUTE ON PROCEDURE $audit.register_connection TO 'qa_g02'@'%','qa_g02_reader'@'%','qa_g02_observer'@'%','qa_g02_probe'@'%';
+          GRANT SELECT ON $audit.connection_map TO 'qa_g02_observer'@'%';
+          GRANT SELECT ON $audit.probe_rows TO 'qa_g02_observer'@'%';
+          GRANT SELECT,UPDATE ON $audit.probe_rows TO 'qa_g02_probe'@'%';
+          SQL
+          then echo 'AUDIT_BOOTSTRAP_FAILED'; exit 1; fi
+          echo 'DISPOSABLE_INSTRUMENTATION_OBJECTS_CREATED=PASS'
+          # Exact object inventory, body hash and explicit privilege boundaries.
+          body_hash="$(printf '%s' "$body" | sha256sum | cut -d' ' -f1)"
+          checks="$(root_sql 2>"$work/audit-check.err" <<SQL
+          SELECT IF((SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='$audit' AND TABLE_TYPE='BASE TABLE' AND ENGINE='InnoDB')=2 AND (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='$audit')=2 AND (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA='$audit' AND ROUTINE_NAME='register_connection' AND SECURITY_TYPE='DEFINER' AND DEFINER='qa_g02_definer@localhost' AND SHA2(TRIM(ROUTINE_DEFINITION),256)='$body_hash')=1 AND (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA='$audit')=1 AND (SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA IN ('$audit','$MYSQL_DATABASE'))=0 AND (SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA IN ('$audit','$MYSQL_DATABASE'))=0 AND (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA='$MYSQL_DATABASE')=0 AND (SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA='$audit')=0,'OBJECTS_OK','OBJECTS_FAIL');
+          SELECT IF((SELECT COUNT(*) FROM mysql.user WHERE User IN ('qa_g02','qa_g02_reader','qa_g02_observer','qa_g02_probe') AND Host='%' AND account_locked='N' AND password_expired='N')=4 AND (SELECT COUNT(*) FROM mysql.user WHERE User IN ('qa_g02','qa_g02_reader','qa_g02_observer','qa_g02_probe'))=4 AND (SELECT COUNT(*) FROM mysql.user WHERE User='qa_g02_definer' AND Host='localhost' AND account_locked='Y')=1 AND (SELECT COUNT(*) FROM mysql.user WHERE User='')=0 AND (SELECT COUNT(*) FROM information_schema.USER_PRIVILEGES WHERE GRANTEE IN (CONCAT(QUOTE('qa_g02'),'@',QUOTE('%')),CONCAT(QUOTE('qa_g02_reader'),'@',QUOTE('%')),CONCAT(QUOTE('qa_g02_observer'),'@',QUOTE('%')),CONCAT(QUOTE('qa_g02_probe'),'@',QUOTE('%')),CONCAT(QUOTE('qa_g02_definer'),'@',QUOTE('localhost'))) AND PRIVILEGE_TYPE<>'USAGE')=0 AND (SELECT COUNT(*) FROM mysql.global_grants WHERE USER IN ('qa_g02','qa_g02_reader','qa_g02_observer','qa_g02_probe','qa_g02_definer'))=0 AND (SELECT COUNT(*) FROM mysql.role_edges WHERE TO_USER IN ('qa_g02','qa_g02_reader','qa_g02_observer','qa_g02_probe','qa_g02_definer'))=0 AND (SELECT COUNT(*) FROM mysql.proxies_priv WHERE User IN ('qa_g02','qa_g02_reader','qa_g02_observer','qa_g02_probe','qa_g02_definer') OR Proxied_user IN ('qa_g02','qa_g02_reader','qa_g02_observer','qa_g02_probe','qa_g02_definer'))=0,'ACCOUNTS_OK','ACCOUNTS_FAIL');
+          SELECT IF((SELECT COUNT(*) FROM mysql.db WHERE '$audit' LIKE Db AND User IN ('qa_g02','qa_g02_reader','qa_g02_observer','qa_g02_probe','qa_g02_definer'))=0 AND (SELECT COUNT(*) FROM mysql.tables_priv WHERE Db='$audit')=4 AND (SELECT COUNT(*) FROM mysql.tables_priv WHERE Db='$audit' AND ((User='qa_g02_definer' AND Host='localhost' AND Table_name='connection_map' AND Table_priv='Insert') OR (User='qa_g02_observer' AND Host='%' AND Table_name IN ('connection_map','probe_rows') AND Table_priv='Select') OR (User='qa_g02_probe' AND Host='%' AND Table_name='probe_rows' AND FIND_IN_SET('Select',Table_priv)>0 AND FIND_IN_SET('Update',Table_priv)>0 AND LENGTH(Table_priv)=LENGTH('Select,Update'))))=4 AND (SELECT COUNT(*) FROM mysql.columns_priv WHERE Db='$audit')=0 AND (SELECT COUNT(*) FROM mysql.procs_priv WHERE Db='$audit' AND Routine_name='register_connection' AND Proc_priv='Execute')=5,'GRANTS_OK','GRANTS_FAIL');
+          SELECT IF(@@GLOBAL.autocommit=1 AND @@GLOBAL.performance_schema=1 AND @@GLOBAL.init_connect='' AND @@GLOBAL.general_log=0 AND (SELECT COUNT(*) FROM performance_schema.threads WHERE PROCESSLIST_USER IN ('qa_g02','qa_g02_reader','qa_g02_observer','qa_g02_probe'))=0,'BASELINE_OK','BASELINE_FAIL');
+          SQL
+          )" || { echo 'AUDIT_PRIVILEGE_VERIFICATION_QUERY_FAILED'; exit 1; }
+          printf '%s\n' "$checks"
+          test "$checks" = "$(printf '%s\n' OBJECTS_OK ACCOUNTS_OK GRANTS_OK BASELINE_OK)"
+          # The root control connection is exempt; capture all four account baselines
+          # while none of the mapped actors are connected. Only numeric aggregates.
+          root_sql > "$work/statement-baseline.json" 2>"$work/audit-baseline.err" <<SQL
+          SELECT JSON_OBJECT('anchor',$anchor,'server',SHA2(@@server_uuid,256),'summary',COALESCE((SELECT JSON_OBJECTAGG(CONCAT(actor,'|',EVENT_NAME),JSON_ARRAY(n,a,e)) FROM (SELECT CASE USER WHEN 'qa_g02' THEN 'writer' WHEN 'qa_g02_reader' THEN 'reader' WHEN 'qa_g02_observer' THEN 'observer' WHEN 'qa_g02_probe' THEN 'probe' END actor,EVENT_NAME,SUM(COUNT_STAR) n,SUM(SUM_ROWS_AFFECTED) a,SUM(SUM_ERRORS) e FROM performance_schema.events_statements_summary_by_account_by_event_name WHERE USER IN ('qa_g02','qa_g02_reader','qa_g02_observer','qa_g02_probe') GROUP BY USER,EVENT_NAME HAVING SUM(COUNT_STAR)>0) counters),JSON_OBJECT()));
+          SQL
           test -s "$work/statement-baseline.json"
           chmod 0444 "$work/statement-baseline.json"
-          # No credentials in log configuration commands. Log storage is exclusively the disposable DB volume.
-          docker exec -i "$db" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot --protocol=socket' <<'G02_LOG_SQL'
+          # Account creation/grants are finished before log activation.
+          root_sql >/dev/null 2>"$work/audit-activation.err" <<SQL
           SET GLOBAL log_output='TABLE';
           SET GLOBAL general_log=ON;
-          G02_LOG_SQL
-          effective_log="$(docker exec "$db" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot --protocol=socket -N -B -e "SELECT CONCAT(@@GLOBAL.log_output, CHAR(58), @@GLOBAL.general_log)"')"
-          test "$effective_log" = 'TABLE:1'
+          SET GLOBAL init_connect='CALL $audit.register_connection()';
+          SQL
+          effective="$(root_sql <<SQL
+          SELECT IF(@@GLOBAL.log_output='TABLE' AND @@GLOBAL.general_log=1 AND @@GLOBAL.init_connect='CALL $audit.register_connection()','PASS','FAIL');
+          SQL
+          )"
+          test "$effective" = PASS
           echo 'GENERAL_LOG_EFFECTIVE=TABLE:1'
-          echo 'DISPOSABLE_GENERAL_LOG_ENABLED=PASS'
+          echo 'DETERMINISTIC_INIT_CONNECT_EFFECTIVE=PASS'
           docker run --rm "${options[@]}" -e QA_G02_EXECUTION_APPROVED -e QA_FIXTURE_PASSWORD_KEY "$image" php /harness/setup.php seed | tee "$work/seed.log"
           test "$(grep -c '^FIXTURE_MANIFEST=' "$work/seed.log")" = 1
           sed -n 's/^FIXTURE_MANIFEST=//p' "$work/seed.log" > "$work/manifest.json"
@@ -233,5 +279,5 @@ jobs:
           echo 'FRESH_SETUP_RECONCILIATION=PASS'
           # One explicitly owner-approved attempt. Driver uses only the internal network,
           # private in-memory cookie jars, ephemeral run-only fixture keys and read-only observers.
-          docker run --rm --name "$driver" --network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp --env-file "$work/runtime.env" --mount "type=bind,source=$work/manifest.json,target=/run-manifest.json,readonly" --mount "type=bind,source=$work/statement-baseline.json,target=/run-statement-baseline.json,readonly" -e QA_G02_EXECUTION_APPROVED -e QA_APPROVAL_CHECKPOINT -e QA_READER_PASSWORD -e QA_OBSERVER_PASSWORD -e QA_FIXTURE_PASSWORD_KEY -e QA_SNAPSHOT_HMAC "$image" php -d display_errors=0 -d log_errors=0 /harness/commerce-runtime.php execute
+          docker run --rm --name "$driver" --network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp --env-file "$work/runtime.env" --mount "type=bind,source=$work/manifest.json,target=/run-manifest.json,readonly" --mount "type=bind,source=$work/statement-baseline.json,target=/run-statement-baseline.json,readonly" -e QA_G02_EXECUTION_APPROVED -e QA_APPROVAL_CHECKPOINT -e QA_READER_PASSWORD -e QA_OBSERVER_PASSWORD -e QA_PROBE_PASSWORD -e QA_FIXTURE_PASSWORD_KEY -e QA_SNAPSHOT_HMAC "$image" php -d display_errors=0 -d log_errors=0 /harness/commerce-runtime.php execute
           echo 'G02_APPROVED_COMMERCE_RUN_FINISHED'
