@@ -22,7 +22,11 @@
     "remember": false,
     "redirect_follow": false,
     "require_real_csrf": true,
-    "require_fixture_identity": true
+    "require_fixture_identity": true,
+    "csrf": "Login GET form _token, then cookie-based X-XSRF-TOKEN from each current response, URL-decoded, after login rotation; verify actual framework behavior. Never reuse pre-login token, disable CSRF or print tokens.",
+    "max_http_requests": 6,
+    "session_mutation_cap": "3 live authenticated sessions; 3 guest sessions created and rotated/deleted; one current session write per request, no remember token change, no extra login attempt. Reuse setup initial login GET for A or stop if unable to carry jar; all requests no redirects.",
+    "cookie_jar_storage": "Ephemeral private credentials retained during future setup in /run-only storage or private memory, never in tracked source or logs; remove on teardown."
   },
   "limits": {
     "web_valid_cart_mutations": 11,
@@ -40,7 +44,20 @@
     "shifts": 1,
     "external_calls": 0,
     "queue_jobs": 0,
-    "retries": 0
+    "retries": 0,
+    "web_valid_cart_mutations_actual_plan": 9,
+    "http_requests_planned_max": 75,
+    "coupon_apply": 2,
+    "coupon_remove": 1,
+    "pos_index": 2,
+    "pos_checkout": 2,
+    "pos_return": 2,
+    "cancellations": 3,
+    "cod_transitions": 4,
+    "rma_create_attempts": 2,
+    "rma_approve": 2,
+    "rma_receive": 2,
+    "rma_complete": 2
   },
   "actions": {
     "login_get": {
@@ -85,9 +102,9 @@
         "_token"
       ],
       "required": [
-        "quantity",
-        "_token"
-      ]
+        "quantity"
+      ],
+      "csrf_header_required": true
     },
     "cart_patch": {
       "method": "PATCH",
@@ -101,9 +118,9 @@
         "_token"
       ],
       "required": [
-        "quantity",
-        "_token"
-      ]
+        "quantity"
+      ],
+      "csrf_header_required": true
     },
     "cart_delete": {
       "method": "DELETE",
@@ -115,9 +132,8 @@
       "fields": [
         "_token"
       ],
-      "required": [
-        "_token"
-      ]
+      "required": [],
+      "csrf_header_required": true
     },
     "coupon_apply": {
       "method": "POST",
@@ -131,9 +147,9 @@
         "_token"
       ],
       "required": [
-        "coupon_code",
-        "_token"
-      ]
+        "coupon_code"
+      ],
+      "csrf_header_required": true
     },
     "coupon_remove": {
       "method": "DELETE",
@@ -145,9 +161,8 @@
       "fields": [
         "_token"
       ],
-      "required": [
-        "_token"
-      ]
+      "required": [],
+      "csrf_header_required": true
     },
     "checkout_get": {
       "method": "GET",
@@ -173,9 +188,9 @@
       "required": [
         "delivery_method",
         "shipping_city",
-        "shipping_country",
-        "_token"
-      ]
+        "shipping_country"
+      ],
+      "csrf_header_required": true
     },
     "checkout": {
       "method": "POST",
@@ -207,9 +222,9 @@
         "billing_same_as_shipping",
         "quote_reference",
         "payment_method",
-        "delivery_method",
-        "_token"
-      ]
+        "delivery_method"
+      ],
+      "csrf_header_required": true
     },
     "cancel": {
       "method": "PATCH",
@@ -222,9 +237,8 @@
         "cancelled_reason",
         "_token"
       ],
-      "required": [
-        "_token"
-      ]
+      "required": [],
+      "csrf_header_required": true
     },
     "status": {
       "method": "PATCH",
@@ -237,9 +251,9 @@
         "_token"
       ],
       "required": [
-        "status",
-        "_token"
-      ]
+        "status"
+      ],
+      "csrf_header_required": true
     },
     "delivery": {
       "method": "PATCH",
@@ -252,9 +266,9 @@
         "_token"
       ],
       "required": [
-        "delivery_status",
-        "_token"
-      ]
+        "delivery_status"
+      ],
+      "csrf_header_required": true
     },
     "rma_create": {
       "method": "POST",
@@ -269,9 +283,9 @@
         "_token"
       ],
       "required": [
-        "items",
-        "_token"
-      ]
+        "items"
+      ],
+      "csrf_header_required": true
     },
     "rma_approve": {
       "method": "PATCH",
@@ -285,9 +299,9 @@
         "_token"
       ],
       "required": [
-        "approved_quantities",
-        "_token"
-      ]
+        "approved_quantities"
+      ],
+      "csrf_header_required": true
     },
     "rma_receive": {
       "method": "PATCH",
@@ -302,9 +316,9 @@
       ],
       "required": [
         "received_quantities",
-        "restock_quantities",
-        "_token"
-      ]
+        "restock_quantities"
+      ],
+      "csrf_header_required": true
     },
     "rma_complete": {
       "method": "PATCH",
@@ -318,9 +332,9 @@
         "_token"
       ],
       "required": [
-        "refund_amount",
-        "_token"
-      ]
+        "refund_amount"
+      ],
+      "csrf_header_required": true
     },
     "pos_index": {
       "method": "GET",
@@ -341,9 +355,9 @@
         "_token"
       ],
       "required": [
-        "opening_cash",
-        "_token"
-      ]
+        "opening_cash"
+      ],
+      "csrf_header_required": true
     },
     "shift_close": {
       "method": "POST",
@@ -357,9 +371,9 @@
         "_token"
       ],
       "required": [
-        "closing_cash_counted",
-        "_token"
-      ]
+        "closing_cash_counted"
+      ],
+      "csrf_header_required": true
     },
     "pos_attach": {
       "method": "POST",
@@ -370,9 +384,8 @@
       "fields": [
         "_token"
       ],
-      "required": [
-        "_token"
-      ]
+      "required": [],
+      "csrf_header_required": true
     },
     "pos_add": {
       "method": "POST",
@@ -383,9 +396,8 @@
       "fields": [
         "_token"
       ],
-      "required": [
-        "_token"
-      ]
+      "required": [],
+      "csrf_header_required": true
     },
     "pos_checkout": {
       "method": "POST",
@@ -400,9 +412,9 @@
       ],
       "required": [
         "payment_method",
-        "cash_received",
-        "_token"
-      ]
+        "cash_received"
+      ],
+      "csrf_header_required": true
     },
     "pos_return": {
       "method": "POST",
@@ -419,9 +431,9 @@
       "required": [
         "items",
         "reason",
-        "pos_return_idempotency_key",
-        "_token"
-      ]
+        "pos_return_idempotency_key"
+      ],
+      "csrf_header_required": true
     }
   },
   "cases": {
@@ -434,7 +446,9 @@
         "sessions_live": 3,
         "user_behaviors_insert": 0,
         "analytics_insert": 0,
-        "admin_activity_logs_insert": 0
+        "admin_activity_logs_insert": 0,
+        "session_request_writes_max": 6,
+        "existing_commerce_rows_touched_max": {}
       },
       "stop": "Require three separate cookie jars, CSRF tokens, database-backed session ownership and expected login redirects; no follow. Setup readiness GET reused for A."
     },
@@ -457,7 +471,11 @@
         "user_behaviors_insert": 4,
         "analytics_insert": 4,
         "notifications_insert": 0,
-        "admin_activity_logs_insert": 0
+        "admin_activity_logs_insert": 0,
+        "session_request_writes_max": 8,
+        "existing_commerce_rows_touched_max": {
+          "cart_items": 2
+        }
       },
       "sequence": "A S and B V: add qty2 rejected 422 with cart error; add qty1 accepted JSON; patch own row qty2 rejected 422; delete own row. Verify unchanged quantity on rejection, no stock write. S and V stock1 each."
     },
@@ -489,7 +507,17 @@
         "notifications_insert": 4,
         "notification_dispatch_logs_insert": 4,
         "admin_activity_logs_insert": 0,
-        "coupon_counter_updates": 0
+        "coupon_counter_updates": 0,
+        "session_request_writes_max": 10,
+        "existing_commerce_rows_touched_max": {
+          "products": 1,
+          "product_variants": 0,
+          "inventory_lots": 1,
+          "orders": 1,
+          "order_items": 1,
+          "payments": 1,
+          "coupons": 0
+        }
       }
     },
     "V": {
@@ -520,7 +548,17 @@
         "notifications_insert": 4,
         "notification_dispatch_logs_insert": 4,
         "admin_activity_logs_insert": 0,
-        "coupon_counter_updates": 0
+        "coupon_counter_updates": 0,
+        "session_request_writes_max": 10,
+        "existing_commerce_rows_touched_max": {
+          "products": 0,
+          "product_variants": 1,
+          "inventory_lots": 1,
+          "orders": 1,
+          "order_items": 1,
+          "payments": 1,
+          "coupons": 0
+        }
       }
     },
     "C": {
@@ -555,7 +593,17 @@
         "notifications_insert": 4,
         "notification_dispatch_logs_insert": 4,
         "admin_activity_logs_insert": 0,
-        "coupon_counter_updates": 2
+        "coupon_counter_updates": 2,
+        "session_request_writes_max": 13,
+        "existing_commerce_rows_touched_max": {
+          "products": 1,
+          "product_variants": 0,
+          "inventory_lots": 1,
+          "orders": 1,
+          "order_items": 1,
+          "payments": 1,
+          "coupons": 1
+        }
       }
     },
     "D": {
@@ -591,7 +639,17 @@
         "analytics_daily_stats_updates": 4,
         "notifications_insert": 12,
         "notification_dispatch_logs_insert": 8,
-        "admin_activity_logs_insert": 8
+        "admin_activity_logs_insert": 8,
+        "session_request_writes_max": 12,
+        "existing_commerce_rows_touched_max": {
+          "products": 1,
+          "inventory_lots": 1,
+          "orders": 1,
+          "order_items": 1,
+          "payments": 1,
+          "return_requests": 1,
+          "return_request_items": 1
+        }
       },
       "sequence": "A standard_shipping checkout; verify unpaid until delivered; O status processing, then delivery shipped, out_for_delivery, delivered (auto completes and collects COD); A RMA changed_mind refund qty1; O approve/receive/restock1/complete refund120 merchandise only. Shipping50 retained."
     },
@@ -634,7 +692,20 @@
         "analytics_daily_stats_insert": 0,
         "analytics_daily_stats_updates": 5,
         "notifications_insert": 1,
-        "notification_dispatch_logs_insert": 2
+        "notification_dispatch_logs_insert": 2,
+        "session_request_writes_max": 16,
+        "existing_commerce_rows_touched_max": {
+          "products": 1,
+          "inventory_lots": 1,
+          "orders": 2,
+          "order_items": 2,
+          "payments": 2,
+          "pos_carts": 2,
+          "pos_cart_items": 2,
+          "pos_cash_shifts": 1,
+          "return_requests": 1,
+          "return_request_items": 1
+        }
       },
       "sequence": "O opens shift100, index creates cart; attach A, add P1, cash80 checkout; POS normal return qty1. Second index creates new cart; attach A, add P1, cash80 checkout. Race A RMA create for same item qty1 vs O POS return qty1 with unique UUID. If RMA wins, approve/receive/restock/complete merchandise refund80 once; if POS wins RMA must roll back. Verify shift from POS return item attribution, close counted cash100 (POS wins) or180 (RMA wins); zero variance."
     }
@@ -659,15 +730,39 @@
       "promotion_rules",
       "growth_attribution_touches"
     ],
-    "protected_tables": "All schema/table row digests compared against per-run setup baseline except explicit case-owned effects; no configuration, role membership, users, customer addresses, fixture price/cost, migration history, other tables changes. Role syncDefaults idempotent; no unexpected semantic changes."
+    "protected_tables": "All schema/table row digests compared against per-run setup baseline except explicit case-owned effects; no configuration, role membership, users, customer addresses, fixture price/cost, migration history, other tables changes. Role syncDefaults idempotent; no unexpected semantic changes.",
+    "setup_only_approved_schema": [
+      "sessions"
+    ],
+    "no_unapproved_dml": "Observer must have read-only instrumentation access; writer lock uses no DML. Capture committed row deltas, unique keys, and sanitized SQL statement counts when feasible; if unexpected semantic mutations, write-cap excess, observer unavailable or transaction ambiguity, stop. Do not add triggers or schema to measure.",
+    "analytics_day": "Run within single application calendar date; fail closed at date boundary. Daily stat 1 inserted in D, updated within D/P only. Baseline requires no existing daily stat, user_behaviors, admin_activity_logs, growth attribution or other commercial side effects.",
+    "payment_amount_note": "Six payment rows; 3 cancelled COD payments closed FAILED without actual failure; actual collection 33000 cents evidenced by paid_at and historical captured amounts even when status subsequently REFUNDED. Refund total 28000, no provider.",
+    "final_orders": "S/V/C cancelled unpaid; D completed, partially refunded (merchandise 120 of 170); P both completed/refunded. Every successful order exactly one item qty1; no manual refund or order delete."
   },
   "overlap": {
-    "method": "Use dedicated isolated writer connection to lock existing fixture product primary key (S/V/C) or second POS order primary key (P) via SELECT FOR UPDATE in transaction, no DML. Start two independently authenticated HTTP requests concurrently, no retries. Observer uses read-only performance_schema.data_lock_waits/data_locks and information_schema.innodb_trx or equivalent exact same-server instrumentation. Require two distinct waiting transaction/connection IDs on the same gate, both active concurrently, correct table/record, requests already in flight; release gate by rollback. No synthetic data writes or forced winner. If observer permissions/instrumentation unavailable or evidence ambiguous, abort pair and entire run, drain/cleanup; do not claim overlap or repeat."
+    "method": "Use dedicated isolated writer connection to lock existing fixture product primary key (S/V/C) or second POS order primary key (P) via SELECT FOR UPDATE in transaction, no DML. Start two independently authenticated HTTP requests concurrently, no retries. Observer uses read-only performance_schema.data_lock_waits/data_locks and information_schema.innodb_trx or equivalent exact same-server instrumentation. Require two distinct waiting transaction/connection IDs on the same gate, both active concurrently, correct table/record, requests already in flight; release gate by rollback. No synthetic data writes or forced winner. If observer permissions/instrumentation unavailable or evidence ambiguous, abort pair and entire run, drain/cleanup; do not claim overlap or repeat.",
+    "readonly_observer_preflight": "Before any login/commerce, prove observer can see actual transaction IDs and row-lock waits on isolated MySQL; using existing writer lock and SELECT FOR UPDATE dummy read lock only, read-only observer connection with least required performance_schema grants. No root app connection, no app schema changes. Require no extra commerce writes during probe."
   },
   "reconciliation": {
     "before": "Independent SELECT-only snapshots before/after each action or pair, all affected row identities + allowed table row hashes; baseline schema/zero rows checked before traffic; track each ID from manifest/committed rows only.",
     "after": "Compare inserts/deletes/changed existing keys and semantic fields (not just totals), financial cents, stock and lot balance and movements, coupon count, orders/order_items/payment/refund allocation, actual capture and COGS/profit; loser no business commit. Validate notification occurrence unique, only local database and blocked/skipped outbound attempts; no external sends; analytics event/entity per expected action; audit event and actor; shift cash derived independently, no repair. Caps on committed rows; to prove absence of transient unauthorized writes require sanitized query observation or fail closed if unavailable.",
-    "cleanup": "Own loser carts and coupon cleared only at approved point; three winner cancellations; D/P supported returns; shift closed only if reconciled. No manual SQL DML repair, no historical deletes. On failure stop new HTTP actions, release test lock, allow bounded in-flight requests to finish, sanitized independent snapshot, destroy resources. No reuse historical IDs."
+    "cleanup": "Own loser carts and coupon cleared only at approved point; three winner cancellations; D/P supported returns; shift closed only if reconciled. No manual SQL DML repair, no historical deletes. On failure stop new HTTP actions, release test lock, allow bounded in-flight requests to finish, sanitized independent snapshot, destroy resources. No reuse historical IDs.",
+    "source_refs": [
+      "routes/web.php:149-189,243-244,334-382,547-548",
+      "app/Http/Controllers/Frontend/CartController.php:64-120,210-296",
+      "app/Http/Controllers/Frontend/CheckoutController.php:45-225",
+      "app/Services/Frontend/CheckoutService.php:48-242",
+      "app/Services/Commerce/CouponService.php:98-175",
+      "app/Services/Commerce/OrderActionService.php:36-205,224-359,427-671",
+      "app/Services/Commerce/DeliveryService.php:23-176",
+      "app/Services/Commerce/ReturnRequestService.php:99-207,210-261,326-463,465-625",
+      "app/Http/Controllers/Admin/PosController.php:187-287,432-517",
+      "app/Services/Commerce/PosService.php:37-52,824-1239",
+      "app/Services/Commerce/PosReturnService.php:37-361",
+      "app/Services/Commerce/PosCashShiftService.php:46-106",
+      "app/Services/Commerce/OrderNotificationService.php:138-247,352-403",
+      "app/Services/Analytics/AnalyticsTracker.php:105-153,274-289"
+    ]
   },
   "authorization": "This is a dormant contract, no execution authorized. Separate exact-plan approval, fresh runtime guard, privately retained synthetic passwords and cookie jars, read-only observer privilege preflight, and reviewed HTTP/observer/reconciliation driver required before any commercial route. No workflow trigger added."
 }
