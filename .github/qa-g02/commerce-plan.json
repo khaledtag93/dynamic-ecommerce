@@ -1,0 +1,673 @@
+{
+  "version": 1,
+  "status": "PREPARED_NOT_AUTHORIZED_TO_EXECUTE",
+  "application_sha": "461eb103aca28ff12e3f2a7f9c7093fad49ece84",
+  "accepted_setup": {
+    "head": "db5c9f081d0312eb4de8105befda5fb891341224",
+    "run": 46963496960,
+    "job": 143757824130,
+    "checkpoint": 7357851477
+  },
+  "origin": "http://app:8080",
+  "mode": "isolated_disposable_only",
+  "auth": {
+    "actors": [
+      "A",
+      "B",
+      "O"
+    ],
+    "max_login_get": 3,
+    "max_login_post": 3,
+    "max_live_sessions": 3,
+    "remember": false,
+    "redirect_follow": false,
+    "require_real_csrf": true,
+    "require_fixture_identity": true
+  },
+  "limits": {
+    "web_valid_cart_mutations": 11,
+    "web_rejected_excess": 4,
+    "web_line_deletes": 5,
+    "checkout_get": 7,
+    "shipping_quote": 7,
+    "checkout_submit": 9,
+    "orders": 6,
+    "gross_cents": 50000,
+    "captured_cents": 33000,
+    "refund_cents": 33000,
+    "refunds": 3,
+    "rmas": 2,
+    "shifts": 1,
+    "external_calls": 0,
+    "queue_jobs": 0,
+    "retries": 0
+  },
+  "actions": {
+    "login_get": {
+      "method": "GET",
+      "path": "/login",
+      "actors": [
+        "A",
+        "B",
+        "O"
+      ]
+    },
+    "login_post": {
+      "method": "POST",
+      "path": "/login",
+      "actors": [
+        "A",
+        "B",
+        "O"
+      ],
+      "fields": [
+        "email",
+        "password",
+        "_token"
+      ],
+      "required": [
+        "email",
+        "password",
+        "_token"
+      ]
+    },
+    "cart_add": {
+      "method": "POST",
+      "path": "/cart/{product}",
+      "actors": [
+        "A",
+        "B"
+      ],
+      "fields": [
+        "quantity",
+        "variant_id",
+        "redirect_to",
+        "_token"
+      ],
+      "required": [
+        "quantity",
+        "_token"
+      ]
+    },
+    "cart_patch": {
+      "method": "PATCH",
+      "path": "/cart/items/{cartItem}",
+      "actors": [
+        "A",
+        "B"
+      ],
+      "fields": [
+        "quantity",
+        "_token"
+      ],
+      "required": [
+        "quantity",
+        "_token"
+      ]
+    },
+    "cart_delete": {
+      "method": "DELETE",
+      "path": "/cart/items/{cartItem}",
+      "actors": [
+        "A",
+        "B"
+      ],
+      "fields": [
+        "_token"
+      ],
+      "required": [
+        "_token"
+      ]
+    },
+    "coupon_apply": {
+      "method": "POST",
+      "path": "/cart/coupon",
+      "actors": [
+        "A",
+        "B"
+      ],
+      "fields": [
+        "coupon_code",
+        "_token"
+      ],
+      "required": [
+        "coupon_code",
+        "_token"
+      ]
+    },
+    "coupon_remove": {
+      "method": "DELETE",
+      "path": "/cart/coupon",
+      "actors": [
+        "A",
+        "B"
+      ],
+      "fields": [
+        "_token"
+      ],
+      "required": [
+        "_token"
+      ]
+    },
+    "checkout_get": {
+      "method": "GET",
+      "path": "/checkout",
+      "actors": [
+        "A",
+        "B"
+      ]
+    },
+    "quote": {
+      "method": "POST",
+      "path": "/checkout/shipping-quote",
+      "actors": [
+        "A",
+        "B"
+      ],
+      "fields": [
+        "delivery_method",
+        "shipping_city",
+        "shipping_country",
+        "_token"
+      ],
+      "required": [
+        "delivery_method",
+        "shipping_city",
+        "shipping_country",
+        "_token"
+      ]
+    },
+    "checkout": {
+      "method": "POST",
+      "path": "/checkout",
+      "actors": [
+        "A",
+        "B"
+      ],
+      "fields": [
+        "customer_name",
+        "customer_email",
+        "customer_phone",
+        "shipping_address_line_1",
+        "shipping_city",
+        "shipping_country",
+        "billing_same_as_shipping",
+        "quote_reference",
+        "payment_method",
+        "delivery_method",
+        "_token"
+      ],
+      "required": [
+        "customer_name",
+        "customer_email",
+        "customer_phone",
+        "shipping_address_line_1",
+        "shipping_city",
+        "shipping_country",
+        "billing_same_as_shipping",
+        "quote_reference",
+        "payment_method",
+        "delivery_method",
+        "_token"
+      ]
+    },
+    "cancel": {
+      "method": "PATCH",
+      "path": "/orders/{order}/cancel",
+      "actors": [
+        "A",
+        "B"
+      ],
+      "fields": [
+        "cancelled_reason",
+        "_token"
+      ],
+      "required": [
+        "_token"
+      ]
+    },
+    "status": {
+      "method": "PATCH",
+      "path": "/admin/orders/{order}/status",
+      "actors": [
+        "O"
+      ],
+      "fields": [
+        "status",
+        "_token"
+      ],
+      "required": [
+        "status",
+        "_token"
+      ]
+    },
+    "delivery": {
+      "method": "PATCH",
+      "path": "/admin/deliveries/{order}",
+      "actors": [
+        "O"
+      ],
+      "fields": [
+        "delivery_status",
+        "_token"
+      ],
+      "required": [
+        "delivery_status",
+        "_token"
+      ]
+    },
+    "rma_create": {
+      "method": "POST",
+      "path": "/orders/{order}/return",
+      "actors": [
+        "A",
+        "B"
+      ],
+      "fields": [
+        "items",
+        "customer_notes",
+        "_token"
+      ],
+      "required": [
+        "items",
+        "_token"
+      ]
+    },
+    "rma_approve": {
+      "method": "PATCH",
+      "path": "/admin/returns/{returnRequest}/approve",
+      "actors": [
+        "O"
+      ],
+      "fields": [
+        "approved_quantities",
+        "review_notes",
+        "_token"
+      ],
+      "required": [
+        "approved_quantities",
+        "_token"
+      ]
+    },
+    "rma_receive": {
+      "method": "PATCH",
+      "path": "/admin/returns/{returnRequest}/receive",
+      "actors": [
+        "O"
+      ],
+      "fields": [
+        "received_quantities",
+        "restock_quantities",
+        "_token"
+      ],
+      "required": [
+        "received_quantities",
+        "restock_quantities",
+        "_token"
+      ]
+    },
+    "rma_complete": {
+      "method": "PATCH",
+      "path": "/admin/returns/{returnRequest}/complete",
+      "actors": [
+        "O"
+      ],
+      "fields": [
+        "refund_amount",
+        "completion_notes",
+        "_token"
+      ],
+      "required": [
+        "refund_amount",
+        "_token"
+      ]
+    },
+    "pos_index": {
+      "method": "GET",
+      "path": "/admin/pos",
+      "actors": [
+        "O"
+      ]
+    },
+    "shift_open": {
+      "method": "POST",
+      "path": "/admin/pos/shifts/open",
+      "actors": [
+        "O"
+      ],
+      "fields": [
+        "opening_cash",
+        "opening_notes",
+        "_token"
+      ],
+      "required": [
+        "opening_cash",
+        "_token"
+      ]
+    },
+    "shift_close": {
+      "method": "POST",
+      "path": "/admin/pos/shifts/{posCashShift}/close",
+      "actors": [
+        "O"
+      ],
+      "fields": [
+        "closing_cash_counted",
+        "closing_notes",
+        "_token"
+      ],
+      "required": [
+        "closing_cash_counted",
+        "_token"
+      ]
+    },
+    "pos_attach": {
+      "method": "POST",
+      "path": "/admin/pos/carts/{posCart}/customers/{user}",
+      "actors": [
+        "O"
+      ],
+      "fields": [
+        "_token"
+      ],
+      "required": [
+        "_token"
+      ]
+    },
+    "pos_add": {
+      "method": "POST",
+      "path": "/admin/pos/carts/{posCart}/products/{product}",
+      "actors": [
+        "O"
+      ],
+      "fields": [
+        "_token"
+      ],
+      "required": [
+        "_token"
+      ]
+    },
+    "pos_checkout": {
+      "method": "POST",
+      "path": "/admin/pos/carts/{posCart}/checkout",
+      "actors": [
+        "O"
+      ],
+      "fields": [
+        "payment_method",
+        "cash_received",
+        "_token"
+      ],
+      "required": [
+        "payment_method",
+        "cash_received",
+        "_token"
+      ]
+    },
+    "pos_return": {
+      "method": "POST",
+      "path": "/admin/pos/sales/{order}/return",
+      "actors": [
+        "O"
+      ],
+      "fields": [
+        "items",
+        "reason",
+        "pos_return_idempotency_key",
+        "_token"
+      ],
+      "required": [
+        "items",
+        "reason",
+        "pos_return_idempotency_key",
+        "_token"
+      ]
+    }
+  },
+  "cases": {
+    "AUTH": {
+      "actions": {
+        "login_get": 3,
+        "login_post": 3
+      },
+      "dependent": {
+        "sessions_live": 3,
+        "user_behaviors_insert": 0,
+        "analytics_insert": 0,
+        "admin_activity_logs_insert": 0
+      },
+      "stop": "Require three separate cookie jars, CSRF tokens, database-backed session ownership and expected login redirects; no follow. Setup readiness GET reused for A."
+    },
+    "A04": {
+      "actions": {
+        "cart_add": 4,
+        "cart_patch": 2,
+        "cart_delete": 2
+      },
+      "expected": {
+        "valid_adds": 2,
+        "rejected_adds": 2,
+        "rejected_updates": 2,
+        "orders": 0,
+        "inventory_movements": 0
+      },
+      "dependent": {
+        "cart_items_insert": 2,
+        "cart_items_delete": 2,
+        "user_behaviors_insert": 4,
+        "analytics_insert": 4,
+        "notifications_insert": 0,
+        "admin_activity_logs_insert": 0
+      },
+      "sequence": "A S and B V: add qty2 rejected 422 with cart error; add qty1 accepted JSON; patch own row qty2 rejected 422; delete own row. Verify unchanged quantity on rejection, no stock write. S and V stock1 each."
+    },
+    "S": {
+      "actions": {
+        "cart_add": 2,
+        "checkout_get": 2,
+        "quote": 2,
+        "checkout": 2,
+        "cancel": 1,
+        "cart_delete": 1
+      },
+      "fixture": "S",
+      "lock": "products",
+      "expected": {
+        "order_count": 1,
+        "gross_cents": 5000,
+        "inventory_movements": 2,
+        "lot_movements": 2,
+        "final_stock": 1,
+        "paid_cents": 0,
+        "refund_cents": 0
+      },
+      "dependent": {
+        "cart_items_insert": 2,
+        "cart_items_delete": 2,
+        "user_behaviors_insert": 6,
+        "analytics_insert": 6,
+        "notifications_insert": 4,
+        "notification_dispatch_logs_insert": 4,
+        "admin_activity_logs_insert": 0,
+        "coupon_counter_updates": 0
+      }
+    },
+    "V": {
+      "actions": {
+        "cart_add": 2,
+        "checkout_get": 2,
+        "quote": 2,
+        "checkout": 2,
+        "cancel": 1,
+        "cart_delete": 1
+      },
+      "fixture": "V",
+      "lock": "products",
+      "expected": {
+        "order_count": 1,
+        "gross_cents": 7525,
+        "inventory_movements": 2,
+        "lot_movements": 2,
+        "final_stock": 1,
+        "paid_cents": 0,
+        "refund_cents": 0
+      },
+      "dependent": {
+        "cart_items_insert": 2,
+        "cart_items_delete": 2,
+        "user_behaviors_insert": 6,
+        "analytics_insert": 6,
+        "notifications_insert": 4,
+        "notification_dispatch_logs_insert": 4,
+        "admin_activity_logs_insert": 0,
+        "coupon_counter_updates": 0
+      }
+    },
+    "C": {
+      "actions": {
+        "cart_add": 2,
+        "coupon_apply": 2,
+        "checkout_get": 2,
+        "quote": 2,
+        "checkout": 2,
+        "cancel": 1,
+        "cart_delete": 1,
+        "coupon_remove": 1
+      },
+      "fixture": "C",
+      "lock": "products",
+      "expected": {
+        "order_count": 1,
+        "gross_cents": 3500,
+        "inventory_movements": 2,
+        "lot_movements": 2,
+        "final_stock": 2,
+        "coupon_used_before_cancel": 1,
+        "coupon_used_after_cancel": 0,
+        "paid_cents": 0,
+        "refund_cents": 0
+      },
+      "dependent": {
+        "cart_items_insert": 2,
+        "cart_items_delete": 2,
+        "user_behaviors_insert": 6,
+        "analytics_insert": 6,
+        "notifications_insert": 4,
+        "notification_dispatch_logs_insert": 4,
+        "admin_activity_logs_insert": 0,
+        "coupon_counter_updates": 2
+      }
+    },
+    "D": {
+      "actions": {
+        "cart_add": 1,
+        "checkout_get": 1,
+        "quote": 1,
+        "checkout": 1,
+        "status": 1,
+        "delivery": 3,
+        "rma_create": 1,
+        "rma_approve": 1,
+        "rma_receive": 1,
+        "rma_complete": 1
+      },
+      "expected": {
+        "order_count": 1,
+        "gross_cents": 17000,
+        "paid_cents": 17000,
+        "refund_cents": 12000,
+        "final_stock": 1,
+        "rmas": 1,
+        "inventory_movements": 2,
+        "lot_movements": 2
+      },
+      "dependent": {
+        "cart_items_insert": 1,
+        "cart_items_delete": 1,
+        "user_behaviors_insert": 3,
+        "analytics_insert": 4,
+        "analytics_realized_mutations": 4,
+        "analytics_daily_stats_insert": 1,
+        "analytics_daily_stats_updates": 4,
+        "notifications_insert": 12,
+        "notification_dispatch_logs_insert": 8,
+        "admin_activity_logs_insert": 8
+      },
+      "sequence": "A standard_shipping checkout; verify unpaid until delivered; O status processing, then delivery shipped, out_for_delivery, delivered (auto completes and collects COD); A RMA changed_mind refund qty1; O approve/receive/restock1/complete refund120 merchandise only. Shipping50 retained."
+    },
+    "P": {
+      "actions": {
+        "pos_index": 2,
+        "shift_open": 1,
+        "pos_attach": 2,
+        "pos_add": 2,
+        "pos_checkout": 2,
+        "pos_return": 2,
+        "rma_create": 1,
+        "rma_approve": 1,
+        "rma_receive": 1,
+        "rma_complete": 1,
+        "shift_close": 1
+      },
+      "lock": "orders",
+      "expected": {
+        "order_count": 2,
+        "gross_cents": 16000,
+        "paid_cents": 16000,
+        "refund_cents": 16000,
+        "final_stock": 2,
+        "inventory_movements": 4,
+        "lot_movements": 4,
+        "rmas_max": 1,
+        "pos_returns_min": 1,
+        "pos_returns_max": 2,
+        "shift_expected_cash_cents_pos_wins": 10000,
+        "shift_expected_cash_cents_rma_wins": 18000
+      },
+      "dependent": {
+        "pos_carts_insert": 2,
+        "pos_cart_items_insert": 2,
+        "admin_activity_logs_insert": 11,
+        "user_behaviors_insert": 0,
+        "analytics_insert": 2,
+        "analytics_realized_mutations": 5,
+        "analytics_daily_stats_insert": 0,
+        "analytics_daily_stats_updates": 5,
+        "notifications_insert": 1,
+        "notification_dispatch_logs_insert": 2
+      },
+      "sequence": "O opens shift100, index creates cart; attach A, add P1, cash80 checkout; POS normal return qty1. Second index creates new cart; attach A, add P1, cash80 checkout. Race A RMA create for same item qty1 vs O POS return qty1 with unique UUID. If RMA wins, approve/receive/restock/complete merchandise refund80 once; if POS wins RMA must roll back. Verify shift from POS return item attribution, close counted cash100 (POS wins) or180 (RMA wins); zero variance."
+    }
+  },
+  "global_invariants": {
+    "exact_order_items": 6,
+    "exact_payments": 6,
+    "exact_gross_cents": 49025,
+    "exact_paid_cents": 33000,
+    "exact_refund_cents": 28000,
+    "exact_refunds": 3,
+    "exact_inventory_movements_delta": 12,
+    "exact_lot_movements_delta": 12,
+    "final_stock_units": 7,
+    "final_inventory_cost_cents": 20000,
+    "net_retained_cents": 5000,
+    "zero_tables": [
+      "order_stock_reservations",
+      "whatsapp_logs",
+      "jobs",
+      "failed_jobs",
+      "promotion_rules",
+      "growth_attribution_touches"
+    ],
+    "protected_tables": "All schema/table row digests compared against per-run setup baseline except explicit case-owned effects; no configuration, role membership, users, customer addresses, fixture price/cost, migration history, other tables changes. Role syncDefaults idempotent; no unexpected semantic changes."
+  },
+  "overlap": {
+    "method": "Use dedicated isolated writer connection to lock existing fixture product primary key (S/V/C) or second POS order primary key (P) via SELECT FOR UPDATE in transaction, no DML. Start two independently authenticated HTTP requests concurrently, no retries. Observer uses read-only performance_schema.data_lock_waits/data_locks and information_schema.innodb_trx or equivalent exact same-server instrumentation. Require two distinct waiting transaction/connection IDs on the same gate, both active concurrently, correct table/record, requests already in flight; release gate by rollback. No synthetic data writes or forced winner. If observer permissions/instrumentation unavailable or evidence ambiguous, abort pair and entire run, drain/cleanup; do not claim overlap or repeat."
+  },
+  "reconciliation": {
+    "before": "Independent SELECT-only snapshots before/after each action or pair, all affected row identities + allowed table row hashes; baseline schema/zero rows checked before traffic; track each ID from manifest/committed rows only.",
+    "after": "Compare inserts/deletes/changed existing keys and semantic fields (not just totals), financial cents, stock and lot balance and movements, coupon count, orders/order_items/payment/refund allocation, actual capture and COGS/profit; loser no business commit. Validate notification occurrence unique, only local database and blocked/skipped outbound attempts; no external sends; analytics event/entity per expected action; audit event and actor; shift cash derived independently, no repair. Caps on committed rows; to prove absence of transient unauthorized writes require sanitized query observation or fail closed if unavailable.",
+    "cleanup": "Own loser carts and coupon cleared only at approved point; three winner cancellations; D/P supported returns; shift closed only if reconciled. No manual SQL DML repair, no historical deletes. On failure stop new HTTP actions, release test lock, allow bounded in-flight requests to finish, sanitized independent snapshot, destroy resources. No reuse historical IDs."
+  },
+  "authorization": "This is a dormant contract, no execution authorized. Separate exact-plan approval, fresh runtime guard, privately retained synthetic passwords and cookie jars, read-only observer privilege preflight, and reviewed HTTP/observer/reconciliation driver required before any commercial route. No workflow trigger added."
+}
