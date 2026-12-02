@@ -77,6 +77,17 @@ class ActiveTwoBrowserSessionLifecycleTest extends TestCase
         $this->assertRevokedSession($browserA);
     }
 
+    public function test_legacy_unbound_authenticated_session_requires_fresh_login(): void
+    {
+        $user = User::factory()->create();
+        $id = $this->freshLogin($user);
+        session()->forget(\App\Services\Auth\SessionCredentialBinding::KEY);
+        session()->save();
+        $this->assertRevokedSession($id);
+        $new = $this->freshLogin($user);
+        $this->assertAuthenticatedSession($new, $user);
+    }
+
     /** @return array{0: string, 1: string} */
     private function loginTwiceWithIndependentSessions(User $user): array
     {

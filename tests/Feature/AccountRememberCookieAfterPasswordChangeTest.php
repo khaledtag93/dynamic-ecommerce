@@ -46,9 +46,8 @@ class AccountRememberCookieAfterPasswordChangeTest extends TestCase
         $this->assertTrue(Hash::check('new-password-123', $user->fresh()->password));
         $this->assertNotSame($oldPasswordHash, $user->fresh()->getAuthPassword());
 
-        // Laravel 13 also validates the password-derived hash in recaller
-        // cookies, so explicitly rotating the database token is unnecessary.
-        $this->assertSame($oldRememberToken, $user->fresh()->getRememberToken());
+        // The approved revocation policy also rotates the shared remember token.
+        $this->assertNotSame($oldRememberToken, $user->fresh()->getRememberToken());
 
         $this->switchToAnotherBrowserWithRememberCookie($cookie);
 

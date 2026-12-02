@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Services\Auth\SessionCredentialBinding;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Listeners\SendEmailVerificationNotification;
 use Illuminate\Foundation\Support\Providers\EventServiceProvider as ServiceProvider;
@@ -25,7 +27,11 @@ class EventServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        Event::listen(Login::class, function (Login $event): void {
+            if ($event->guard === 'web' && request()->hasSession()) {
+                SessionCredentialBinding::bind(request()->session(), $event->user);
+            }
+        });
     }
 
     /**

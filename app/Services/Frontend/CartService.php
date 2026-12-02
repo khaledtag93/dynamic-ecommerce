@@ -52,9 +52,43 @@ class CartService
     {
         return $this->baseQuery()
             ->lockForUpdate()
-            ->with(['product', 'variant'])
             ->orderBy('id')
             ->get();
+    }
+
+    /**
+     * Reprice a detached checkout snapshot; never rewrite historical orders or cart rows.
+     * During placement acquire current catalog rows in stable ID order.
+     */
+    public function currentPricingItems(\Illuminate\Support\Collection $items, bool $lock = false, bool $rejectChanged = false): \Illuminate\Support\Collection
+    {
+        $products = Product::query()->whereIn('id', $items->pluck('product_id')->unique())
+            ->orderBy('id')->when($lock, fn ($query) => $query->lockForUpdate())->get()->keyBy('id');
+        $variants = ProductVariant::query()->whereIn('id', $items->pluck('product_variant_id')->filter()->unique())
+            ->orderBy('id')->when($lock, fn ($query) => $query->lockForUpdate())->get()->keyBy('id');
+
+        return $items->map(function (CartItem $item) use ($products, $variants, $rejectChanged) {
+            $product = $products->get($item->product_id);
+            $variant = $item->product_variant_id === null ? null : $variants->get($item->product_variant_id);
+            if (! $product) {
+                throw ValidationException::withMessages(['cart' => __('Product data is missing for :product. Please review your cart.', ['product' => $item->product_name])]);
+            }
+            if (! $product->status || ($item->product_variant_id !== null
+                && (! $variant || ! $variant->status || (int) $variant->product_id !== (int) $product->id))) {
+                throw ValidationException::withMessages(['cart' => __('This product is no longer available for purchase.')]);
+            }
+            $price = $this->moneyToCents($variant ? $variant->current_price : $product->current_price);
+            if ($rejectChanged && $price !== $this->moneyToCents($item->unit_price)) {
+                throw ValidationException::withMessages(['quote_reference' => __('Your checkout quote has changed or expired. Review the updated total and confirm again.')]);
+            }
+
+            $snapshot = clone $item;
+            $snapshot->unit_price = $this->centsToFloat($price);
+            $snapshot->setRelation('product', $product);
+            $snapshot->setRelation('variant', $variant);
+
+            return $snapshot;
+        });
     }
 
     public function summary(?\Illuminate\Support\Collection $items = null): array
@@ -95,6 +129,7 @@ class CartService
             'coupon_label' => $couponSummary['label'],
             'promotion_discount' => $this->centsToFloat($promotionDiscountCents),
             'promotion_label' => $promotionSummary['label'],
+            'promotion_id' => ($promotionSummary['rule'] ?? null)?->id,
             'total' => $this->centsToFloat($totalCents),
         ];
     }

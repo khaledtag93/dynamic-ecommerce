@@ -175,6 +175,7 @@ class CheckoutIdempotencyTest extends TestCase
     {
         $user = User::factory()->create();
         $product = $this->makeProduct(5);
+        $product->update(['base_price' => '0.10']);
 
         $this->actingAs($user);
 

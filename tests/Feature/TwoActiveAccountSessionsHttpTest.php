@@ -21,7 +21,10 @@ class TwoActiveAccountSessionsHttpTest extends TestCase
     {
         // A browser must not inherit any cookie from a previous virtual device.
         $this->defaultCookies = [];
-        Auth::guard('web')->forgetUser();
+        $this->unencryptedCookies = [];
+        Auth::forgetGuards();
+        // Clear only the reused test-container session, not persisted browser records.
+        app('session')->driver()->flush();
 
         if (isset($this->browsers[$name])) {
             $this->withCookie(config('session.cookie'), $this->browsers[$name]['session']);

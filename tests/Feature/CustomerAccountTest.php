@@ -297,7 +297,15 @@ class CustomerAccountTest extends TestCase
             ->assertSee('name="shipping_address_line_1"', false)
             ->assertSee('value=""', false);
 
+        $quote = $this->postJson(route('checkout.shipping-quote'), [
+            'delivery_method' => Order::DELIVERY_METHOD_PICKUP,
+            'shipping_city' => $shipping->city,
+            'shipping_country' => $shipping->country,
+        ])->assertOk()->json('quote_reference');
+        $this->withCookie(config('session.cookie'), session()->getId());
+
         $this->post(route('checkout.store'), [
+            'quote_reference' => $quote,
             'customer_name' => 'Buyer', 'customer_email' => $user->email, 'customer_phone' => '01000000000',
             'shipping_address_line_1' => $shipping->address_line_1, 'shipping_city' => $shipping->city,
             'shipping_country' => $shipping->country, 'billing_same_as_shipping' => '0',
