@@ -3,10 +3,16 @@
 namespace App\Services\Commerce;
 
 use App\Models\Product;
+use App\Services\Frontend\CartService;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Collection;
 
 class ProductRecommendationService
 {
+    public function __construct(protected CartService $cartService, protected InventoryAvailabilityService $inventoryAvailabilityService)
+    {
+    }
+
     public function forProduct(Product $product, int $limit = 4): array
     {
         $baseRelations = [
@@ -24,21 +30,16 @@ class ProductRecommendationService
             'relatedProducts',
         ]);
 
-        $bundleProducts = $this->loadPivotProducts($product->bundleProducts(), $limit, $baseRelations);
-        $addonProducts = $this->loadPivotProducts($product->addonProducts(), $limit, $baseRelations);
-        $relatedProducts = $this->loadPivotProducts($product->relatedProducts(), $limit, $baseRelations);
-
-        if ($bundleProducts->isEmpty()) {
-            $bundleProducts = $this->fallbackByCategory($product, $limit);
-        }
-
-        if ($addonProducts->isEmpty()) {
-            $addonProducts = $this->fallbackByCategory($product, $limit, $bundleProducts->pluck('id')->all());
-        }
-
-        if ($relatedProducts->isEmpty()) {
-            $exclude = array_merge([$product->id], $bundleProducts->pluck('id')->all(), $addonProducts->pluck('id')->all());
-            $relatedProducts = $this->fallbackByCategory($product, $limit, $exclude);
+        $bundleProducts = $this->selectableComponents($this->loadPivotProducts($product->bundleProducts(), $limit, $baseRelations), $product);
+        $addonProducts = $this->selectableComponents($this->loadPivotProducts($product->addonProducts(), $limit, $baseRelations), $product)
+            ->reject(fn (Product $item) => $bundleProducts->contains('id', $item->id))->values();
+        $excluded = $bundleProducts->pluck('id')->merge($addonProducts->pluck('id'))->push($product->id);
+        $relatedProducts = $this->loadPivotProducts($product->relatedProducts(), $limit, $baseRelations)
+            ->reject(fn (Product $item) => $excluded->contains($item->id))->values();
+        if ($relatedProducts->count() < $limit) {
+            $relatedProducts = $relatedProducts->concat($this->fallbackByCategory(
+                $product, $limit - $relatedProducts->count(), $excluded->merge($relatedProducts->pluck('id'))->all()
+            ))->values();
         }
 
         return [
@@ -46,6 +47,27 @@ class ProductRecommendationService
             'addonProducts' => $addonProducts,
             'relatedProducts' => $relatedProducts,
         ];
+    }
+
+    private function selectableComponents(Collection $products, Product $anchor): Collection
+    {
+        return $products->filter(function (Product $item) use ($anchor) {
+            if ($item->id === $anchor->id) {
+                return false;
+            }
+            try {
+                $variant = $this->cartService->resolvePurchaseVariant($item);
+            } catch (ValidationException) {
+                return false;
+            }
+            if ($this->inventoryAvailabilityService->sellableQuantity($item, $variant) < 1) {
+                return false;
+            }
+            // Detached display model: use the same option/price the cart resolver will choose.
+            $item->setRelation('defaultVariant', $variant);
+
+            return true;
+        })->values();
     }
 
     public function forCart(Collection $items, int $limit = 3): Collection

@@ -12,6 +12,7 @@ use App\Services\Commerce\OrderActionService;
 use App\Services\Commerce\PaymentService;
 use App\Services\Frontend\CartService;
 use App\Services\Frontend\CheckoutService;
+use App\Services\Frontend\CheckoutQuote;
 use App\Services\Commerce\StoreSettingsService;
 use App\Services\Commerce\ProductRecommendationService;
 use App\Services\Commerce\SmartMerchandisingService;
@@ -43,7 +44,11 @@ class CheckoutController extends Controller
 
     public function index(Request $request)
     {
-        $cart = $this->cartService->summary();
+        try {
+            $cart = $this->cartService->summary($this->cartService->currentPricingItems($this->cartService->items()));
+        } catch (ValidationException $e) {
+            return redirect()->route('cart.index')->withErrors($e->errors());
+        }
 
         if ($cart['items']->isEmpty()) {
             return redirect()
@@ -101,7 +106,7 @@ class CheckoutController extends Controller
             'shipping_country' => ['nullable', 'string', 'max:120'],
         ]);
 
-        $cart = $this->cartService->summary();
+        $cart = $this->cartService->summary($this->cartService->currentPricingItems($this->cartService->items()));
 
         if ($cart['items']->isEmpty()) {
             throw ValidationException::withMessages([
@@ -126,6 +131,8 @@ class CheckoutController extends Controller
         ), 2);
 
         return response()->json([
+            'quote_reference' => CheckoutQuote::issue((int) $request->user()->id, $request->session()->getId(), $data, $cart, $quote),
+            'breakdown' => CheckoutQuote::breakdown($cart, $quote),
             'shipping' => (float) $quote['amount'],
             'total' => $total,
             'currency' => 'EGP',
@@ -166,6 +173,7 @@ public function store(Request $request): RedirectResponse
         'billing_postal_code' => ['nullable', 'string', 'max:50'],
         'billing_country' => [Rule::requiredIf(! $billingSameAsShipping), 'nullable', 'string', 'max:120'],
 
+        'quote_reference' => ['nullable', 'string', 'max:2048'],
         'payment_method' => ['required', Rule::in($enabledMethods)],
         'delivery_method' => [
             'required',
@@ -177,7 +185,7 @@ public function store(Request $request): RedirectResponse
     $data['billing_same_as_shipping'] = $billingSameAsShipping;
 
     try {
-        $order = $this->checkoutService->place($data, $request->user());
+        $order = $this->checkoutService->placeWithQuote($data, $request->user(), $data['quote_reference'] ?? null, $request->session()->getId());
         $this->behaviorTrackingService->track(BehaviorTrackingService::EVENT_ORDER_COMPLETE, null, [
             'order_id' => (int) $order->id,
             'order_number' => (string) $order->order_number,
@@ -204,10 +212,10 @@ public function store(Request $request): RedirectResponse
     } catch (ValidationException $e) {
         $errors = $e->errors();
 
-        if (isset($errors['shipping_city']) || isset($errors['delivery_method'])) {
+        if (isset($errors['quote_reference']) || isset($errors['shipping_city']) || isset($errors['delivery_method'])) {
             return redirect()
                 ->route('checkout.index')
-                ->withInput()
+                ->withInput($request->except('quote_reference'))
                 ->withErrors($errors);
         }
 

@@ -52,9 +52,43 @@ class CartService
     {
         return $this->baseQuery()
             ->lockForUpdate()
-            ->with(['product', 'variant'])
             ->orderBy('id')
             ->get();
+    }
+
+    /**
+     * Reprice a detached checkout snapshot; never rewrite historical orders or cart rows.
+     * During placement acquire current catalog rows in stable ID order.
+     */
+    public function currentPricingItems(\Illuminate\Support\Collection $items, bool $lock = false, bool $rejectChanged = false): \Illuminate\Support\Collection
+    {
+        $products = Product::query()->whereIn('id', $items->pluck('product_id')->unique())
+            ->orderBy('id')->when($lock, fn ($query) => $query->lockForUpdate())->get()->keyBy('id');
+        $variants = ProductVariant::query()->whereIn('id', $items->pluck('product_variant_id')->filter()->unique())
+            ->orderBy('id')->when($lock, fn ($query) => $query->lockForUpdate())->get()->keyBy('id');
+
+        return $items->map(function (CartItem $item) use ($products, $variants, $rejectChanged) {
+            $product = $products->get($item->product_id);
+            $variant = $item->product_variant_id === null ? null : $variants->get($item->product_variant_id);
+            if (! $product) {
+                throw ValidationException::withMessages(['cart' => __('Product data is missing for :product. Please review your cart.', ['product' => $item->product_name])]);
+            }
+            if (! $product->status || ($item->product_variant_id !== null
+                && (! $variant || ! $variant->status || (int) $variant->product_id !== (int) $product->id))) {
+                throw ValidationException::withMessages(['cart' => __('This product is no longer available for purchase.')]);
+            }
+            $price = $this->moneyToCents($variant ? $variant->current_price : $product->current_price);
+            if ($rejectChanged && $price !== $this->moneyToCents($item->unit_price)) {
+                throw ValidationException::withMessages(['quote_reference' => __('Your checkout quote has changed or expired. Review the updated total and confirm again.')]);
+            }
+
+            $snapshot = clone $item;
+            $snapshot->unit_price = $this->centsToFloat($price);
+            $snapshot->setRelation('product', $product);
+            $snapshot->setRelation('variant', $variant);
+
+            return $snapshot;
+        });
     }
 
     public function summary(?\Illuminate\Support\Collection $items = null): array
@@ -95,6 +129,7 @@ class CartService
             'coupon_label' => $couponSummary['label'],
             'promotion_discount' => $this->centsToFloat($promotionDiscountCents),
             'promotion_label' => $promotionSummary['label'],
+            'promotion_id' => ($promotionSummary['rule'] ?? null)?->id,
             'total' => $this->centsToFloat($totalCents),
         ];
     }
@@ -104,99 +139,118 @@ class CartService
         return (int) $this->baseQuery()->sum('quantity');
     }
 
-   public function add(Product $product, int $quantity = 1, ?int $variantId = null): CartItem
-{
-    if (! (bool) $product->status) {
-        throw ValidationException::withMessages([
-            'cart' => __('This product is not currently available for purchase.'),
-        ]);
-    }
-
-    $variant = null;
-
-    if ($variantId) {
-        $variant = ProductVariant::query()
-            ->with('attributes.attribute')
-            ->where('product_id', $product->id)
-            ->where('status', true)
-            ->whereKey($variantId)
-            ->first();
-
-        if (! $variant) {
+    /**
+     * Resolve the same purchasable option for display and cart addition.
+     */
+    public function resolvePurchaseVariant(Product $product, ?int $variantId = null): ?ProductVariant
+    {
+        if (! (bool) $product->status) {
             throw ValidationException::withMessages([
-                'cart' => __('The selected product option is no longer available.'),
+                'cart' => __('This product is not currently available for purchase.'),
             ]);
         }
-    } elseif ($product->has_variants) {
-        $variantQuery = ProductVariant::query()
-            ->with('attributes.attribute')
+
+        $variant = null;
+
+        if ($variantId !== null) {
+            $variant = ProductVariant::query()
+                ->with('attributes.attribute')
+                ->where('product_id', $product->id)
+                ->where('status', true)
+                ->whereKey($variantId)
+                ->first();
+
+            if (! $variant) {
+                throw ValidationException::withMessages([
+                    'cart' => __('The selected product option is no longer available.'),
+                ]);
+            }
+        } elseif ($product->has_variants) {
+            $variantQuery = ProductVariant::query()
+                ->with('attributes.attribute')
+                ->where('product_id', $product->id)
+                ->where('status', true);
+            $this->inventoryAvailabilityService->applySellableVariantFilter($variantQuery);
+            $variant = $variantQuery
+                ->orderByDesc('is_default')
+                ->orderBy('sort_order')
+                ->orderBy('id')
+                ->first();
+            if (! $variant) {
+                throw ValidationException::withMessages([
+                    'cart' => __('The selected product option is no longer available.'),
+                ]);
+            }
+        }
+
+        return $variant;
+    }
+
+    public function add(Product $product, int $quantity = 1, ?int $variantId = null): CartItem
+    {
+        $variant = $this->resolvePurchaseVariant($product, $variantId);
+        $availableStock = $this->inventoryAvailabilityService->sellableQuantity($product, $variant);
+
+        $price = $variant
+            ? (float) $variant->current_price
+            : (float) $product->current_price;
+
+        if ($availableStock < 1) {
+            throw ValidationException::withMessages([
+                'cart' => __('This product is currently out of stock.'),
+            ]);
+        }
+
+        $lookup = $this->baseQuery()
             ->where('product_id', $product->id)
-            ->where('status', true);
-        $this->inventoryAvailabilityService->applySellableVariantFilter($variantQuery);
-        $variant = $variantQuery
-            ->orderByDesc('is_default')
-            ->orderBy('sort_order')
-            ->orderBy('id')
+            ->where('product_variant_id', $variant?->id)
             ->first();
-    }
 
-    $availableStock = $this->inventoryAvailabilityService->sellableQuantity($product, $variant);
+        $requested = max(1, $quantity);
+        $existingQuantity = (int) ($lookup?->quantity ?? 0);
+        if ($requested > $availableStock - $existingQuantity) {
+            throw ValidationException::withMessages([
+                'cart' => __('Requested quantity exceeds available stock (:count).', ['count' => $availableStock]),
+            ]);
+        }
+        $newQty = $existingQuantity + $requested;
 
-    $price = $variant
-        ? (float) $variant->current_price
-        : (float) $product->current_price;
+        $variantName = $variant ? $this->variantLabel($variant) : null;
+        $imagePath = $this->resolveSnapshotImage($product, $variant);
 
-    if ($availableStock < 1) {
-        throw ValidationException::withMessages([
-            'cart' => __('This product is currently out of stock.'),
-        ]);
-    }
+        if ($lookup) {
+            $lookup->update([
+                'quantity' => $newQty,
+                'unit_price' => $price,
+                'product_name' => $product->name,
+                'variant_name' => $variantName,
+                'sku' => $variant?->sku ?? $product->sku,
+                'image' => $imagePath,
+                'meta' => [
+                    'product_slug' => $product->slug,
+                ],
+            ]);
 
-    $lookup = $this->baseQuery()
-        ->where('product_id', $product->id)
-        ->where('product_variant_id', $variant?->id)
-        ->first();
+            return $lookup->fresh();
+        }
 
-    $newQty = min(
-        ($lookup?->quantity ?? 0) + max(1, $quantity),
-        $availableStock
-    );
-
-    $variantName = $variant ? $this->variantLabel($variant) : null;
-    $imagePath = $this->resolveSnapshotImage($product, $variant);
-
-    if ($lookup) {
-        $lookup->update([
-            'quantity' => $newQty,
-            'unit_price' => $price,
+        return CartItem::create([
+            'user_id' => Auth::id(),
+            'session_id' => Auth::check() ? null : $this->currentSessionId(),
+            'product_id' => $product->id,
+            'product_variant_id' => $variant?->id,
             'product_name' => $product->name,
             'variant_name' => $variantName,
             'sku' => $variant?->sku ?? $product->sku,
             'image' => $imagePath,
+            'unit_price' => $price,
+            'quantity' => $newQty,
             'meta' => [
                 'product_slug' => $product->slug,
             ],
         ]);
-
-        return $lookup->fresh();
     }
 
-    return CartItem::create([
-        'user_id' => Auth::id(),
-        'session_id' => Auth::check() ? null : $this->currentSessionId(),
-        'product_id' => $product->id,
-        'product_variant_id' => $variant?->id,
-        'product_name' => $product->name,
-        'variant_name' => $variantName,
-        'sku' => $variant?->sku ?? $product->sku,
-        'image' => $imagePath,
-        'unit_price' => $price,
-        'quantity' => min(max(1, $quantity), $availableStock),
-        'meta' => [
-            'product_slug' => $product->slug,
-        ],
-    ]);
-}
     public function updateQuantity(CartItem $item, int $quantity): CartItem
     {
         $this->ensureOwns($item);
@@ -224,7 +278,12 @@ class CartService
             ]);
         }
 
-        $quantity = max(1, min($quantity, $availableStock));
+        if ($quantity > $availableStock) {
+            throw ValidationException::withMessages([
+                'cart' => __('Requested quantity exceeds available stock (:count).', ['count' => $availableStock]),
+            ]);
+        }
+        $quantity = max(1, $quantity);
 
         $item->update([
             'quantity' => $quantity,

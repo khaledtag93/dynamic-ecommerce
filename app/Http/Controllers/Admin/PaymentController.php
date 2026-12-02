@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Payment;
 use App\Services\Commerce\PaymentService;
+use App\Services\Payments\PaymobCaptureReconciliation;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Http\RedirectResponse;
@@ -32,8 +33,10 @@ class PaymentController extends Controller
         ];
 
         $attentionFilter = function ($query): void {
-            $query->whereIn('status', [Payment::STATUS_PENDING, Payment::STATUS_FAILED])
-                ->orWhere('meta->provider_reversal_evidence->canonical_refund_recorded', false);
+            $query->where('status', Payment::STATUS_PENDING)
+                ->orWhere(fn ($failureQuery) => $failureQuery->genuineFailures())
+                ->orWhere('meta->provider_reversal_evidence->canonical_refund_recorded', false)
+                ->orWhere('meta->paymob_attempts->needs_attention', true);
         };
 
         $payments = Payment::query()
@@ -45,16 +48,17 @@ class PaymentController extends Controller
                         ->orWhereHas('order', fn ($orderQuery) => $orderQuery->where('order_number', 'like', $like));
                 });
             })
-            ->when($filters['status'], fn ($query, $status) => $query->where('status', $status))
+            ->when($filters['status'], fn ($query, $status) => $status === Payment::STATUS_FAILED
+                ? $query->genuineFailures() : $query->where('status', $status))
             ->when($filters['method'], fn ($query, $method) => $query->where('method', $method))
             ->when($filters['queue'] === 'attention', fn ($query) => $query->where($attentionFilter))
-            ->when($filters['queue'] === 'failed', fn ($query) => $query->where('status', Payment::STATUS_FAILED))
+            ->when($filters['queue'] === 'failed', fn ($query) => $query->genuineFailures())
             ->latest('id')
             ->paginate($filters['per_page'])
             ->withQueryString();
 
         $queueStats = [
-            'failed' => Payment::where('status', Payment::STATUS_FAILED)->count(),
+            'failed' => Payment::query()->genuineFailures()->count(),
             'attention' => Payment::query()->where($attentionFilter)->count(),
         ];
 
@@ -110,6 +114,24 @@ class PaymentController extends Controller
             'statusOptions' => array_intersect_key(Payment::statusOptions(), array_flip($allowedStatuses)),
             'paymentLocked' => in_array($payment->status, [Payment::STATUS_PAID, Payment::STATUS_REFUNDED], true),
         ]);
+    }
+
+    public function reconcileCapture(Request $request, Payment $payment, PaymobCaptureReconciliation $service)
+    {
+        $extra = $service->capture($payment, $request->user(), $request->all());
+
+        return $request->expectsJson()
+            ? response()->json(['payment_id' => $extra->id])
+            : back()->with('success', __('Verified excess payment evidence recorded.'));
+    }
+
+    public function reconcileRefund(Request $request, Payment $payment, PaymobCaptureReconciliation $service)
+    {
+        $refund = $service->refund($payment, $request->user(), $request->all());
+
+        return $request->expectsJson()
+            ? response()->json(['refund_id' => $refund->id])
+            : back()->with('success', __('Verified excess payment evidence recorded.'));
     }
 
     public function updateStatus(Request $request, Payment $payment): RedirectResponse

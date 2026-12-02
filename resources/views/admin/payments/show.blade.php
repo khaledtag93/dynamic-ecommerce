@@ -17,6 +17,60 @@
     ] as $card)<div class="col-md-6 col-xl-3"><div class="admin-card admin-stat-card h-100"><span class="admin-stat-icon"><i class="mdi {{ $card['icon'] }}"></i></span><div class="admin-stat-label">{{ $card['label'] }}</div><div class="admin-stat-value admin-stat-value-sm">{{ $card['value'] }}</div></div></div>@endforeach
 </div>
 
+@if(data_get($payment->meta, 'paymob_attempts.needs_attention') === true)
+    <div class="alert alert-warning border-0 mb-4">
+        <strong>{{ __('Needs attention') }}</strong>
+        <div class="small">{{ __('Technical transaction evidence for troubleshooting and payment verification. Gateway capture does not prove merchant payout or bank settlement.') }}</div>
+        @foreach(data_get($payment->meta, 'paymob_attempts.attention', []) as $evidence)
+            <div class="border-top mt-2 pt-2 small">
+                <div>{{ __('Provider status') }}: {{ $evidence['kind'] ?? 'â€”' }}</div>
+                <div>{{ __('Paymob order id') }}: {{ $evidence['provider_order_id'] ?? 'â€”' }}</div>
+                <div>{{ __('Paymob transaction id') }}: {{ $evidence['transaction_id'] ?? 'â€”' }}</div>
+                @if(isset($evidence['amount_cents'], $evidence['currency']))
+                    <div>{{ __('Amount') }}: {{ $evidence['currency'] }} {{ number_format(((int) $evidence['amount_cents']) / 100, 2) }}</div>
+                @endif
+                <div>{{ __('Created') }}: {{ $evidence['observed_at'] ?? 'â€”' }}</div>
+            </div>
+        @endforeach
+    </div>
+@endif
+
+@if(auth()->user()?->hasPermission('payments.manage') && auth()->user()?->hasPermission('orders.manage') && auth()->user()?->hasPermission('payments.view'))
+    @foreach(data_get($payment->meta, 'paymob_attempts.attention', []) as $item)
+        @if(($item['kind'] ?? null) === 'distinct_success' && !($item['resolved'] ?? false) && filled($item['provider_owner_id'] ?? null))
+            @php($recordRefund = filled($item['supplemental_payment_id'] ?? null))
+            <div class="admin-card mb-4"><div class="admin-card-body">
+                <h5>{{ $recordRefund ? __('Record verified excess refund') : __('Record verified excess capture') }}</h5>
+                <p class="small text-muted">{{ __('Confirm the completed transaction against an independent provider statement outside Flowra. Enter non-secret evidence references only. This action records evidence; it does not initiate a payment or refund.') }}</p>
+                <form method="POST" action="{{ route($recordRefund ? 'admin.payments.reconcile-refund' : 'admin.payments.reconcile-capture', $payment) }}" class="row g-3">
+                    @csrf
+                    @foreach([
+                        'transaction_id' => __('Paymob transaction id'),
+                        'provider_order_id' => __('Paymob order id'),
+                        'integration_id' => __('Paymob integration ID'),
+                        'provider_owner_id' => __('Provider owner ID'),
+                        'currency' => __('Currency'),
+                        'amount_cents' => __('Amount in minor units'),
+                        'merchant_account_reference' => __('Merchant account reference'),
+                        'evidence_reference' => __('Independent evidence reference'),
+                        'provider_completed_at' => __('Provider completion time (UTC, YYYY-MM-DDTHH:MM:SSZ)'),
+                    ] + ($recordRefund ? ['refund_transaction_id' => __('Provider refund transaction ID')] : []) as $field => $label)
+                        <div class="col-md-6">
+                            <label class="form-label" for="reconcile-{{ $loop->parent->index }}-{{ $field }}">{{ $label }}</label>
+                            <input class="form-control" id="reconcile-{{ $loop->parent->index }}-{{ $field }}" name="{{ $field }}" required aria-required="true" maxlength="{{ $field === 'currency' ? 3 : ($field === 'amount_cents' ? 12 : 128) }}" @if($field === 'amount_cents') inputmode="numeric" @endif autocomplete="off">
+                        </div>
+                    @endforeach
+                    <div class="col-12 form-check ms-2">
+                        <input class="form-check-input" type="checkbox" value="1" required name="verified" id="reconcile-{{ $loop->index }}-verified">
+                        <label class="form-check-label" for="reconcile-{{ $loop->index }}-verified">{{ __('I independently verified that this exact transaction completed at the provider.') }}</label>
+                    </div>
+                    <div class="col-12"><button type="submit" class="btn btn-warning">{{ $recordRefund ? __('Record verified excess refund') : __('Record verified excess capture') }}</button></div>
+                </form>
+            </div></div>
+        @endif
+    @endforeach
+@endif
+
 @php($providerReversalEvidence = data_get($payment->meta, 'provider_reversal_evidence'))
 @if(is_array($providerReversalEvidence) && !($providerReversalEvidence['canonical_refund_recorded'] ?? false))
     <div class="alert alert-warning border-0 mb-4">

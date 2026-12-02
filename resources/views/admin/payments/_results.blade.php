@@ -62,7 +62,7 @@
                             <td>{{ $payment->provider ?: '—' }}</td>
                             <td>
                                 <span class="badge admin-status-badge {{ $payment->status_badge_class }}">{{ $payment->status_label }}</span>
-                                @if(data_get($payment->meta, 'provider_reversal_evidence.canonical_refund_recorded') === false)
+                                @if(data_get($payment->meta, 'provider_reversal_evidence.canonical_refund_recorded') === false || data_get($payment->meta, 'paymob_attempts.needs_attention') === true)
                                     <div class="mt-1"><span class="badge badge-soft-warning">{{ __('Needs attention') }}</span></div>
                                 @endif
                             </td>

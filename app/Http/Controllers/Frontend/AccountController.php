@@ -5,12 +5,15 @@ namespace App\Http\Controllers\Frontend;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\Auth\PendingEmailChange;
+use App\Services\Auth\SessionCredentialBinding;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -100,14 +103,20 @@ class AccountController extends Controller
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
-        DB::transaction(function () use ($request, $data) {
+        $updatedUser = DB::transaction(function () use ($request, $data) {
             $user = User::query()->lockForUpdate()->findOrFail($request->user()->id);
             PendingEmailChange::requirePassword($user, $data['current_password'], 'passwordUpdate');
             $user->password = Hash::make($data['password']);
+            $user->setRememberToken(Str::random(60));
             PendingEmailChange::clear($user);
             $user->saveOrFail();
+
+            return $user;
         });
-        $request->user()->refresh();
+        // Bind only the credential generation committed by this request.
+        Auth::guard('web')->setUser($updatedUser);
+        $request->session()->regenerate(true);
+        SessionCredentialBinding::bind($request->session(), $updatedUser);
         $message = __('Password updated.');
 
         if ($request->expectsJson() || $request->header('X-Account-Live') === '1') {

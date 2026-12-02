@@ -5,7 +5,7 @@
 @section('content')
 <section class="py-5 lc-page-shell">
     <div class="container">
-        @php($latestPayment = $order->payments->sortByDesc('id')->first())
+        @php($latestPayment = $order->payments->reject(fn ($row) => filled(data_get($row->meta, 'paymob_reconciliation.original_payment_id')))->sortByDesc('id')->first())
         @php($currency = $order->currency ?: 'EGP')
         @php($canRetryOnlinePayment = $order->can_retry_online_payment && app(\App\Services\Commerce\PaymentService::class)->onlineGatewayConfigured())
         @php($hasIncompleteOnlinePayment = $order->payment_method === \App\Models\Order::PAYMENT_METHOD_ONLINE

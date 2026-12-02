@@ -37,12 +37,25 @@ class CheckoutService
 
     public function place(array $data, $user): Order
     {
-        return DB::transaction(function () use ($data, $user) {
+        return $this->placeInternal($data, $user, null, null);
+    }
+
+    public function placeWithQuote(array $data, $user, ?string $reference, string $sessionId): Order
+    {
+        return $this->placeInternal($data, $user, $reference, $sessionId);
+    }
+
+    private function placeInternal(array $data, $user, ?string $reference, ?string $sessionId): Order
+    {
+        return DB::transaction(function () use ($data, $user, $reference, $sessionId) {
             // Lock the cart rows and build the checkout snapshot inside the same
             // transaction. A repeated/double submission will wait for the first
             // checkout to finish, then observe an empty cart instead of creating
             // a duplicate order from a stale pre-transaction snapshot.
-            $summary = $this->cartService->summary($this->cartService->itemsForCheckout());
+            $items = $this->cartService->itemsForCheckout();
+            $summary = $this->cartService->summary(
+                $this->cartService->currentPricingItems($items, lock: true, rejectChanged: $sessionId === null)
+            );
 
             if ($summary['items']->isEmpty()) {
                 throw ValidationException::withMessages([
@@ -99,6 +112,10 @@ class CheckoutService
                 0,
                 $subtotalCents + $shippingCents + $taxCents - $discountCents
             );
+
+            if ($sessionId !== null) {
+                CheckoutQuote::assertMatches($reference, (int) $user->id, $sessionId, $data, $summary, $shippingQuote);
+            }
 
             $order = Order::create([
                 'user_id' => $user->id,

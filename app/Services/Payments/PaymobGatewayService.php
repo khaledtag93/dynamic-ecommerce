@@ -702,61 +702,11 @@ class PaymobGatewayService
         $intentionId = (string) ($data['id'] ?? '');
         $paymobOrderId = (string) ($data['intention_order_id'] ?? '');
 
-        if ($clientSecret === '' || $intentionId === '' || $paymobOrderId === '') {
-            throw new PaymobCheckoutException(
-                'Paymob intention response was incomplete.',
-                [
-                    'endpoint' => 'v1/intention',
-                    'has_client_secret' => $clientSecret !== '',
-                    'has_intention_id' => $intentionId !== '',
-                    'has_order_id' => $paymobOrderId !== '',
-                ],
-                __('We could not open the secure payment page right now. Please try again shortly.')
-            );
-        }
-
         return [
             'client_secret' => $clientSecret,
             'intention_id' => $intentionId,
             'paymob_order_id' => $paymobOrderId,
         ];
-    }
-
-    protected function checkoutUnified(Order $order, ?Payment $payment = null): string
-    {
-        $intention = $this->createUnifiedIntention($order);
-        $clientSecret = $intention['client_secret'];
-        $paymobOrderId = $intention['paymob_order_id'];
-
-        if ($payment) {
-            $meta = $this->paymentMeta($payment);
-            $meta['paymob_flow'] = 'unified';
-            $meta['paymob_intention_id'] = $intention['intention_id'];
-            $meta['paymob_order_id'] = $paymobOrderId;
-            $meta['encrypted_client_secret'] = Crypt::encryptString($clientSecret);
-            $meta['last_initiated_at'] = now()->toDateTimeString();
-            unset($meta['payment_token'], $meta['checkout_error'], $meta['checkout_error_at'], $meta['checkout_error_context']);
-            $meta = $this->appendEvent($meta, 'paymob_intention_created', 'Paymob Unified Checkout intention created.', [
-                'paymob_order_id' => $paymobOrderId,
-                'paymob_intention_id' => $intention['intention_id'],
-            ]);
-
-            $payment->update([
-                'provider' => 'paymob',
-                'provider_status' => 'initiated',
-                'transaction_reference' => (string) $paymobOrderId,
-                'meta' => $meta,
-            ]);
-        }
-
-        $this->logInfo('Paymob Unified Checkout URL generated', [
-            'local_order_id' => $order->id,
-            'payment_id' => $payment?->id,
-            'paymob_order_id' => $paymobOrderId,
-            'paymob_intention_id' => $intention['intention_id'],
-        ]);
-
-        return $this->unifiedCheckoutUrl($clientSecret);
     }
 
     public function reuseCheckoutUrlIfAvailable(?Payment $payment): ?string
@@ -765,433 +715,327 @@ class PaymobGatewayService
             return null;
         }
 
-        if (in_array($payment->status, [
-            Payment::STATUS_PAID,
-            Payment::STATUS_FAILED,
-            Payment::STATUS_REFUNDED,
-        ], true)) {
+        $mode = $this->checkoutMode();
+        if (! in_array($mode, ['unified', 'legacy_iframe'], true)) {
             return null;
         }
 
-        $meta = $this->paymentMeta($payment);
-        $lastInitiatedAt = data_get($meta, 'last_initiated_at');
-
-        if (! $lastInitiatedAt) {
-            return null;
-        }
-
-        try {
-            $lastInitiated = \Carbon\Carbon::parse($lastInitiatedAt);
-        } catch (\Throwable $e) {
-            return null;
-        }
-
-        if ($lastInitiated->diffInMinutes(now()) > 15) {
-            return null;
-        }
-
-        if ($this->checkoutMode() === 'unified') {
-            $encryptedClientSecret = data_get($meta, 'encrypted_client_secret');
-
-            if (! $encryptedClientSecret) {
-                return null;
+        return PaymobAttemptHistory::reuse($payment, $mode, $this->integrationId, function (Payment $fresh) use ($mode) {
+            $meta = $this->paymentMeta($fresh);
+            if ($mode === 'unified') {
+                try {
+                    return $this->unifiedCheckoutUrl(Crypt::decryptString((string) ($meta['encrypted_client_secret'] ?? '')));
+                } catch (\Throwable) {
+                    return null;
+                }
             }
 
-            try {
-                return $this->unifiedCheckoutUrl(Crypt::decryptString($encryptedClientSecret));
-            } catch (\Throwable) {
-                return null;
-            }
-        }
+            $paymentToken = $meta['payment_token'] ?? null;
 
-        $paymentToken = data_get($meta, 'payment_token');
-
-        return $paymentToken ? $this->checkoutUrlFromToken($paymentToken) : null;
+            return $paymentToken ? $this->checkoutUrlFromToken($paymentToken) : null;
+        });
     }
 
-    public function checkoutUrl(Order $order, ?Payment $payment = null): string
+    public function checkoutUrl(Order $order, ?Payment $payment = null, ?string $claimToken = null): string
     {
-        $this->assertCheckoutIntegrity($order, $payment);
-
-        $this->logInfo('Paymob checkout flow started', [
-            'local_order_id' => $order->id,
-            'order_number' => $order->order_number ?? null,
-            'payment_id' => $payment?->id,
-        ]);
+        $currency = $this->assertCheckoutIntegrity($order, $payment);
+        $mode = $this->checkoutMode();
+        if (! $payment || ! in_array($mode, ['unified', 'legacy_iframe'], true)) {
+            throw PaymobAttemptHistory::blocked();
+        }
 
         $reusedUrl = $this->reuseCheckoutUrlIfAvailable($payment);
         if ($reusedUrl) {
-            $this->logInfo('Paymob checkout URL reused from existing checkout session', [
-                'local_order_id' => $order->id,
-                'payment_id' => $payment?->id,
-                'checkout_mode' => $this->checkoutMode(),
-            ]);
-
             return $reusedUrl;
         }
 
-        if ($this->checkoutMode() === 'unified') {
-            return $this->checkoutUnified($order, $payment);
+        // Persist the intention before any remote call. Do not hold DB locks
+        // while waiting on the provider. A crash leaves a blocking attempt.
+        $attemptId = PaymobAttemptHistory::begin(
+            $order, $payment, $mode, (string) $this->amountCentsFromOrder($order),
+            $currency, $this->integrationId, $claimToken
+        );
+
+        try {
+            if ($mode === 'unified') {
+                $intention = $this->createUnifiedIntention($order);
+                $providerId = $intention['paymob_order_id'];
+                $intentionId = $intention['intention_id'];
+                $clientSecret = $intention['client_secret'];
+
+                // Retain a trustworthy returned order identity even when the
+                // response is incomplete or credentials cannot be stored.
+                $validProviderId = preg_match('/^[1-9][0-9]*$/D', $providerId) === 1;
+                if ($validProviderId && ! PaymobAttemptHistory::record(
+                    $order, $payment, $attemptId, $providerId, $intentionId !== '' ? $intentionId : null, $claimToken, false
+                )) {
+                    throw PaymobAttemptHistory::blocked();
+                }
+                if (! $validProviderId || $intentionId === '' || $clientSecret === '') {
+                    throw new PaymobCheckoutException(
+                        'Paymob intention response was incomplete.',
+                        [
+                            'endpoint' => 'v1/intention',
+                            'has_client_secret' => $clientSecret !== '',
+                            'has_intention_id' => $intentionId !== '',
+                            'has_order_id' => $validProviderId,
+                        ],
+                        __('We could not open the secure payment page right now. Please try again shortly.')
+                    );
+                }
+
+                if (! PaymobAttemptHistory::record(
+                    $order, $payment, $attemptId, $providerId, $intentionId, $claimToken, true,
+                    ['encrypted_client_secret' => Crypt::encryptString($clientSecret), 'payment_token' => null]
+                )) {
+                    throw PaymobAttemptHistory::blocked();
+                }
+
+                return $this->unifiedCheckoutUrl($clientSecret);
+            }
+
+            // A fresh legacy order is registered once. A second key is never
+            // issued for a known or ambiguous historical provider order.
+            $authToken = $this->authenticate();
+            $providerId = (string) $this->registerOrder($order, $authToken);
+            if (! PaymobAttemptHistory::record($order, $payment, $attemptId, $providerId, null, $claimToken, false)) {
+                throw PaymobAttemptHistory::blocked();
+            }
+
+            $paymentToken = $this->generatePaymentKey($order, $authToken, (int) $providerId);
+            if (! PaymobAttemptHistory::record(
+                $order, $payment, $attemptId, $providerId, null, $claimToken, true,
+                ['payment_token' => $paymentToken, 'encrypted_client_secret' => null,
+                    'paymob_payment_key_created_at' => now()->toDateTimeString()]
+            )) {
+                throw PaymobAttemptHistory::blocked();
+            }
+
+            return $this->checkoutUrlFromToken($paymentToken);
+        } catch (\Throwable $exception) {
+            PaymobAttemptHistory::unknown($order, $payment, $attemptId);
+            throw $exception;
         }
-
-        if ($this->checkoutMode() !== 'legacy_iframe') {
-            throw new RuntimeException('Paymob is not fully configured yet.');
-        }
-
-        $authToken = $this->authenticate();
-
-        $existingPaymobOrderId = null;
-        $meta = [];
-
-        if ($payment) {
-            $meta = $this->paymentMeta($payment);
-            $existingPaymobOrderId = data_get($meta, 'paymob_order_id');
-        }
-
-        $paymobOrderId = $existingPaymobOrderId
-            ? (int) $existingPaymobOrderId
-            : $this->registerOrder($order, $authToken);
-
-        if ($payment && ! $existingPaymobOrderId) {
-            $meta['paymob_order_id'] = $paymobOrderId;
-            $meta = $this->appendEvent($meta, 'paymob_order_registered', 'Paymob order registration completed.', [
-                'paymob_order_id' => $paymobOrderId,
-            ]);
-
-            $payment->update([
-                'provider' => 'paymob',
-                'provider_status' => $payment->provider_status ?: 'initiated',
-                'transaction_reference' => (string) $paymobOrderId,
-                'meta' => $meta,
-            ]);
-
-            $payment->refresh();
-            $meta = $this->paymentMeta($payment);
-        }
-
-        $paymentToken = $this->generatePaymentKey($order, $authToken, $paymobOrderId);
-
-        if ($payment) {
-            $meta = $this->paymentMeta($payment);
-            $meta['payment_token'] = $paymentToken;
-            $meta['last_initiated_at'] = now()->toDateTimeString();
-            $meta['paymob_payment_key_created_at'] = now()->toDateTimeString();
-            unset($meta['checkout_error']);
-            unset($meta['checkout_error_at']);
-            unset($meta['checkout_error_context']);
-            $meta = $this->appendEvent($meta, 'paymob_checkout_started', 'Customer was redirected to the Paymob hosted checkout.', [
-                'paymob_order_id' => $paymobOrderId,
-            ]);
-
-            $payment->update([
-                'provider' => 'paymob',
-                'provider_status' => 'initiated',
-                'transaction_reference' => (string) $paymobOrderId,
-                'meta' => $meta,
-            ]);
-        }
-
-        $this->logInfo('Paymob checkout flow completed', [
-            'local_order_id' => $order->id,
-            'payment_id' => $payment?->id,
-            'paymob_order_id' => $paymobOrderId,
-            'iframe_id' => $this->iframeId,
-        ]);
-
-        return $this->checkoutUrlFromToken($paymentToken);
     }
 
-    protected function extractOrderIdentifiers(array $payload): array
+    /**
+     * One field contract for both HMAC verification and financial decisions.
+     * No unsigned aliases or envelope values can fill missing signed fields.
+     */
+    protected function canonicalCallbackFields(array $payload): ?array
     {
-        $obj = is_array($payload['obj'] ?? null) ? $payload['obj'] : [];
+        $nested = array_key_exists('obj', $payload);
+        if ($nested && (! is_array($payload['obj']) || $payload['obj'] === [])) {
+            return null;
+        }
 
-        $merchantOrderId = data_get($obj, 'order.merchant_order_id')
-            ?? data_get($obj, 'merchant_order_id')
-            ?? data_get($payload, 'merchant_order_id');
-
-        $paymobOrderId = data_get($obj, 'order.id')
-            ?? data_get($obj, 'order')
-            ?? data_get($payload, 'order')
-            ?? data_get($payload, 'paymob_order_id');
-
-        $transactionId = data_get($obj, 'id')
-            ?? data_get($payload, 'id')
-            ?? data_get($payload, 'txn_id');
-
-        return [
-            'merchant_order_id' => $merchantOrderId ? (string) $merchantOrderId : null,
-            'paymob_order_id' => $paymobOrderId ? (string) $paymobOrderId : null,
-            'transaction_id' => $transactionId ? (string) $transactionId : null,
-            'obj' => $obj,
+        $source = $nested ? $payload['obj'] : $payload;
+        $names = [
+            'amount_cents', 'created_at', 'currency', 'error_occured',
+            'has_parent_transaction', 'id', 'integration_id', 'is_3d_secure',
+            'is_auth', 'is_capture', 'is_refunded', 'is_standalone_payment',
+            'is_voided', 'order', 'owner', 'pending', 'source_data.pan',
+            'source_data.sub_type', 'source_data.type', 'success',
         ];
+        $flags = [
+            'error_occured', 'has_parent_transaction', 'is_3d_secure', 'is_auth',
+            'is_capture', 'is_refunded', 'is_standalone_payment', 'is_voided',
+            'pending', 'success',
+        ];
+        $fields = [];
+
+        foreach ($names as $name) {
+            $values = [];
+            if ($name === 'order') {
+                if ($nested) {
+                    if (is_array($source['order'] ?? null) && array_key_exists('id', $source['order'])) {
+                        $values[] = $source['order']['id'];
+                    }
+                } else {
+                    foreach (['order', 'order_id'] as $key) {
+                        if (array_key_exists($key, $source)) {
+                            $values[] = $source[$key];
+                        }
+                    }
+                }
+            } elseif (str_starts_with($name, 'source_data.')) {
+                $key = substr($name, strlen('source_data.'));
+                if (is_array($source['source_data'] ?? null) && array_key_exists($key, $source['source_data'])) {
+                    $values[] = $source['source_data'][$key];
+                }
+                if (! $nested) {
+                    foreach ([$name, str_replace('.', '_', $name)] as $alias) {
+                        if (array_key_exists($alias, $source)) {
+                            $values[] = $source[$alias];
+                        }
+                    }
+                }
+            } elseif (array_key_exists($name, $source)) {
+                $values[] = $source[$name];
+            }
+
+            if ($values === []) {
+                return null;
+            }
+
+            $normalized = [];
+            foreach ($values as $value) {
+                if (in_array($name, $flags, true)) {
+                    if (in_array($value, [true, 1, '1', 'true'], true)) {
+                        $normalized[] = 'true';
+                    } elseif (in_array($value, [false, 0, '0', 'false'], true)) {
+                        $normalized[] = 'false';
+                    } else {
+                        return null;
+                    }
+                } elseif (is_string($value) || is_int($value)) {
+                    $normalized[] = (string) $value;
+                } elseif ($value === null && str_starts_with($name, 'source_data.')) {
+                    $normalized[] = '';
+                } else {
+                    return null;
+                }
+            }
+
+            if (count(array_unique($normalized)) !== 1) {
+                return null;
+            }
+            $fields[$name] = $normalized[0];
+        }
+
+        if (! preg_match('/^(0|[1-9][0-9]*)$/D', $fields['amount_cents'])
+            || ! preg_match('/^[1-9][0-9]*$/D', $fields['order'])
+            || ! preg_match('/^[1-9][0-9]*$/D', $fields['integration_id'])
+            || ! preg_match('/^[A-Z]{3}$/D', $fields['currency'])
+            || $fields['id'] === '' || trim($fields['id']) !== $fields['id']
+            || $fields['created_at'] === '' || $fields['owner'] === '') {
+            return null;
+        }
+
+        return $fields;
     }
 
-    protected function resolveOrderFromPayload(array $payload): ?Order
-    {
-        $identifiers = $this->extractOrderIdentifiers($payload);
-
-        // Prefer identifiers covered by Paymob's callback signature.
-        if ($identifiers['paymob_order_id']) {
-            $payment = Payment::query()
-                ->where('provider', 'paymob')
-                ->where(function ($query) use ($identifiers) {
-                    $query->where('transaction_reference', $identifiers['paymob_order_id'])
-                        ->orWhere('meta->paymob_order_id', $identifiers['paymob_order_id']);
-                })
-                ->latest('id')
-                ->first();
-
-            if ($payment?->order) {
-                return $payment->order->loadMissing('payments');
-            }
-        }
-
-        if ($identifiers['transaction_id']) {
-            $payment = Payment::query()
-                ->where('provider', 'paymob')
-                ->where('transaction_reference', $identifiers['transaction_id'])
-                ->latest('id')
-                ->first();
-
-            if ($payment?->order) {
-                return $payment->order->loadMissing('payments');
-            }
-        }
-
-        // Keep merchant_order_id only as a final compatibility fallback.
-        if ($identifiers['merchant_order_id']) {
-            $order = Order::with('payments')->find($identifiers['merchant_order_id']);
-            if ($order) {
-                return $order;
-            }
-        }
-
-        return null;
-    }
-
-    protected function validateHmac(array $payload): ?bool
+    protected function validateHmac(array $fields, mixed $providedHmac): ?bool
     {
         if ($this->hmacSecret === '') {
             return null;
         }
-
-        $providedHmac = data_get($payload, 'hmac');
-        if (! $providedHmac) {
+        if (! is_string($providedHmac) || ! preg_match('/^[a-fA-F0-9]{128}$/D', $providedHmac)) {
             return false;
         }
 
-        $obj = is_array($payload['obj'] ?? null) ? $payload['obj'] : [];
-        $source = $obj !== [] ? $obj : $payload;
+        $calculated = hash_hmac('sha512', implode('', $fields), $this->hmacSecret);
 
-        $value = static function (array $source, string $nested, array $flatKeys = []) {
-            $nestedValue = data_get($source, $nested);
-            if ($nestedValue !== null) {
-                return $nestedValue;
-            }
+        return hash_equals($calculated, strtolower($providedHmac));
+    }
 
-            foreach ($flatKeys as $key) {
-                if (array_key_exists($key, $source)) {
-                    return $source[$key];
-                }
-            }
+    /**
+     * Current stored provider order identity, not a reconstructed retry history.
+     * Both checkout implementations store this value on the payment.
+     */
+    protected function resolvePaymentFromFields(array $fields): ?Payment
+    {
+        $matches = PaymobAttemptHistory::matchingPayments($fields['order']);
 
-            return null;
-        };
-
-        $fields = [
-            $value($source, 'amount_cents', ['amount_cents']),
-            $value($source, 'created_at', ['created_at']),
-            $value($source, 'currency', ['currency']),
-            $this->truthy($value($source, 'error_occured', ['error_occured'])) ? 'true' : 'false',
-            $this->truthy($value($source, 'has_parent_transaction', ['has_parent_transaction'])) ? 'true' : 'false',
-            $value($source, 'id', ['id']),
-            $value($source, 'integration_id', ['integration_id']),
-            $this->truthy($value($source, 'is_3d_secure', ['is_3d_secure'])) ? 'true' : 'false',
-            $this->truthy($value($source, 'is_auth', ['is_auth'])) ? 'true' : 'false',
-            $this->truthy($value($source, 'is_capture', ['is_capture'])) ? 'true' : 'false',
-            $this->truthy($value($source, 'is_refunded', ['is_refunded'])) ? 'true' : 'false',
-            $this->truthy($value($source, 'is_standalone_payment', ['is_standalone_payment'])) ? 'true' : 'false',
-            $this->truthy($value($source, 'is_voided', ['is_voided'])) ? 'true' : 'false',
-            $obj !== []
-                ? data_get($obj, 'order.id')
-                : $value($payload, 'order', ['order', 'order_id']),
-            $value($source, 'owner', ['owner']),
-            $this->truthy($value($source, 'pending', ['pending'])) ? 'true' : 'false',
-            $obj !== []
-                ? data_get($obj, 'source_data.pan')
-                : $value($payload, 'source_data.pan', ['source_data.pan', 'source_data_pan']),
-            $obj !== []
-                ? data_get($obj, 'source_data.sub_type')
-                : $value($payload, 'source_data.sub_type', ['source_data.sub_type', 'source_data_sub_type']),
-            $obj !== []
-                ? data_get($obj, 'source_data.type')
-                : $value($payload, 'source_data.type', ['source_data.type', 'source_data_type']),
-            $this->truthy($value($source, 'success', ['success'])) ? 'true' : 'false',
-        ];
-
-        $data = implode('', array_map(static fn ($item) => $item === null ? '' : (string) $item, $fields));
-        $calculated = hash_hmac('sha512', $data, $this->hmacSecret);
-
-        return hash_equals(strtolower((string) $providedHmac), strtolower($calculated));
+        return $matches->count() === 1 ? $matches->first() : null;
     }
 
     public function handleCallback(array $payload): array
     {
-        $this->logInfo('Paymob callback payload received', [
-            'has_hmac' => ! empty($payload['hmac']),
-            'has_obj' => is_array($payload['obj'] ?? null),
-            'keys' => array_keys($payload),
-        ]);
-
-        $identifiers = $this->extractOrderIdentifiers($payload);
-        $obj = $identifiers['obj'];
-        $hmacValid = $this->validateHmac($payload);
+        $fields = $this->canonicalCallbackFields($payload);
+        $hmacValid = $fields === null ? false : $this->validateHmac($fields, $payload['hmac'] ?? null);
+        $rejected = [
+            'valid' => false,
+            'success' => false,
+            'pending' => false,
+            'message' => 'Invalid or unmatched Paymob callback.',
+            'order' => null,
+            'payment' => null,
+            'provider_status' => 'rejected',
+            'transaction_id' => null,
+            'paymob_order_id' => null,
+            'merchant_order_id' => null,
+            'hmac_valid' => $hmacValid,
+            'data' => [],
+        ];
 
         if ($hmacValid !== true) {
-            $this->logWarning('Paymob callback rejected because HMAC validation failed.', [
-                'transaction_id' => $identifiers['transaction_id'],
-                'paymob_order_id' => $identifiers['paymob_order_id'],
-                'hmac_present' => ! empty($payload['hmac']),
-            ]);
-
-            return [
-                'valid' => false,
-                'success' => false,
-                'pending' => false,
-                'message' => 'Invalid or missing Paymob callback signature.',
-                'order' => null,
-                'payment' => null,
-                'provider_status' => 'rejected',
-                'transaction_id' => $identifiers['transaction_id'],
-                'paymob_order_id' => $identifiers['paymob_order_id'],
-                'merchant_order_id' => $identifiers['merchant_order_id'],
-                'hmac_valid' => $hmacValid,
-                'data' => [],
-            ];
+            $this->logWarning('Paymob callback rejected because signature or signed fields were invalid.');
+            return $rejected;
         }
 
-        $order = $this->resolveOrderFromPayload($payload);
-        $payment = $order?->payments()->latest('id')->first();
+        $payment = $this->resolvePaymentFromFields($fields);
+        $order = $payment?->order;
+        try {
+            $attempt = $payment ? PaymobAttemptHistory::findAttempt($payment, $fields['order']) : null;
+        } catch (PaymobCheckoutException) {
+            return $rejected;
+        }
+        $expectedAmount = $attempt['amount_cents'] ?? ($payment ? PaymobAttemptHistory::cents($payment->amount) : null);
+        $expectedCurrency = $attempt['currency'] ?? strtoupper((string) ($payment?->currency ?? ''));
+        $expectedIntegration = $attempt['integration_id'] ?? $this->integrationId;
 
-        if (! $order || ! $payment) {
-            return [
-                'valid' => false,
-                'success' => false,
-                'pending' => false,
-                'message' => 'Order or payment could not be resolved from callback data.',
-                'order' => $order,
-                'payment' => $payment,
-                'provider_status' => 'unresolved',
-                'transaction_id' => $identifiers['transaction_id'],
-                'paymob_order_id' => $identifiers['paymob_order_id'],
-                'merchant_order_id' => $identifiers['merchant_order_id'],
-                'hmac_valid' => $hmacValid,
-                'data' => [
-                    'keys' => array_slice(array_keys($payload), 0, 30),
-                    'has_obj' => is_array($payload['obj'] ?? null),
-                    'has_hmac' => ! empty($payload['hmac']),
-                ],
-            ];
+        if (! $payment || ! $order
+            || $payment->method !== Order::PAYMENT_METHOD_ONLINE
+            || $order->payment_method !== Order::PAYMENT_METHOD_ONLINE
+            || (! $attempt && (string) data_get($payment->meta, 'paymob_order_id') !== $fields['order'])
+            || ($attempt && (($attempt['payment_id'] ?? null) !== (string) $payment->id
+                || ($attempt['order_id'] ?? null) !== (string) $order->id))
+            || $fields['amount_cents'] !== $expectedAmount
+            || $fields['currency'] !== $expectedCurrency
+            || (! $attempt && $fields['currency'] !== strtoupper((string) $order->currency))
+            || $expectedIntegration === ''
+            || ! hash_equals($expectedIntegration, $fields['integration_id'])) {
+            $this->logWarning('Paymob callback rejected because signed payment identity or integrity checks failed.');
+            return $rejected;
         }
 
-        $callbackAmountCents = data_get($obj, 'amount_cents') ?? data_get($payload, 'amount_cents');
-        $expectedAmountCents = (int) round(((float) $payment->amount) * 100);
-        $callbackCurrency = strtoupper((string) (data_get($obj, 'currency') ?? data_get($payload, 'currency') ?? ''));
-        $expectedCurrency = strtoupper((string) ($payment->currency ?: $order->currency ?: $this->currency));
-        $callbackIntegrationId = (string) (data_get($obj, 'integration_id') ?? data_get($payload, 'integration_id') ?? '');
+        $success = $fields['success'] === 'true';
+        $pending = $fields['pending'] === 'true';
+        $isVoided = $fields['is_voided'] === 'true';
+        $isRefunded = $fields['is_refunded'] === 'true';
+        $errorOccured = $fields['error_occured'] === 'true';
 
-        $integrityValid = is_numeric($callbackAmountCents)
-            && (int) $callbackAmountCents === $expectedAmountCents
-            && $callbackCurrency !== ''
-            && hash_equals($expectedCurrency, $callbackCurrency)
-            && ($this->integrationId === '' || ($callbackIntegrationId !== '' && hash_equals($this->integrationId, $callbackIntegrationId)));
-
-        if (! $integrityValid) {
-            $this->logWarning('Paymob callback rejected because payment integrity checks failed.', [
-                'order_id' => $order->id,
-                'payment_id' => $payment->id,
-                'callback_amount_cents' => $callbackAmountCents,
-                'expected_amount_cents' => $expectedAmountCents,
-                'callback_currency' => $callbackCurrency,
-                'expected_currency' => $expectedCurrency,
-                'callback_integration_id' => $callbackIntegrationId,
-            ]);
-
-            return [
-                'valid' => false,
-                'success' => false,
-                'pending' => false,
-                'message' => 'Paymob callback did not match the expected payment details.',
-                'order' => null,
-                'payment' => null,
-                'provider_status' => 'rejected',
-                'transaction_id' => $identifiers['transaction_id'],
-                'paymob_order_id' => $identifiers['paymob_order_id'],
-                'merchant_order_id' => $identifiers['merchant_order_id'],
-                'hmac_valid' => true,
-                'data' => [],
-            ];
-        }
-
-        $success = $this->truthy(data_get($obj, 'success') ?? data_get($payload, 'success'))
-            || $this->truthy(data_get($obj, 'is_paid') ?? data_get($payload, 'is_paid'));
-
-        $pending = $this->truthy(data_get($obj, 'pending') ?? data_get($payload, 'pending'));
-        $isVoided = $this->truthy(data_get($obj, 'is_voided') ?? data_get($payload, 'is_voided'));
-        $isRefunded = $this->truthy(data_get($obj, 'is_refunded') ?? data_get($payload, 'is_refunded'));
-        $refundedAmountCents = data_get($obj, 'refunded_amount_cents') ?? data_get($payload, 'refunded_amount_cents');
-        $errorOccured = $this->truthy(data_get($obj, 'error_occured') ?? data_get($payload, 'error_occured'));
-
-        $responseCode = $this->normalizeStatusValue(
-            data_get($obj, 'txn_response_code') ?? data_get($payload, 'txn_response_code')
-        );
-
-        $responseMessage = data_get($obj, 'txn_response_message') ?? data_get($payload, 'txn_response_message');
-
-        $declined = ! $success
-            && (
-                $errorOccured
-                || $isVoided
-                || $isRefunded
-                || ($pending === false && $responseCode !== null && ! in_array($responseCode, ['approved', 'success', '00'], true))
-            );
-
-        $providerStatus = $isRefunded
-            ? 'refunded'
-            : ($isVoided
-                ? 'voided'
-                : ($success
-                    ? 'paid'
-                    : ($pending
-                        ? 'pending'
-                        : ($declined ? 'declined' : 'failed'))));
-
-        $message = $success
-            ? 'Callback processed successfully.'
-            : ($responseMessage ?: 'Callback processed with non-successful status.');
+        $providerStatus = $isRefunded ? 'refunded'
+            : ($isVoided ? 'voided'
+                : ($success ? 'paid'
+                    : ($pending ? 'pending' : ($errorOccured ? 'declined' : 'failed'))));
 
         return [
             'valid' => true,
             'success' => $success,
             'pending' => ! $success && $pending,
-            'message' => $message,
+            'message' => $success ? 'Callback processed successfully.' : 'Callback processed with non-successful status.',
             'order' => $order,
             'payment' => $payment,
             'provider_status' => $providerStatus,
             'provider_refunded' => $isRefunded,
             'provider_voided' => $isVoided,
-            'provider_refunded_amount_cents' => is_numeric($refundedAmountCents) ? max(0, (int) $refundedAmountCents) : null,
-            'transaction_id' => $identifiers['transaction_id'],
-            'paymob_order_id' => $identifiers['paymob_order_id'],
-            'merchant_order_id' => $identifiers['merchant_order_id'],
-            'response_code' => $responseCode,
-            'response_message' => $responseMessage,
-            'hmac_valid' => $hmacValid,
-            'data' => [
-                    'keys' => array_slice(array_keys($payload), 0, 30),
-                    'has_obj' => is_array($payload['obj'] ?? null),
-                    'has_hmac' => ! empty($payload['hmac']),
-                ],
+            // The cumulative refund amount is not in the signed field contract.
+            'provider_refunded_amount_cents' => null,
+            'transaction_id' => $fields['id'],
+            'paymob_order_id' => $fields['order'],
+            'merchant_order_id' => null,
+            'response_code' => null,
+            'response_message' => null,
+            'hmac_valid' => true,
+            'callback_identity' => [
+                'order_id' => (string) $order->id,
+                'payment_id' => (string) $payment->id,
+                'provider_order_id' => $fields['order'],
+                'local_attempt_id' => $attempt['local_attempt_id'] ?? null,
+                'transaction_id' => $fields['id'],
+                'integration_id' => $fields['integration_id'],
+                'signed_flags' => array_intersect_key($fields, array_flip([
+                    'success', 'pending', 'is_auth', 'is_capture', 'has_parent_transaction',
+                    'is_standalone_payment', 'is_refunded', 'is_voided', 'error_occured',
+                ])),
+                'provider_created_at' => $fields['created_at'],
+                'provider_owner_id' => $fields['owner'],
+                'amount_cents' => $fields['amount_cents'],
+                'currency' => $fields['currency'],
+            ],
+            'data' => [],
         ];
     }
 }

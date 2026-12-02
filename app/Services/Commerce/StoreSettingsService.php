@@ -424,6 +424,21 @@ class StoreSettingsService
             $this->replaceLegacyStorefrontCopy(array_merge($defaults, $db))
         );
 
+        // Keep the editable base name intact for admin settings. Customer
+        // presentation uses explicitly configured localized names, but a
+        // legacy seeded name must not override a merchant's custom base name.
+        $baseName = filled($db['store_name'] ?? null) ? $db['store_name'] : $defaults['store_name'];
+        $settings['customer_store_names'] = [];
+        foreach (['en', 'ar'] as $locale) {
+            $key = 'store_name_'.$locale;
+            $localized = $db[$key] ?? null;
+            $customBase = $baseName !== $defaults['store_name'];
+            $settings['customer_store_names'][$locale] = filled($localized)
+                && (! $customBase || $localized !== $defaults[$key])
+                ? $localized
+                : ($customBase ? $baseName : $defaults[$key]);
+        }
+
         foreach (self::SENSITIVE_SETTING_KEYS as $key) {
             $settings[$key] = '';
         }

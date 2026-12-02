@@ -76,9 +76,11 @@ class SecureEmailChangeTest extends TestCase
         $this->assertSame($a, $user->fresh()->email);
 
         $other = User::factory()->create();
-        $this->actingAs($other)->get($link)->assertForbidden();
+        $this->freshAuthenticatedBrowser($other);
+        $this->get($link)->assertForbidden();
         $this->post($link, ['current_password' => 'password'])->assertForbidden();
-        $this->actingAs($user->fresh())->get($link.'&tampered=1')->assertForbidden();
+        $this->freshAuthenticatedBrowser($user->fresh());
+        $this->get($link.'&tampered=1')->assertForbidden();
         $foreign = str_replace(rtrim(config('app.url'), '/'), 'http://wrong-origin.example.test', $link);
         $this->get($foreign)->assertForbidden();
 
@@ -239,12 +241,15 @@ class SecureEmailChangeTest extends TestCase
         $customer = User::factory()->create();
         $admin = $this->createSuperAdmin();
         $cashier = Role::query()->where('slug', 'cashier')->firstOrFail();
-        $link = $this->actingAs($customer)->requestChange($customer, 'cancel-on-role@example.test');
-        $this->actingAs($admin)->patch(route('admin.customers.update-role', $customer), [
+        $this->freshAuthenticatedBrowser($customer);
+        $link = $this->requestChange($customer, 'cancel-on-role@example.test');
+        $this->freshAuthenticatedBrowser($admin);
+        $this->patch(route('admin.customers.update-role', $customer), [
             'role_as' => 1, 'role_id' => $cashier->id,
         ])->assertSessionHasNoErrors();
         $this->assertNull($customer->fresh()->pending_email);
-        $this->actingAs($customer->fresh())->get($link)->assertForbidden();
+        $this->freshAuthenticatedBrowser($customer->fresh());
+        $this->get($link)->assertForbidden();
         $this->post(route('account.email.cancel'))->assertForbidden();
         $count = $this->transport->messages()->count();
         $this->patchJson(route('account.profile.update'), [
@@ -253,8 +258,10 @@ class SecureEmailChangeTest extends TestCase
             ->assertJsonPath('pending_email_change', null);
         $this->assertNull($customer->fresh()->email_verified_at);
         $this->assertCount($count, $this->transport->messages());
-        $this->actingAs($admin)->patch(route('admin.customers.update-role', $customer), ['role_as' => 0])->assertSessionHasNoErrors();
-        $this->actingAs($customer->fresh())->get($link)->assertForbidden();
+        $this->freshAuthenticatedBrowser($admin);
+        $this->patch(route('admin.customers.update-role', $customer), ['role_as' => 0])->assertSessionHasNoErrors();
+        $this->freshAuthenticatedBrowser($customer->fresh());
+        $this->get($link)->assertForbidden();
     }
 
     public function test_unverified_old_address_gets_no_notice_and_confirmation_requires_csrf(): void
@@ -325,6 +332,20 @@ class SecureEmailChangeTest extends TestCase
             'email' => $email, 'token' => $token,
             'password' => 'new-r22b-password-123', 'password_confirmation' => 'new-r22b-password-123',
         ]);
+    }
+
+    private function freshAuthenticatedBrowser(User $user): void
+    {
+        // Switch real browser identities; never replace the guard user while
+        // retaining a persisted session belonging to another account.
+        Auth::forgetGuards();
+        session()->invalidate();
+        $this->withCookie(config('session.cookie'), session()->getId());
+        $this->post(route('login'), ['email' => $user->email, 'password' => 'password'])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->withCookie(config('session.cookie'), session()->getId());
+        $this->assertAuthenticatedAs($user);
+        $this->assertTrue(\App\Services\Auth\SessionCredentialBinding::matches(session()->driver(), $user->fresh()));
     }
 
     private function guestBrowser(): void

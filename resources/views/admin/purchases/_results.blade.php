@@ -73,7 +73,9 @@
                                 <div class="admin-empty-state py-4">
                                     <div class="admin-empty-icon"><i class="mdi mdi-cart-off"></i></div>
                                     <h5 class="mb-2">{{ __('No purchases found') }}</h5>
-                                    <p class="text-muted mb-0">{{ __('Try clearing the filters or create a new purchase order.') }}</p>
+                                    <p class="text-muted mb-0">{{ request()->user()?->hasPermission('inventory.manage')
+                                        ? __('Try clearing the filters or create a new purchase order.')
+                                        : __('Try clearing the filters or wait for new purchase activity.') }}</p>
                                 </div>
                             </td>
                         </tr>

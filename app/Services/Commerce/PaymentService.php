@@ -6,6 +6,7 @@ use App\Models\Order;
 use App\Models\Payment;
 use App\Models\User;
 use App\Notifications\OrderPaymentStatusUpdatedNotification;
+use App\Services\Payments\PaymobAttemptHistory;
 use App\Services\Payments\PaymobGatewayService;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
@@ -267,6 +268,16 @@ class PaymentService
 
     protected function transitionGatewayPayment(Payment $payment, string $status, string $event, string $message, array $context = []): Payment
     {
+        if (array_key_exists('paymob_callback_identity', $context)) {
+            return PaymobAttemptHistory::serialized(fn () =>
+                $this->applyGatewayPaymentTransition($payment, $status, $event, $message, $context));
+        }
+
+        return $this->applyGatewayPaymentTransition($payment, $status, $event, $message, $context);
+    }
+
+    private function applyGatewayPaymentTransition(Payment $payment, string $status, string $event, string $message, array $context): Payment
+    {
         return DB::transaction(function () use ($payment, $status, $event, $message, $context) {
             // Match refund/cancel lock ordering so a gateway callback cannot
             // deadlock against an order mutation that subsequently touches its payment.
@@ -276,6 +287,18 @@ class PaymentService
                 ->whereKey($payment->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            if (array_key_exists('paymob_callback_identity', $context)) {
+                if (! $lockedOrder || ! is_array($context['paymob_callback_identity'])) {
+                    throw ValidationException::withMessages(['payment' => __('Payment callback identity no longer matches.')]);
+                }
+                if (! PaymobAttemptHistory::observe(
+                    $lockedOrder, $lockedPayment, $context['paymob_callback_identity'], $status, $context
+                )) {
+                    return $lockedPayment->fresh();
+                }
+                $lockedPayment->refresh();
+            }
 
             $providerReversalType = ! empty($context['provider_refunded'])
                 ? 'refunded'
@@ -353,7 +376,7 @@ class PaymentService
                 return $lockedPayment;
             }
 
-            $meta = array_merge($lockedPayment->meta ?? [], Arr::except($context, ['notes', 'provider_status', 'transaction_id']));
+            $meta = array_merge($lockedPayment->meta ?? [], Arr::except($context, ['notes', 'provider_status', 'transaction_id', 'paymob_callback_identity', 'paymob_order_id']));
             $meta = $this->pushPaymentEvent($meta, $event, $message);
 
             if (array_key_exists('raw', $context)) {
@@ -364,7 +387,7 @@ class PaymentService
                 $meta['paymob_hmac_valid'] = $context['hmac_valid'];
             }
 
-            if (! empty($context['paymob_order_id'])) {
+            if (! array_key_exists('paymob_callback_identity', $context) && ! empty($context['paymob_order_id'])) {
                 $meta['paymob_order_id'] = (string) $context['paymob_order_id'];
             }
 
@@ -577,6 +600,13 @@ class PaymentService
                 return $lockedPayment;
             }
 
+            if ($lockedPayment->provider === 'paymob') {
+                $flow = $this->paymobGatewayService->checkoutMode();
+                PaymobAttemptHistory::assertRetryAllowed(
+                    $lockedPayment, $flow, PaymobAttemptHistory::canReuse($lockedPayment, $flow)
+                );
+            }
+
             $wasRetry = $lockedPayment->status === Payment::STATUS_FAILED
                 || ! empty(data_get($lockedOrder->meta, 'stock_reservation_expired_at'))
                 || (string) data_get($lockedPayment->meta, 'last_gateway_transition.status') === Payment::STATUS_FAILED;
@@ -780,7 +810,13 @@ class PaymentService
 
     public function reconcileProviderReversalEvidence(Order $order, int|float|string $canonicalRefundTotal, ?int $actorId = null): void
     {
-        $canonicalRefundCents = max(0, $this->moneyToCents($canonicalRefundTotal));
+        // A targeted excess refund cannot reconcile unrelated provider
+        // reversal evidence merely by increasing an aggregate refund total.
+        $targetedExcessCents = (int) $order->refunds()
+            ->whereNotNull('allocation->paymob_reconciliation->refund_transaction_id')
+            ->get(['amount'])
+            ->sum(fn ($refund) => $this->moneyToCents($refund->amount));
+        $canonicalRefundCents = max(0, $this->moneyToCents($canonicalRefundTotal) - $targetedExcessCents);
         if ($canonicalRefundCents < 1) {
             return;
         }
@@ -802,6 +838,7 @@ class PaymentService
 
         Payment::query()
             ->where('order_id', $order->id)
+            ->lockForUpdate()
             ->get()
             ->each(function (Payment $payment) use ($canonicalRefundCents, $resolvedAt, &$resolvedAny) {
                 $meta = $payment->meta ?? [];
@@ -891,8 +928,13 @@ class PaymentService
             $paidTotalCents >= $orderTotalCents && $orderTotalCents > 0 => Order::PAYMENT_STATUS_PAID,
             $paidTotalCents > 0 => Order::PAYMENT_STATUS_PENDING,
             $payments->contains(fn (Payment $payment) => $payment->status === Payment::STATUS_REFUNDED) => Order::PAYMENT_STATUS_REFUNDED,
-            $payments->contains(fn (Payment $payment) => in_array($payment->status, [Payment::STATUS_PENDING, Payment::STATUS_AUTHORIZED], true)) => Order::PAYMENT_STATUS_PENDING,
-            $payments->contains(fn (Payment $payment) => $payment->status === Payment::STATUS_FAILED) => Order::PAYMENT_STATUS_FAILED,
+            $payments->contains(fn (Payment $payment) => in_array($payment->status, [Payment::STATUS_PENDING, Payment::STATUS_AUTHORIZED], true)
+                && ($order->payment_method !== Order::PAYMENT_METHOD_COD || $payment->method !== Order::PAYMENT_METHOD_COD)) => Order::PAYMENT_STATUS_PENDING,
+            $order->payment_method === Order::PAYMENT_METHOD_COD
+                && $payments->contains(fn (Payment $payment) => $payment->method === Order::PAYMENT_METHOD_COD
+                    && in_array($payment->status, [Payment::STATUS_PENDING, Payment::STATUS_AUTHORIZED], true)) => Order::PAYMENT_STATUS_UNPAID,
+            $payments->contains(fn (Payment $payment) => $payment->status === Payment::STATUS_FAILED
+                && ($order->payment_method !== Order::PAYMENT_METHOD_COD || ! $payment->isCodCancellationClosure())) => Order::PAYMENT_STATUS_FAILED,
             default => Order::PAYMENT_STATUS_UNPAID,
         };
 

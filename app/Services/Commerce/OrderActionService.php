@@ -132,16 +132,41 @@ class OrderActionService
             $meta['cancelled_by'] = $actorId;
 
             $paymentStatus = $lockedOrder->payment_status;
-            if ($paymentStatus === Order::PAYMENT_STATUS_PENDING) {
-                $paymentStatus = Order::PAYMENT_STATUS_FAILED;
-            }
+            $openPayments = $lockedOrder->payments()
+                ->whereIn('status', [Payment::STATUS_PENDING, Payment::STATUS_AUTHORIZED]);
 
-            $lockedOrder->payments()
-                ->whereIn('status', [Payment::STATUS_PENDING, Payment::STATUS_AUTHORIZED])
-                ->update([
+            if ($lockedOrder->payment_method === Order::PAYMENT_METHOD_COD) {
+                // A closed receivable is not evidence of a failed collection.
+                // Preserve existing metadata and genuine failed/paid/refunded rows.
+                foreach ($openPayments->lockForUpdate()->get() as $payment) {
+                    $updates = [
+                        'status' => Payment::STATUS_FAILED,
+                        'failed_at' => now(),
+                    ];
+                    if ($payment->method === Order::PAYMENT_METHOD_COD) {
+                        $paymentMeta = $payment->meta ?? [];
+                        $paymentMeta['cod_closure_reason'] = Payment::COD_CLOSURE_REASON;
+                        $updates['meta'] = $paymentMeta;
+                    }
+                    $payment->update($updates);
+                }
+
+                if (in_array($paymentStatus, [Order::PAYMENT_STATUS_UNPAID, Order::PAYMENT_STATUS_PENDING, Order::PAYMENT_STATUS_FAILED], true)) {
+                    $paymentStatus = $this->paymentService->inspectOrderPaymentSync($lockedOrder)['payment_status'];
+                    if ($paymentStatus === Order::PAYMENT_STATUS_PENDING && ! $lockedOrder->payments()->exists()) {
+                        $paymentStatus = Order::PAYMENT_STATUS_UNPAID;
+                    }
+                }
+            } else {
+                if ($paymentStatus === Order::PAYMENT_STATUS_PENDING) {
+                    $paymentStatus = Order::PAYMENT_STATUS_FAILED;
+                }
+
+                $openPayments->update([
                     'status' => Payment::STATUS_FAILED,
                     'failed_at' => now(),
                 ]);
+            }
 
             $oldDeliveryStatus = $lockedOrder->delivery_status;
             $lockedOrder->update([
@@ -353,6 +378,15 @@ class OrderActionService
             ]);
         }
 
+        if ($order->payment_method === Order::PAYMENT_METHOD_ONLINE
+            && $order->payments()->where('provider', 'paymob')
+                ->where('meta->paymob_attempts->needs_attention', true)
+                ->lockForUpdate()->first(['id'])) {
+            throw ValidationException::withMessages([
+                'status' => __('Online payment evidence requires review before fulfillment.'),
+            ]);
+        }
+
         $paidPayments = $order->payments()
             ->where('method', $order->payment_method)
             ->where('status', Payment::STATUS_PAID)
@@ -445,6 +479,18 @@ class OrderActionService
                         'created' => false,
                     ];
                 }
+            }
+
+            // Unresolved excess captures must be refunded against their
+            // verified transaction, never an unallocated order-level amount.
+            if ($lockedOrder->payment_method === Order::PAYMENT_METHOD_ONLINE
+                && $lockedOrder->payments()->where('provider', 'paymob')
+                    ->where('meta->paymob_attempts->needs_attention', true)
+                    ->whereJsonContains('meta->paymob_attempts->attention', ['kind' => 'distinct_success', 'resolved' => false])
+                    ->lockForUpdate()->first(['id'])) {
+                throw ValidationException::withMessages([
+                    'refund' => __('Resolve excess payment evidence before recording an order refund.'),
+                ]);
             }
 
             $alreadyRefundedCents = $this->moneyToCents($lockedOrder->refunds()->sum('amount'));

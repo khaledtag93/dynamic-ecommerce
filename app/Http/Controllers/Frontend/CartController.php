@@ -15,6 +15,7 @@ use App\Services\Commerce\SmartMerchandisingService;
 use App\Services\Frontend\CartService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class CartController extends Controller
@@ -129,50 +130,66 @@ class CartController extends Controller
             'bundle_product_ids.*' => ['integer', 'distinct'],
         ]);
 
-        $product->loadMissing([
-            'bundleProducts',
-            'addonProducts',
-            'mainImage',
-            'productImages',
-            'defaultVariant.attributes.attribute',
-            'activeVariants.attributes.attribute',
-        ]);
-
-        $allowedIds = $product->bundleProducts->pluck('id')
-            ->merge($product->addonProducts->pluck('id'))
-            ->map(fn ($id) => (int) $id)
-            ->unique();
-
         $selectedIds = collect($data['bundle_product_ids'] ?? [])
             ->map(fn ($id) => (int) $id)
-            ->filter(fn ($id) => $allowedIds->contains($id))
-            ->unique()
             ->values();
 
         try {
-            $this->cartService->add(
-                $product,
-                (int) ($data['quantity'] ?? 1),
-                $data['variant_id'] ?? null
-            );
+            DB::transaction(function () use ($product, $data, $selectedIds) {
+                $invalidSelection = fn () => ValidationException::withMessages([
+                    'cart' => __('A selected bundle item is no longer available. Review your selection.'),
+                ]);
 
-            $this->behaviorTrackingService->track(BehaviorTrackingService::EVENT_ADD_TO_CART, $product->id, [
-                'quantity' => (int) ($data['quantity'] ?? 1),
-                'variant_id' => $data['variant_id'] ?? null,
-            ]);
-
-            if ($selectedIds->isNotEmpty()) {
-                $extraProducts = Product::query()
-                    ->with(['mainImage', 'productImages', 'defaultVariant.attributes.attribute', 'activeVariants.attributes.attribute'])
-                    ->where('status', 1)
-                    ->whereIn('id', $selectedIds)
-                    ->get();
-
-                foreach ($extraProducts as $extraProduct) {
-                    $this->cartService->add($extraProduct, 1);
-                    $this->behaviorTrackingService->track(BehaviorTrackingService::EVENT_ADD_TO_CART, $extraProduct->id, ['quantity' => 1, 'flow' => 'bundle_extra']);
+                if ($selectedIds->contains((int) $product->id)
+                    || $selectedIds->unique()->count() !== $selectedIds->count()) {
+                    throw $invalidSelection();
                 }
-            }
+
+                // Match checkout's cart-before-catalog lock order.
+                $this->cartService->itemsForCheckout();
+                $products = Product::query()
+                    ->whereIn('id', $selectedIds->concat([(int) $product->id])->all())
+                    ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+                $anchor = $products->get($product->id);
+                if (! $anchor || ! $anchor->status) {
+                    throw $invalidSelection();
+                }
+
+                if ($selectedIds->isNotEmpty()) {
+                    $allowedIds = DB::table('product_related')
+                        ->where('product_id', $anchor->id)
+                        ->whereIn('related_product_id', $selectedIds->all())
+                        ->whereIn('relation_type', ['bundle', 'addon'])
+                        ->where('is_active', true)
+                        ->lockForUpdate()->pluck('related_product_id')
+                        ->map(fn ($id) => (int) $id)->unique();
+                    foreach ($selectedIds as $id) {
+                        if (! $allowedIds->contains($id) || ! $products->get($id)?->status) {
+                            throw $invalidSelection();
+                        }
+                    }
+                }
+
+                $relations = ['mainImage', 'productImages', 'defaultVariant.attributes.attribute', 'activeVariants.attributes.attribute'];
+                $anchor->load($relations);
+                $mainItem = $this->cartService->add($anchor, (int) ($data['quantity'] ?? 1), $data['variant_id'] ?? null);
+                $extras = [];
+                foreach ($selectedIds as $id) {
+                    $extra = $products->get($id);
+                    $extra->load($relations);
+                    $extras[] = $this->cartService->add($extra, 1);
+                }
+
+                $this->behaviorTrackingService->track(BehaviorTrackingService::EVENT_ADD_TO_CART, $anchor->id, [
+                    'quantity' => (int) ($data['quantity'] ?? 1),
+                    'variant_id' => $mainItem->product_variant_id,
+                ]);
+                foreach ($extras as $item) {
+                    $this->behaviorTrackingService->track(BehaviorTrackingService::EVENT_ADD_TO_CART, (int) $item->product_id, [
+                        'quantity' => 1, 'variant_id' => $item->product_variant_id, 'flow' => 'bundle_extra',
+                    ]);
+                }
+            });
 
             $message = $selectedIds->isNotEmpty()
                 ? __('Bundle added to cart successfully.')

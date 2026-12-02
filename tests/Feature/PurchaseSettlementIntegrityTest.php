@@ -552,6 +552,66 @@ class PurchaseSettlementIntegrityTest extends TestCase
         ]);
     }
 
+    public function test_purchase_sidebar_matches_existing_settlement_and_inventory_permissions(): void
+    {
+        app(AuthorizationService::class)->syncDefaults();
+
+        $finance = $this->staffWithRole('finance_manager');
+        $operations = $this->staffWithRole('operations_manager');
+        $cashier = $this->staffWithRole('cashier');
+        $this->assertTrue($finance->hasPermission('purchasing.settlements.manage'));
+        $this->assertFalse($finance->hasPermission('inventory.manage'));
+
+        $inventoryRoutes = ['admin.inventory.index', 'admin.cost-calculator.index', 'admin.suppliers.index'];
+        $purchaseRoute = 'admin.purchases.index';
+        $sidebarLinkCount = static function (string $html, string $routeName, bool $current = false): int {
+            $document = new \DOMDocument();
+            $document->loadHTML('<?xml encoding="UTF-8">'.$html, LIBXML_NOERROR | LIBXML_NOWARNING);
+            $xpath = new \DOMXPath($document);
+            return $xpath->query('//nav[@id="sidebar"]//a[@href="'.route($routeName).'"'
+                .($current ? ' and @aria-current="page"' : '').']')->length;
+        };
+
+        foreach (['en', 'ar'] as $locale) {
+            $response = $this->actingAs($finance)->withSession(['locale' => $locale])
+                ->get(route('admin.dashboard'))->assertOk();
+            $this->assertSame(1, $sidebarLinkCount($response->getContent(), $purchaseRoute));
+            foreach ($inventoryRoutes as $name) {
+                $this->assertSame(0, $sidebarLinkCount($response->getContent(), $name));
+            }
+            $purchases = $this->get(route($purchaseRoute))->assertOk()
+                ->assertDontSee('href="'.route('admin.purchases.create').'"', false)
+                ->assertSee(__('Try clearing the filters or wait for new purchase activity.'))
+                ->assertDontSee(__('Try clearing the filters or create a new purchase order.'));
+            $this->assertSame(1, $sidebarLinkCount($purchases->getContent(), $purchaseRoute, true));
+            $this->get(route($purchaseRoute), ['X-Live-List' => '1'])->assertOk()
+                ->assertSee(__('Try clearing the filters or wait for new purchase activity.'))
+                ->assertDontSee(__('Try clearing the filters or create a new purchase order.'));
+        }
+
+        foreach (array_merge($inventoryRoutes, ['admin.purchases.create']) as $name) {
+            $this->get(route($name))->assertForbidden();
+        }
+
+        $response = $this->actingAs($operations)->withSession(['locale' => 'en'])
+            ->get(route('admin.dashboard'))->assertOk();
+        foreach (array_merge($inventoryRoutes, [$purchaseRoute]) as $name) {
+            $this->assertSame(1, $sidebarLinkCount($response->getContent(), $name));
+        }
+
+        $this->get(route($purchaseRoute))->assertOk()
+            ->assertSee('href="'.route('admin.purchases.create').'"', false)
+            ->assertSee(__('Try clearing the filters or create a new purchase order.'));
+        $this->get(route($purchaseRoute), ['X-Live-List' => '1'])->assertOk()
+            ->assertSee(__('Try clearing the filters or create a new purchase order.'));
+
+        $response = $this->actingAs($cashier)->get(route('admin.dashboard'))->assertOk();
+        foreach (array_merge($inventoryRoutes, [$purchaseRoute]) as $name) {
+            $this->assertSame(0, $sidebarLinkCount($response->getContent(), $name));
+        }
+        $this->get(route($purchaseRoute))->assertForbidden();
+    }
+
     public function test_admin_purchase_page_can_record_and_void_supplier_payment(): void
     {
         $admin = $this->createSuperAdmin();

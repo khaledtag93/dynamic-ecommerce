@@ -50,12 +50,13 @@
 
             @include('frontend.partials.behavioral-offers', ['cards' => $behavioralOffers['cards'] ?? collect()])
 
-            @if ($errors->has('cart'))
-                <div class="alert alert-danger mb-0">{{ $errors->first('cart') }}</div>
+            @if ($errors->has('cart') || $errors->has('quote_reference'))
+                <div class="alert alert-danger mb-0" role="alert">{{ $errors->first('quote_reference') ?: $errors->first('cart') }}</div>
             @endif
 
             <form id="checkoutForm" method="POST" action="{{ route('checkout.store') }}" data-submit-loading data-shipping-quote-form data-shipping-quote-url="{{ route('checkout.shipping-quote') }}">
                 @csrf
+                <input type="hidden" name="quote_reference" value="">
                 @if(!empty($shippingGoal))
                     <div class="lc-card p-3 p-lg-4 mb-4 checkout-aov-progress">
                         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
@@ -324,22 +325,18 @@
                                                 <div class="checkout-summary-product__title">{{ $item->product_name }}</div>
                                             @endif
                                             <div class="text-muted small">{{ __('Qty') }}: {{ $item->quantity }}{{ $item->variant_name ? ' • ' . $item->variant_name : '' }}</div>
-                                            <div class="checkout-summary-product__price">EGP {{ number_format($item->line_total, 2) }}</div>
+                                            <div class="checkout-summary-product__price" data-quote-line="{{ $item->id }}" data-quote-product="{{ $item->product_id }}" data-quote-variant="{{ $item->product_variant_id }}" data-quote-quantity="{{ $item->quantity }}">EGP {{ number_format($item->line_total, 2) }}</div>
                                         </div>
                                     </div>
                                 @endforeach
                             </div>
 
-                            <div class="lc-summary-row"><span class="text-muted">{{ __('Subtotal') }}</span><strong>EGP {{ number_format($cart['subtotal'], 2) }}</strong></div>
-                            @if($cart['coupon'])
-                                <div class="lc-summary-row"><span class="text-muted">{{ __('Coupon') }} ({{ $cart['coupon_code'] }})</span><strong class="text-success">- EGP {{ number_format($cart['coupon_discount'], 2) }}</strong></div>
-                            @endif
-                            @if(($cart['promotion_discount'] ?? 0) > 0)
-                                <div class="lc-summary-row"><span class="text-muted">{{ __('Promotion') }}{{ !empty($cart['promotion_label']) ? ' (' . $cart['promotion_label'] . ')' : '' }}</span><strong class="text-success">- EGP {{ number_format($cart['promotion_discount'], 2) }}</strong></div>
-                            @endif
+                            <div class="lc-summary-row"><span class="text-muted">{{ __('Subtotal') }}</span><strong data-quote-subtotal>EGP {{ number_format($cart['subtotal'], 2) }}</strong></div>
+                            <div class="lc-summary-row {{ $cart['coupon_discount'] > 0 ? '' : 'd-none' }}" data-quote-coupon-row><span class="text-muted">{{ __('Coupon') }} <span data-quote-coupon-label>{{ $cart['coupon_code'] }}</span></span><strong class="text-success" data-quote-coupon>- EGP {{ number_format($cart['coupon_discount'], 2) }}</strong></div>
+                            <div class="lc-summary-row {{ $cart['promotion_discount'] > 0 ? '' : 'd-none' }}" data-quote-promotion-row><span class="text-muted">{{ __('Promotion') }} <span data-quote-promotion-label>{{ $cart['promotion_label'] }}</span></span><strong class="text-success" data-quote-promotion>- EGP {{ number_format($cart['promotion_discount'], 2) }}</strong></div>
                             <div class="lc-summary-row"><span class="text-muted">{{ __('Shipping') }}</span><strong data-shipping-amount>—</strong></div>
                             <div class="small text-muted mb-2" data-shipping-meta>{{ __('Enter a supported city and choose a delivery method to calculate shipping.') }}</div>
-                            <div class="lc-summary-row"><span class="text-muted">{{ __('Tax') }}</span><strong>EGP {{ number_format($cart['tax'], 2) }}</strong></div>
+                            <div class="lc-summary-row"><span class="text-muted">{{ __('Tax') }}</span><strong data-quote-tax>EGP {{ number_format($cart['tax'], 2) }}</strong></div>
                             <div class="lc-summary-divider"></div>
                             <div class="lc-summary-row fs-5"><span class="fw-bold">{{ __('Total') }}</span><span class="fw-bold" data-shipping-total>EGP {{ number_format($cart['total'], 2) }}</span></div>
 
@@ -456,6 +453,8 @@ document.addEventListener('DOMContentLoaded', function () {
     const meta = form.querySelector('[data-shipping-meta]');
     const total = form.querySelector('[data-shipping-total]');
     const submit = form.querySelector('[data-shipping-submit]');
+    const quoteReference = form.querySelector('input[name="quote_reference"]');
+    const quoteLines = Array.from(form.querySelectorAll('[data-quote-line]'));
     const paymentMethodsAvailable = form.querySelector('input[name="payment_method"]') !== null;
     const token = form.querySelector('input[name="_token"]')?.value;
     const billingSame = form.querySelector('[data-billing-same]');
@@ -468,17 +467,24 @@ document.addEventListener('DOMContentLoaded', function () {
     let timer = null;
     let controller = null;
     let checkoutSubmitting = false;
+    let quoteGeneration = 0;
 
     const money = (value, currency) => currency + ' ' + Number(value || 0).toFixed(2);
 
     const invalidate = (message) => {
+        quoteGeneration++;
+        controller?.abort();
+        quoteReference.value = '';
         submit.disabled = true;
+        submit.setAttribute('aria-disabled', 'true');
         amount.textContent = '—';
         status.textContent = message || @json(__('Shipping quote is required before placing the order.'));
         meta.textContent = '';
     };
 
     const requestQuote = async () => {
+        invalidate(@json(__('Calculating shipping...')));
+        const generation = quoteGeneration;
         const methodValue = method?.value || '';
         const cityValue = city?.value.trim() || '';
         const countryValue = country?.value.trim() || '';
@@ -516,6 +522,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
             const payload = await response.json();
 
+            if (generation !== quoteGeneration) return;
             if (!response.ok) {
                 const errors = payload.errors || {};
                 const message = errors.shipping_city?.[0]
@@ -527,8 +534,33 @@ document.addEventListener('DOMContentLoaded', function () {
                 return;
             }
 
-            amount.textContent = money(payload.shipping, payload.currency || 'EGP');
-            total.textContent = money(payload.total, payload.currency || 'EGP');
+            const breakdown = payload.breakdown;
+            if (!payload.quote_reference || !breakdown || !Array.isArray(breakdown.lines)
+                || breakdown.lines.length !== quoteLines.length
+                || quoteLines.some(node => !breakdown.lines.some(line =>
+                    String(line.id) === node.dataset.quoteLine && String(line.product_id) === node.dataset.quoteProduct
+                    && String(line.variant_id ?? '') === node.dataset.quoteVariant && String(line.quantity) === node.dataset.quoteQuantity))) {
+                invalidate(@json(__('Your cart has changed. Reload checkout to review it.')));
+                return;
+            }
+
+            const currency = breakdown.currency;
+            quoteLines.forEach(node => {
+                const line = breakdown.lines.find(item => String(item.id) === node.dataset.quoteLine);
+                node.textContent = money(line.line_cents / 100, currency);
+            });
+            form.querySelector('[data-quote-subtotal]').textContent = money(breakdown.subtotal_cents / 100, currency);
+            form.querySelector('[data-quote-tax]').textContent = money(breakdown.tax_cents / 100, currency);
+            for (const kind of ['coupon', 'promotion']) {
+                const cents = breakdown[kind + '_cents'];
+                form.querySelector('[data-quote-' + kind + '-row]').classList.toggle('d-none', cents <= 0);
+                form.querySelector('[data-quote-' + kind + ']').textContent = '- ' + money(cents / 100, currency);
+                form.querySelector('[data-quote-' + kind + '-label]').textContent =
+                    (kind === 'coupon' ? breakdown.coupon_code : breakdown.promotion_label) || '';
+            }
+            amount.textContent = money(breakdown.shipping_cents / 100, currency);
+            total.textContent = money(breakdown.total_cents / 100, currency);
+            quoteReference.value = payload.quote_reference;
 
             const details = [];
             if (payload.zone_name) details.push(payload.zone_name);
@@ -541,18 +573,19 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             meta.textContent = details.join(' · ');
-            status.textContent = @json(__('Shipping quote confirmed.'));
+            status.textContent = @json(__('Review the current total before placing your order.'));
             if (!checkoutSubmitting && paymentMethodsAvailable) {
                 submit.disabled = false;
                 submit.setAttribute('aria-disabled', 'false');
             }
         } catch (error) {
-            if (error.name === 'AbortError') return;
+            if (error.name === 'AbortError' || generation !== quoteGeneration) return;
             invalidate(@json(__('Shipping could not be calculated. Try again.')));
         }
     };
 
     const scheduleQuote = () => {
+        invalidate(@json(__('Calculating shipping...')));
         clearTimeout(timer);
         timer = setTimeout(requestQuote, 350);
     };
@@ -628,6 +661,10 @@ document.addEventListener('DOMContentLoaded', function () {
 
     form.addEventListener('submit', function (event) {
         if (!paymentMethodsAvailable) {
+            event.preventDefault();
+            return;
+        }
+        if (!quoteReference.value) {
             event.preventDefault();
             return;
         }

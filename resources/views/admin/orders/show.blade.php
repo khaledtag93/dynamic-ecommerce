@@ -300,7 +300,7 @@
             <div class="admin-card-body">
                 <h4 class="mb-3">{{ __('Payment record') }}</h4>
                 @php
-                    $latestPayment = $order->payments->first();
+                    $latestPayment = $order->payments->reject(fn ($row) => filled(data_get($row->meta, 'paymob_reconciliation.original_payment_id')))->first();
                 @endphp
                 @if($latestPayment)
                     <div class="admin-summary-list mb-3">
