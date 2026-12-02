@@ -80,6 +80,60 @@ class CheckoutIdempotencyTest extends TestCase
         $this->assertSame(3, (int) $product->fresh()->quantity);
     }
 
+    public function test_checkout_rejects_stale_price_increase_before_financial_or_stock_mutation(): void
+    {
+        $this->assertStalePriceRejected(60);
+    }
+
+    public function test_checkout_rejects_stale_price_decrease_before_financial_or_stock_mutation(): void
+    {
+        $this->assertStalePriceRejected(40);
+    }
+
+    private function assertStalePriceRejected(int $newPrice): void
+    {
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        \Illuminate\Support\Facades\Notification::fake();
+
+        $user = User::factory()->create();
+        $product = $this->makeProduct(5);
+        $this->actingAs($user);
+        CartItem::query()->create([
+            'user_id' => $user->id,
+            'product_id' => $product->id,
+            'product_name' => $product->name,
+            'unit_price' => 50,
+            'quantity' => 2,
+            'meta' => ['product_slug' => $product->slug],
+        ]);
+        $product->update(['base_price' => $newPrice]);
+        $this->assertSame((float) $newPrice, $product->fresh()->current_price);
+
+        try {
+            app(CheckoutService::class)->place([
+                'customer_name' => 'Stale Price Test',
+                'customer_email' => 'stale-price@example.test',
+                'customer_phone' => '01000000000',
+                'shipping_address_line_1' => 'Test Street',
+                'shipping_city' => 'Cairo',
+                'shipping_country' => 'Egypt',
+                'billing_same_as_shipping' => true,
+                'payment_method' => Order::PAYMENT_METHOD_COD,
+                'delivery_method' => Order::DELIVERY_METHOD_PICKUP,
+            ], $user);
+        } catch (ValidationException $exception) {
+            // A stale price must fail before order creation, not silently reprice.
+            $this->assertNotEmpty($exception->errors());
+        }
+
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('order_items', 0);
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseCount('inventory_movements', 0);
+        $this->assertSame(5, (int) $product->fresh()->quantity);
+        $this->assertDatabaseHas('cart_items', ['user_id' => $user->id, 'product_id' => $product->id, 'quantity' => 2]);
+    }
+
     public function test_cart_summary_caps_stacked_discounts_to_exact_subtotal(): void
     {
         $couponService = Mockery::mock(CouponService::class);

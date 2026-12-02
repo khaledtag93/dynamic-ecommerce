@@ -87,20 +87,11 @@ class TwoActiveAccountSessionsHttpTest extends TestCase
         return [$a, $b, $this->browsers['B']['recaller']];
     }
 
-    private function observeExistingDevices(User $user, string $a, string $b): void
+    private function assertRevokedDevice(string $device, string $originalId): void
     {
-        foreach (['A' => $a, 'B' => $b] as $device => $originalId) {
-            $this->assertSame($originalId, $this->browsers[$device]['session']);
-            $response = $this->requestAs($device, 'get', route('account.index'));
-            $status = $response->getStatusCode();
-            $this->assertContains($status, [200, 302], 'Unexpected device response');
-            fwrite(STDERR, "C1B active server session {$device}: HTTP {$status}; originally {$originalId}\n");
-            if ($status === 200) {
-                $this->assertAuthenticatedAs($user);
-            } else {
-                $this->assertGuest();
-            }
-        }
+        $this->assertSame($originalId, $this->browsers[$device]['session']);
+        $this->requestAs($device, 'get', route('account.index'))->assertRedirect(route('login'));
+        $this->assertGuest();
     }
 
     private function rejectOldRecaller(string $cookie): void
@@ -126,7 +117,10 @@ class TwoActiveAccountSessionsHttpTest extends TestCase
         ])->assertRedirect()->assertSessionHasNoErrors();
 
         $this->assertTrue(Hash::check('profile-updated-password-123', $user->fresh()->password));
-        $this->observeExistingDevices($user, $a, $b);
+        $this->assertNotSame($a, $this->browsers['A']['session']);
+        $this->requestAs('A', 'get', route('account.index'))->assertOk();
+        $this->assertAuthenticatedAs($user);
+        $this->assertRevokedDevice('B', $b);
         $this->rejectOldRecaller($recaller);
     }
 
@@ -148,7 +142,10 @@ class TwoActiveAccountSessionsHttpTest extends TestCase
 
         $this->assertTrue(Hash::check('reset-updated-password-123', $user->fresh()->password));
         $this->assertFalse(Password::broker()->tokenExists($user, $token));
-        $this->observeExistingDevices($user, $a, $b);
+        $this->requestAs('R', 'get', route('account.index'))->assertOk();
+        $this->assertAuthenticatedAs($user);
+        $this->assertRevokedDevice('A', $a);
+        $this->assertRevokedDevice('B', $b);
         $this->rejectOldRecaller($recaller);
     }
 }

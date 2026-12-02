@@ -35,10 +35,11 @@ class ActiveTwoBrowserSessionLifecycleTest extends TestCase
 
         $this->assertTrue(Hash::check('profile-new-password-123', $user->fresh()->password));
 
-        // This is the current implementation's observable behavior, not an
-        // approval of a policy to keep every pre-existing device signed in.
-        $this->assertAuthenticatedSession($browserB, $user);
-        $this->assertAuthenticatedSession($browserA, $user);
+        $rotatedId = session()->getId();
+        $this->assertNotSame($browserA, $rotatedId);
+        $this->assertAuthenticatedSession($rotatedId, $user);
+        $this->assertRevokedSession($browserB);
+        $this->assertRevokedSession($browserA);
     }
 
     public function test_two_existing_authenticated_sessions_after_http_password_reset(): void
@@ -71,11 +72,9 @@ class ActiveTwoBrowserSessionLifecycleTest extends TestCase
         $this->assertTrue(Hash::check('reset-new-password-123', $user->fresh()->password));
         $this->assertFalse(Password::broker()->tokenExists($user, $token));
 
-        // Laravel UI's password-reset path rotates the recaller token, but
-        // without auth.session the two *stored server sessions* survive.
-        $this->assertAuthenticatedSession($browserB, $user);
-        $this->assertAuthenticatedSession($browserA, $user);
         $this->assertAuthenticatedSession($resetBrowserId, $user);
+        $this->assertRevokedSession($browserB);
+        $this->assertRevokedSession($browserA);
     }
 
     /** @return array{0: string, 1: string} */
@@ -118,6 +117,13 @@ class ActiveTwoBrowserSessionLifecycleTest extends TestCase
         $this->assertAuthenticatedAs($user);
         $this->assertFalse(Auth::guard('web')->viaRemember(), 'Session login must not be confused with recaller login.');
         $this->assertSame($id, session()->getId());
+    }
+
+    private function assertRevokedSession(string $id): void
+    {
+        $this->switchToBrowser($id);
+        $this->get(route('account.index'))->assertRedirect(route('login'));
+        $this->assertGuest();
     }
 
     private function switchToBrowser(string $id): void
