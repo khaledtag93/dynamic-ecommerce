@@ -168,7 +168,11 @@ class CoreCorrectnessPolicyTest extends TestCase
         $form = Livewire::test(ProductForm::class, ['productId' => $product->id]);
         $this->assertSame('0', $form->get('variants')[1]['status']);
         $this->assertSame('1', $form->get('variants')[0]['status']);
-        $this->assertMatchesRegularExpression('/wire:model="variants\.1\.status"[^>]*>\s*<option[^>]*value="1"[^>]*>.*?<\/option>\s*<option[^>]*value="0"[^>]*selected/s', $form->html());
+        // The editor initially renders the first variant only; expand the
+        // inactive variant through the same action used by its Expand button.
+        $form->call('toggleVariant', 1)->assertSet('variantExpanded.1', true);
+        $this->assertSame('0', $form->get('variants')[1]['status']);
+        $this->assertMatchesRegularExpression('/wire:model="variants\.1\.status"[^>]*>\s*<option\s+value="1"\s*>[^<]*<\/option>\s*<option\s+value="0"\s+selected(?:="selected")?\s*>/s', $form->html());
         $form->call('save')->assertHasNoErrors();
         $this->assertTrue((bool) $active->fresh()->status);
         $this->assertFalse((bool) $inactive->fresh()->status);
