@@ -14,7 +14,7 @@ function auditEventClass(string $name):?string {
  return null;
 }
 function auditSafeProtocol(string $name):bool {
- return in_array($name,['statement/com/Close stmt','statement/com/Quit','statement/com/Connect','statement/com/Ping','statement/com/Init DB','statement/com/Set option','statement/com/Set option','statement/com/Statistics'],true);
+ return in_array($name,['statement/com/Close stmt','statement/com/Quit','statement/com/Connect','statement/com/Ping','statement/com/Init DB','statement/com/Set option','statement/com/Statistics'],true);
 }
 // Lex only outside literals, reject comments and multi-statements; no values returned.
 function auditLex(string $sql):string {
@@ -122,7 +122,7 @@ function auditComplete(PDO $p,array $base,array $tables):array {
  $x=auditSnapshot($p);$meta=$x['meta'][0];$self=(string)$meta['cid'];
  ck($meta['server']===$base['server']&&(int)$meta['autocommit']===1&&(int)$meta['log']===1&&$meta['output']==='TABLE'&&$meta['hook']===$hook,'AUDIT_EFFECTIVE_SERVER');
  ck((int)$meta['capacity']===100000&&(int)$meta['history_count']<100000&&(int)$meta['consumers']===2,'AUDIT_HISTORY_CAPACITY');
- $map=[];$tids=[];foreach($x['map']??[] as $r){$cid=(string)$r['cid'];$tid=(string)$r['tid'];ck((int)$cid>$base['anchor']&&(int)$cid<=$base['anchor']+512&&(int)$tid>0&&!isset($map[$cid],$tids[$tid])&&in_array($r['actor'],['writer','reader','observer','probe'],true),'AUDIT_REGISTRY');$map[$cid]=['tid'=>$tid,'actor'=>$r['actor']];$tids[$tid]=$cid;}
+ $map=[];$tids=[];foreach($x['map']??[] as $r){$cid=(string)$r['cid'];$tid=(string)$r['tid'];ck((int)$cid>$base['anchor']&&(int)$cid<=$base['anchor']+512&&(int)$tid>0&&!isset($map[$cid])&&!isset($tids[$tid])&&in_array($r['actor'],['writer','reader','observer','probe'],true),'AUDIT_REGISTRY');$map[$cid]=['tid'=>$tid,'actor'=>$r['actor']];$tids[$tid]=$cid;}
  ck(count($map)>0&&count($map)<=512&&($map[$self]['actor']??null)==='observer','AUDIT_REGISTRY_CAP');
  foreach($x['live']??[] as $r){$id=(string)$r['cid'];ck(isset($map[$id])&&$map[$id]['tid']===(string)$r['tid']&&$map[$id]['actor']===auditActor($r['user'])&&$r['instrumented']==='YES'&&$r['history']==='YES','AUDIT_LIVE_MAPPING');}
  $logs=[];foreach($x['log']??[] as $r){$cid=(string)$r['cid'];ck(isset($map[$cid]),'AUDIT_UNREGISTERED_LOG_CONNECTION');$logs[$cid][]=$r;}
@@ -169,7 +169,7 @@ function auditComplete(PDO $p,array $base,array $tables):array {
   $j=0;$prepared=[];$rollback=0;
   foreach($events as $r){
    $eventKey=$cid.':'.$r['id'];$cl=$r['class'];$expectedDb=$m['actor']==='probe'?$s:$db;
-   if($cl==='P'&&$r['errno']!==0){
+   if($cl==='P'&&($r['errno']!==0||$r['errors']!==0)){
     // Deliberately scoped one known synthetic, read-only failed PREPARE only.
     ck((string)$cid===$probeFailed&&(string)$m['tid']===(string)($probeIds['failed_prepare'][1]??'')&&$r['errno']===1054&&$r['affected']===0&&$r['errors']===1&&++$failedPrepare===1,'AUDIT_FAILED_PREPARE_MANDATORY_STOP');
     ck($r['schema']===$expectedDb,'AUDIT_FAILED_PREPARE_SCHEMA');
@@ -197,7 +197,7 @@ function auditComplete(PDO $p,array $base,array $tables):array {
  $success=(string)$probeIds['success'][0];$failure=(string)$probeIds['failure'][0];
  ck(count($probeOut)===2&&($map[$success]['tid']??null)===(string)$probeIds['success'][1]&&($map[$failure]['tid']??null)===(string)$probeIds['failure'][1],'AUDIT_PROBE_IDENTITY');
  ck(($probeOut[$success]??[])===[['table'=>'probe_rows','verb'=>'update','affected'=>1,'errno'=>0]]&&($probeOut[$failure]??[])===[['table'=>'probe_rows','verb'=>'update','affected'=>0,'errno'=>3819]],'AUDIT_PROBE_OUTCOMES');
- $pr=$x['probe']??[];usort($pr,fn($a,$b)=>(int)$a['id']<=>(int)$b['id']);ck($pr===[['id'=>1,'value'=>0],['id'=>2,'value'=>0]],'AUDIT_PROBE_COMMITTED_STATE');
+ $pr=array_map(fn($r)=>['id'=>(int)$r['id'],'value'=>(int)$r['value']],$x['probe']??[]);usort($pr,fn($a,$b)=>$a['id']<=>$b['id']);ck($pr===[['id'=>1,'value'=>0],['id'=>2,'value'=>0]],'AUDIT_PROBE_COMMITTED_STATE');
  foreach($p->query("SHOW GLOBAL STATUS LIKE 'Performance_schema%lost'")->fetchAll(PDO::FETCH_NUM) as $r)ck((int)$r[1]===0,'AUDIT_INSTRUMENTATION_LOST');
  echo 'DETERMINISTIC_STATEMENT_COVERAGE=PASS registry_rows='.count($map).' events='.$total.' executed_dml='.count($mut).' synthetic_failed_prepare_detected='.$failedPrepare.' probe_rollback_and_error=PASS'.PHP_EOL;
  return ['mutations'=>$mut,'events'=>$seen,'summary'=>$actual,'commands'=>$commands];
