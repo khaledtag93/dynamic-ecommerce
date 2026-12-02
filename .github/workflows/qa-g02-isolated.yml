@@ -1,0 +1,129 @@
+name: G02 isolated runtime - infrastructure probe only
+
+on:
+  push:
+    branches:
+      - qa-g02-isolated-harness
+    paths:
+      - .github/workflows/qa-g02-isolated.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-g02-isolated-harness
+  cancel-in-progress: false
+
+jobs:
+  infrastructure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact source and disposable runner infrastructure (no application boot)
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          suffix="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          net="qa-g02-$suffix"
+          db="qa-g02-mysql-$suffix"
+          worker="qa-g02-worker-$suffix"
+          vol="qa-g02-data-$suffix"
+          work="$(mktemp -d)"
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            set +e
+            docker rm -f "$worker" "$db" >/dev/null 2>&1
+            docker volume rm "$vol" >/dev/null 2>&1
+            docker network rm "$net" >/dev/null 2>&1
+            rm -rf -- "$work"
+            for c in "$worker" "$db"; do
+              if docker container inspect "$c" >/dev/null 2>&1; then rc=1; fi
+            done
+            if docker volume inspect "$vol" >/dev/null 2>&1; then rc=1; fi
+            if docker network inspect "$net" >/dev/null 2>&1; then rc=1; fi
+            if [ "$rc" = 0 ]; then echo 'CLEANUP=PASS'; else echo 'PROBE_OR_CLEANUP=FAIL'; fi
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          test "$GITHUB_REPOSITORY" = khaledtag93/dynamic-ecommerce
+          test "$GITHUB_REF" = refs/heads/qa-g02-isolated-harness
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          echo 'STANDARD_GITHUB_HOSTED_RUNNER=PASS'
+          docker version --format '{{.Server.Version}}'
+          git init -q "$work/app"
+          git -C "$work/app" remote add origin https://github.com/khaledtag93/dynamic-ecommerce.git
+          GIT_TERMINAL_PROMPT=0 git -C "$work/app" -c credential.helper= fetch -q --depth=1 origin 461eb103aca28ff12e3f2a7f9c7093fad49ece84
+          git -C "$work/app" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$work/app" rev-parse HEAD)" = 461eb103aca28ff12e3f2a7f9c7093fad49ece84
+          test -z "$(git -C "$work/app" status --porcelain)"
+          git -C "$work/app" ls-files --error-unmatch composer.lock package-lock.json >/dev/null
+          (cd "$work/app"; sha256sum composer.lock package-lock.json)
+          echo 'EXACT_SOURCE_AND_LOCK_IDENTITY=PASS'
+          docker pull mysql:8.0
+          docker pull php:8.3-cli
+          mysql_image="$(docker image inspect mysql:8.0 --format '{{index .RepoDigests 0}}')"
+          php_image="$(docker image inspect php:8.3-cli --format '{{index .RepoDigests 0}}')"
+          printf 'MYSQL_IMAGE=%s\nPHP_IMAGE=%s\n' "$mysql_image" "$php_image"
+          docker network create --internal --ipv6=false --opt com.docker.network.bridge.gateway_mode_ipv4=isolated "$net" >/dev/null
+          test "$(docker network inspect "$net" --format '{{.Internal}} {{.EnableIPv6}}')" = 'true false'
+          test "$(docker network inspect "$net" --format '{{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}')" = isolated
+          bridge="br-$(docker network inspect "$net" --format '{{.Id}}' | cut -c1-12)"
+          test -z "$(ip -4 -o addr show dev "$bridge")"
+          docker run --rm --network "$net" --cap-drop ALL --security-opt no-new-privileges "$php_image" php -r '$r=file("/proc/net/route");foreach(array_slice($r,1) as $l){$f=preg_split("/\\s+/",trim($l));if($f[1]==="00000000"){exit(1);}} echo "NO_IPV4_DEFAULT_ROUTE=PASS\n";'
+          echo 'INTERNAL_ISOLATED_BRIDGE_NO_HOST_IPV4=PASS'
+          export MYSQL_ROOT_PASSWORD="$(openssl rand -hex 24)"
+          export MYSQL_PASSWORD="$(openssl rand -hex 24)"
+          export MYSQL_DATABASE="dynamic_g02_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          export MYSQL_USER=qa_g02
+          export MYSQL_PWD="$MYSQL_PASSWORD"
+          docker volume create "$vol" >/dev/null
+          docker run -d --name "$db" --network "$net" --network-alias mysql --dns 127.0.0.1 \
+            --mount "type=volume,source=$vol,target=/var/lib/mysql" \
+            -e MYSQL_ROOT_PASSWORD -e MYSQL_PASSWORD -e MYSQL_DATABASE -e MYSQL_USER "$mysql_image" >/dev/null
+          test "$(docker inspect "$db" --format '{{json .HostConfig.PortBindings}}')" = '{}'
+          query() {
+            docker run --rm --network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges -e MYSQL_PWD "$mysql_image" \
+              mysql --protocol=TCP -hmysql -uqa_g02 -D "$MYSQL_DATABASE" -N -B --connect-timeout=3 -e "$1"
+          }
+          ready=0
+          for i in $(seq 1 30); do
+            if query 'SELECT 1' > /dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          query 'SELECT VERSION(), @@default_storage_engine, DATABASE()' > "$work/db.tsv"
+          python3 -c 'import sys; v,e,d=open(sys.argv[1]).read().strip().split("\t"); assert v.startswith("8.0.") and e=="InnoDB" and d.startswith("dynamic_g02_"); print("MYSQL="+v+" INNODB=PASS DEDICATED_DB=PASS")' "$work/db.tsv"
+          stmt='SET SESSION TRANSACTION READ ONLY; START TRANSACTION; SELECT CONNECTION_ID(), @@server_uuid, UNIX_TIMESTAMP(NOW(6)), SLEEP(3), UNIX_TIMESTAMP(SYSDATE(6)); COMMIT;'
+          query "$stmt" > "$work/a.tsv" & pa=$!
+          query "$stmt" > "$work/b.tsv" & pb=$!
+          query 'SELECT CONNECTION_ID(), @@server_uuid' > "$work/c.tsv"
+          wait "$pa"
+          wait "$pb"
+          python3 -c 'import sys; a,b,c=[open(x).read().strip().split("\t") for x in sys.argv[1:]]; assert len({a[0],b[0],c[0]})==3 and a[1]==b[1]==c[1]; assert a[3]==b[3]=="0"; assert max(float(a[2]),float(b[2]))<min(float(a[4]),float(b[4])); print("THREE_DISTINCT_MYSQL_CONNECTIONS=PASS OVERLAPPING_READONLY_TRANSACTIONS=PASS")' "$work/a.tsv" "$work/b.tsv" "$work/c.tsv"
+          unset MYSQL_ROOT_PASSWORD MYSQL_PASSWORD MYSQL_PWD
+          mkdir "$work/probe"
+          chmod 755 "$work/probe"
+          cat > "$work/probe/index.php" <<'PHP'
+          <?php
+          $start=microtime(true); sleep(3);
+          echo json_encode([getmypid(),$start,microtime(true)]);
+          PHP
+          chmod 644 "$work/probe/index.php"
+          docker run -d --name "$worker" --network "$net" --network-alias worker --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges \
+            -e PHP_CLI_SERVER_WORKERS=4 --mount "type=bind,source=$work/probe,target=/probe,readonly" \
+            "$php_image" php -S 0.0.0.0:8080 -t /probe >/dev/null
+          test "$(docker inspect "$worker" --format '{{json .HostConfig.PortBindings}}')" = '{}'
+          docker exec "$worker" php -r 'echo "PHP=".PHP_VERSION."\n";if(PHP_MAJOR_VERSION!==8||PHP_MINOR_VERSION!==3)exit(1);'
+          sleep 2
+          request() {
+            docker run --rm --network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges "$php_image" php -r '$s=file_get_contents("http://worker:8080/",false,stream_context_create(["http"=>["timeout"=>10]]));if($s===false)exit(1);echo $s;'
+          }
+          request > "$work/wa.json" & wa=$!
+          request > "$work/wb.json" & wb=$!
+          wait "$wa"
+          wait "$wb"
+          python3 -c 'import json,sys; a,b=[json.load(open(x)) for x in sys.argv[1:]]; assert a[0]!=b[0] and max(a[1],b[1])<min(a[2],b[2]); print("PHP_CONCURRENT_INFRASTRUCTURE_WORKERS=PASS")' "$work/wa.json" "$work/wb.json"
+          echo 'NO_APPLICATION_BOOT_NO_FIXTURES_NO_COMMERCE_NO_PROVIDER_CALLS'
+          echo 'INFRASTRUCTURE_PROBE=PASS'
