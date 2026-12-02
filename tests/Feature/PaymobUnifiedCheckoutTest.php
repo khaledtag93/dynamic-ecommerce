@@ -151,25 +151,140 @@ class PaymobUnifiedCheckoutTest extends TestCase
         $this->assertArrayNotHasKey('payment_token', $meta);
     }
 
-    public function test_paymob_callback_exposes_cumulative_provider_refund_amount(): void
+    public function test_paymob_callback_does_not_trust_unsigned_cumulative_refund_amount(): void
     {
-        $order = $this->makeOnlineOrder(100);
-        $payment = $this->makePayment($order);
-        $payment->update(['transaction_reference' => '265715299']);
+        $payment = $this->makeCallbackPayment();
+        $payload = $this->signedCallback(['is_refunded' => true]);
+        foreach ([4000, 9000] as $unsignedAmount) {
+            $result = app(PaymobGatewayService::class)->handleCallback($payload + ['refunded_amount_cents' => $unsignedAmount]);
+            $this->assertTrue($result['valid']);
+            $this->assertTrue($result['provider_refunded']);
+            $this->assertNull($result['provider_refunded_amount_cents']);
+            $this->assertSame($payment->id, $result['payment']->id);
+        }
+    }
 
-        $createdAt = '2026-09-29T16:00:00.000000+00:00';
-        $payload = [
+    public function test_paymob_callback_does_not_trust_unsigned_paid_status(): void
+    {
+        $payment = $this->makeCallbackPayment();
+        $payload = $this->signedCallback(['success' => false]);
+        $result = app(PaymobGatewayService::class)->handleCallback($payload + ['is_paid' => true]);
+        $this->assertTrue($result['valid']);
+        $this->assertFalse($result['success']);
+        $this->assertSame($payment->id, $result['payment']->id);
+        $this->assertSame(Payment::STATUS_PENDING, $payment->fresh()->status);
+    }
+
+    public function test_paymob_signed_flat_and_nested_callbacks_use_the_same_authoritative_fields(): void
+    {
+        $payment = $this->makeCallbackPayment();
+        $flat = $this->signedCallback();
+        $nested = $flat;
+        $nested['order'] = ['id' => $flat['order']];
+        $nested['source_data'] = [
+            'pan' => $flat['source_data.pan'],
+            'sub_type' => $flat['source_data.sub_type'],
+            'type' => $flat['source_data.type'],
+        ];
+        unset($nested['hmac'], $nested['source_data.pan'], $nested['source_data.sub_type'], $nested['source_data.type']);
+        foreach ([$flat, ['obj' => $nested, 'hmac' => $flat['hmac']]] as $payload) {
+            $result = app(PaymobGatewayService::class)->handleCallback($payload);
+            $this->assertTrue($result['valid']);
+            $this->assertTrue($result['success']);
+            $this->assertSame($payment->id, $result['payment']->id);
+        }
+    }
+
+    public function test_paymob_callback_resolves_matching_payment_not_newest_payment(): void
+    {
+        $payment = $this->makeCallbackPayment();
+        $this->makePayment($payment->order)->update(['meta' => ['paymob_order_id' => '265715300']]);
+        $result = app(PaymobGatewayService::class)->handleCallback($this->signedCallback());
+        $this->assertTrue($result['valid']);
+        $this->assertSame($payment->id, $result['payment']->id);
+    }
+
+    public function test_paymob_callback_rejects_ambiguous_provider_order_and_unsigned_merchant_fallback(): void
+    {
+        $payment = $this->makeCallbackPayment();
+        $duplicate = $this->makePayment($this->makeOnlineOrder(100));
+        $duplicate->update(['meta' => ['paymob_order_id' => '265715299']]);
+        $gateway = app(PaymobGatewayService::class);
+        $result = $gateway->handleCallback($this->signedCallback());
+        $this->assertFalse($result['valid']);
+        $this->assertNull($result['payment']);
+        $result = $gateway->handleCallback($this->signedCallback(['order' => 265715399]) + [
+            'merchant_order_id' => (string) $payment->order_id,
+        ]);
+        $this->assertFalse($result['valid']);
+        $this->assertNull($result['payment']);
+    }
+
+    public function test_paymob_callback_rejects_missing_or_conflicting_signed_fields(): void
+    {
+        $this->makeCallbackPayment();
+        $gateway = app(PaymobGatewayService::class);
+        $payload = $this->signedCallback();
+        unset($payload['success']);
+        $this->assertFalse($gateway->handleCallback($payload)['valid']);
+        $payload = $this->signedCallback() + ['order_id' => 265715300];
+        $result = $gateway->handleCallback($payload);
+        $this->assertFalse($result['valid']);
+        $this->assertNull($result['payment']);
+    }
+
+    public function test_paymob_callback_identity_is_rechecked_before_locked_financial_mutation(): void
+    {
+        $payment = $this->makeCallbackPayment();
+        $result = app(PaymobGatewayService::class)->handleCallback($this->signedCallback(['is_refunded' => true]));
+        $this->assertTrue($result['valid']);
+
+        // Simulate a newer provider order identity appearing between parsing
+        // and transition, without sending a request to the provider.
+        $payment->update(['meta' => ['paymob_order_id' => '265715300']]);
+        $beforePayment = $payment->fresh()->getAttributes();
+        $beforeOrder = $payment->order->fresh()->getAttributes();
+        try {
+            app(PaymentService::class)->markAsFailed($payment, [
+                'paymob_callback_identity' => $result['callback_identity'],
+                'transaction_id' => $result['transaction_id'],
+                'provider_refunded' => true,
+                'provider_status' => 'refunded',
+            ]);
+            $this->fail('Stale callback identity must not mutate payment or reversal evidence.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->assertArrayHasKey('payment', $exception->errors());
+        }
+
+        $this->assertSame($beforePayment, $payment->fresh()->getAttributes());
+        $this->assertSame($beforeOrder, $payment->order->fresh()->getAttributes());
+        $this->assertDatabaseCount('order_refunds', 0);
+    }
+
+    private function makeCallbackPayment(): Payment
+    {
+        $payment = $this->makePayment($this->makeOnlineOrder(100));
+        $payment->update([
+            'transaction_reference' => '265715299',
+            'meta' => ['paymob_order_id' => '265715299'],
+        ]);
+        return $payment;
+    }
+
+    private function signedCallback(array $overrides = []): array
+    {
+        $payload = array_replace([
             'amount_cents' => 10000,
-            'created_at' => $createdAt,
+            'created_at' => '2026-09-29T16:00:00.000000+00:00',
             'currency' => 'EGP',
             'error_occured' => false,
             'has_parent_transaction' => false,
-            'id' => 'PAYMOB-REFUND-AMOUNT-001',
+            'id' => 'PAYMOB-SYNTHETIC-TXN-001',
             'integration_id' => 4345907,
             'is_3d_secure' => true,
             'is_auth' => false,
             'is_capture' => false,
-            'is_refunded' => true,
+            'is_refunded' => false,
             'is_standalone_payment' => true,
             'is_voided' => false,
             'order' => 265715299,
@@ -179,38 +294,12 @@ class PaymobUnifiedCheckoutTest extends TestCase
             'source_data.sub_type' => 'MasterCard',
             'source_data.type' => 'card',
             'success' => true,
-            'refunded_amount_cents' => 4000,
-        ];
-
-        $payload['hmac'] = hash_hmac('sha512', implode('', [
-            '10000',
-            $createdAt,
-            'EGP',
-            'false',
-            'false',
-            'PAYMOB-REFUND-AMOUNT-001',
-            '4345907',
-            'true',
-            'false',
-            'false',
-            'true',
-            'true',
-            'false',
-            '265715299',
-            '123',
-            'false',
-            '1234',
-            'MasterCard',
-            'card',
-            'true',
-        ]), 'test-hmac-secret');
-
-        $result = app(PaymobGatewayService::class)->handleCallback($payload);
-
-        $this->assertTrue($result['valid']);
-        $this->assertTrue($result['provider_refunded']);
-        $this->assertSame(4000, $result['provider_refunded_amount_cents']);
-        $this->assertSame($payment->id, $result['payment']->id);
+        ], $overrides);
+        $payload['hmac'] = hash_hmac('sha512', implode('', array_map(
+            static fn ($value) => is_bool($value) ? ($value ? 'true' : 'false') : (string) $value,
+            $payload
+        )), 'test-hmac-secret');
+        return $payload;
     }
 
     public function test_provider_refund_callback_never_marks_pending_payment_as_paid_even_when_provider_success_is_true(): void
