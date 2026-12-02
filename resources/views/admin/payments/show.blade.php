@@ -47,7 +47,7 @@
                     @foreach([
                         'transaction_id' => __('Paymob transaction id'),
                         'provider_order_id' => __('Paymob order id'),
-                        'integration_id' => __('Integration ID'),
+                        'integration_id' => __('Paymob integration ID'),
                         'provider_owner_id' => __('Provider owner ID'),
                         'currency' => __('Currency'),
                         'amount_cents' => __('Amount in minor units'),
