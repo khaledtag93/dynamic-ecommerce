@@ -773,6 +773,121 @@ class PaymobUnifiedCheckoutTest extends TestCase
             ->assertOk()->assertSee('TX-REVIEW-REQUIRED')->assertSee('EGP 100.00');
     }
 
+    private function duplicateCaptureFixture(): array
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://accept.paymob.com/v1/intention/' => Http::response([
+                'id' => 'pi_finance_review', 'intention_order_id' => 265715421,
+                'client_secret' => 'fake-finance-review',
+            ], 201),
+        ]);
+        $order = $this->makeOnlineOrder(100);
+        $payment = $this->makePayment($order);
+        app(PaymobGatewayService::class)->checkoutUrl($order, $payment);
+        $order->update(['status' => Order::STATUS_CANCELLED]);
+        $this->postJson(route('payments.paymob.callback'), $this->signedCallback([
+            'order' => 265715421, 'id' => 'TX-FINANCE-ORIGINAL',
+        ]))->assertOk();
+        $this->postJson(route('payments.paymob.callback'), $this->signedCallback([
+            'order' => 265715421, 'id' => 'TX-FINANCE-EXCESS',
+        ]))->assertOk();
+        $this->assertSame(Payment::STATUS_PAID, $payment->fresh()->status);
+        $this->assertTrue(data_get($payment->fresh()->meta, 'paymob_attempts.needs_attention'));
+        $this->assertSame(1, $order->payments()->count());
+
+        return [$order->fresh(), $payment->fresh(), [
+            'transaction_id' => 'TX-FINANCE-EXCESS',
+            'provider_order_id' => '265715421',
+            'integration_id' => '4345907',
+            'amount_cents' => '10000',
+            'currency' => 'EGP',
+            'merchant_account_reference' => 'synthetic-merchant',
+            'evidence_reference' => 'synthetic-capture-statement-001',
+            'verified' => true,
+        ]];
+    }
+
+    public function test_verified_duplicate_capture_posts_once_without_changing_original_or_order_lifecycle(): void
+    {
+        [$order, $payment, $capture] = $this->duplicateCaptureFixture();
+        $actor = $this->createSuperAdmin();
+        $url = '/admin/payments/'.$payment->id.'/reconciliation/capture';
+        $this->actingAs($actor)->postJson($url, $capture)->assertOk();
+        $this->postJson($url, $capture)->assertOk();
+        $extra = $order->payments()->where('id', '!=', $payment->id)->sole();
+        $this->assertSame(Payment::STATUS_PAID, $extra->status);
+        $this->assertSame('TX-FINANCE-EXCESS', $extra->transaction_reference);
+        $this->assertSame('100.00', $extra->amount);
+        $this->assertSame((string) $payment->id, data_get($extra->meta, 'paymob_reconciliation.original_payment_id'));
+        $this->assertNull(data_get($extra->meta, 'paymob_order_id'));
+        $this->assertSame($actor->id, data_get($extra->meta, 'paymob_reconciliation.verified_by'));
+        $this->assertSame('TX-FINANCE-ORIGINAL', $payment->fresh()->transaction_reference);
+        $this->assertSame(Payment::STATUS_PAID, $payment->fresh()->status);
+        $this->assertSame(Order::STATUS_CANCELLED, $order->fresh()->status);
+        $this->assertSame(200.0, $order->fresh()->refundable_balance);
+        $this->assertTrue(data_get($payment->fresh()->meta, 'paymob_attempts.needs_attention'));
+        $this->assertDatabaseCount('order_refunds', 0);
+        Http::assertSentCount(1);
+    }
+
+    public function test_reconciliation_requires_authorization_independent_attestation_and_matching_evidence(): void
+    {
+        [$order, $payment, $capture] = $this->duplicateCaptureFixture();
+        $url = '/admin/payments/'.$payment->id.'/reconciliation/capture';
+        $this->actingAs(User::factory()->create())->postJson($url, $capture)->assertForbidden();
+        $this->actingAs($this->createSuperAdmin());
+        $this->postJson($url, array_replace($capture, ['verified' => false]))->assertUnprocessable();
+        $this->postJson($url, array_replace($capture, ['amount_cents' => '10001']))->assertUnprocessable();
+        $this->postJson($url, array_replace($capture, ['transaction_id' => 'TX-FINANCE-ORIGINAL']))->assertUnprocessable();
+        $this->assertSame(1, $order->payments()->count());
+        $this->assertDatabaseCount('order_refunds', 0);
+        Http::assertSentCount(1);
+    }
+
+    public function test_verified_excess_refund_is_transaction_specific_partial_capped_and_idempotent(): void
+    {
+        [$order, $payment, $capture] = $this->duplicateCaptureFixture();
+        $this->actingAs($this->createSuperAdmin());
+        $base = '/admin/payments/'.$payment->id.'/reconciliation/';
+        $this->postJson($base.'capture', $capture)->assertOk();
+        $extra = $order->payments()->where('id', '!=', $payment->id)->sole();
+        $refund = array_replace($capture, [
+            'refund_transaction_id' => 'RF-FINANCE-001',
+            'amount_cents' => '4000',
+            'evidence_reference' => 'synthetic-refund-statement-001',
+        ]);
+        $this->postJson($base.'refund', $refund)->assertOk();
+        $this->postJson($base.'refund', $refund)->assertOk();
+        $this->assertSame(Payment::STATUS_PAID, $extra->fresh()->status);
+        $this->assertTrue(data_get($payment->fresh()->meta, 'paymob_attempts.needs_attention'));
+        $this->assertSame(1, $order->refunds()->count());
+        $first = $order->refunds()->sole();
+        $this->assertSame('payment_excess', data_get($first->allocation, 'scope'));
+        $this->assertSame('40.00', data_get($first->allocation, 'payment_excess_amount'));
+        $this->assertSame('RF-FINANCE-001', data_get($first->allocation, 'paymob_reconciliation.refund_transaction_id'));
+        $this->postJson($base.'refund', array_replace($refund, ['amount_cents' => '4001']))->assertUnprocessable();
+        $this->postJson($base.'refund', array_replace($refund, [
+            'refund_transaction_id' => 'RF-FINANCE-002', 'amount_cents' => '6001',
+        ]))->assertUnprocessable();
+        $this->postJson($base.'refund', array_replace($refund, [
+            'refund_transaction_id' => 'RF-FINANCE-002', 'amount_cents' => '6000',
+            'evidence_reference' => 'synthetic-refund-statement-002',
+        ]))->assertOk();
+        $this->assertSame(Payment::STATUS_REFUNDED, $extra->fresh()->status);
+        $this->assertSame(Payment::STATUS_PAID, $payment->fresh()->status);
+        $this->assertFalse(data_get($payment->fresh()->meta, 'paymob_attempts.needs_attention'));
+        $this->assertSame(Order::STATUS_CANCELLED, $order->fresh()->status);
+        $this->assertSame(100.0, (float) $order->fresh()->refund_total);
+        $this->assertSame(0.0, (float) $order->fresh()->commercial_refund_total);
+        $this->assertSame(100.0, $order->fresh()->refundable_balance);
+        $this->assertSame(2, $order->refunds()->count());
+        app(PaymentService::class)->syncOrderPaymentStatus($order->fresh());
+        $this->assertSame(Order::PAYMENT_STATUS_PARTIALLY_REFUNDED, $order->fresh()->payment_status);
+        $this->assertSame(Payment::STATUS_PAID, $payment->fresh()->status);
+        Http::assertSentCount(1);
+    }
+
     private function makeOnlineOrder(float $grandTotal): Order
     {
         return Order::query()->create([
