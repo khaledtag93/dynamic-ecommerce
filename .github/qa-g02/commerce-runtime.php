@@ -4,6 +4,20 @@ require_once '/app/vendor/autoload.php';
 require_once __DIR__.'/commerce-observer.php';
 require_once __DIR__.'/commerce-scenarios.php';
 
+function g02Stage(string $stage): void {
+    $GLOBALS['g02_stage']=$stage;
+    echo 'G02_STAGE='.$stage.PHP_EOL;
+}
+function g02ReadJson(string $path,string $label): array {
+    ck(is_file($path)&&is_readable($path),$label.'_READABLE');
+    $raw=file_get_contents($path);
+    ck(is_string($raw)&&strlen($raw)>0&&strlen($raw)<=131072,$label.'_READ');
+    $value=json_decode($raw,true,512,JSON_THROW_ON_ERROR);
+    ck(is_array($value),$label.'_JSON_ARRAY');
+    echo $label.'_READABILITY=PASS'.PHP_EOL;
+    return $value;
+}
+
 final class G02Runtime {
     use G02Scenarios;
     public array $plan,$manifest,$s,$baseline;
@@ -13,15 +27,21 @@ final class G02Runtime {
     public function __construct(array $p,array $m){
         $this->plan=$p;$this->manifest=$m;
         ck($p['status']==='PREPARED_NOT_AUTHORIZED_TO_EXECUTE'&&$p['application_sha']==='461eb103aca28ff12e3f2a7f9c7093fad49ece84'&&$p['origin']==='http://app:8080','PLAN_IDENTITY');
-        ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7358120489'&&getenv('QA_RUN_ATTEMPT')==='1','OWNER_SCOPE');
+        ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7358585466'&&getenv('QA_RUN_ATTEMPT')==='1','OWNER_SCOPE');
         ck(strlen((string)getenv('QA_FIXTURE_PASSWORD_KEY'))>=48,'FIXTURE_KEY');
+        g02Stage('OBSERVER_CONNECT');
         $this->observer=conn('observer');
+        g02Stage('BASELINE_SNAPSHOT');
         $this->s=g02ReadOnlySnapshot();$this->baseline=$this->s;$this->validateBaseline();
+        g02Stage('OBSERVER_LOCK_PROBE');
         probeObserver((int)$m['products']['S']['product_id']);
+        g02Stage('OBSERVER_POST_PROBE_SNAPSHOT');
         $after=g02ReadOnlySnapshot();ck(snapshotDelta($this->s,$after)===[],'PROBE_MUTATED_DB');$this->s=$after;
+        g02Stage('STATEMENT_VISIBILITY');
         $this->hist=mutationHistory($this->observer);$this->counters=mutationCounters($this->observer);
         ck(count(array_filter($this->hist,fn($r)=>$r['table']==='products'&&$r['verb']==='insert'&&$r['affected']===1))===5,'MUTATION_VISIBILITY_PROBE');
         ck(($this->counters['insert']??0)>=5,'ACCOUNT_MUTATION_COUNTER_PROBE');
+        g02Stage('HTTP_HANDLES');
         foreach(['A','B','O'] as $a){$h=curl_init();ck($h!==false,'CURL_HANDLE');curl_setopt_array($h,[CURLOPT_COOKIEFILE=>'',CURLOPT_RETURNTRANSFER=>true,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_MAXREDIRS=>0,CURLOPT_CONNECTTIMEOUT=>3,CURLOPT_TIMEOUT=>25,CURLOPT_PROXY=>'',CURLOPT_PROTOCOLS=>CURLPROTO_HTTP,CURLOPT_REDIR_PROTOCOLS=>CURLPROTO_HTTP]);$this->handles[$a]=$h;}
         echo "COMMERCE_PREFLIGHT=PASS snapshot_identity_and_statement_visibility=PASS\n";
     }
@@ -35,7 +55,7 @@ final class G02Runtime {
         foreach(['A','B','O'] as $a){$u=one($b,'users',['id'=>$m['users'][$a]]);ck((int)$u['role_as']===($a==='O'?1:0)&&$u['email_verified_at']!==null,'ACTOR_'.$a);}
         $c=one($b,'coupons',['id'=>$m['coupon']]);ck((int)$c['used_count']===0&&(int)$c['usage_limit']===1&&money($c['value'])===500,'COUPON_BASELINE');
     }
-    public function beginCase(string $c): void {$this->case=$c;$this->caseStart=$this->s;$this->caseDelta=[];echo 'G02_CASE_START='.$c.PHP_EOL;}
+    public function beginCase(string $c): void {g02Stage('CASE_'.$c);$this->case=$c;$this->caseStart=$this->s;$this->caseDelta=[];echo 'G02_CASE_START='.$c.PHP_EOL;}
     private function owner(string $actor): int{return (int)$this->manifest['users'][$actor];}
     private function session(string $a):array{return one($this->s,'sessions',['user_id'=>$this->owner($a)]);}
     private function assertActor(string $a): void {if($this->case==='AUTH')return;ck($this->session($a)['credential_bound'],'SESSION_BINDING_'.$a);}
@@ -155,11 +175,13 @@ final class G02Runtime {
         foreach(rows($s,'inventory_lots') as $r)ck((int)$r['quantity_on_hand']>=0,'NEGATIVE_LOT');
     }
     public function request(string $action,string $actor,array $bind=[],array $body=[],bool $json=true,int $status=200,?string $error=null): array {
+        g02Stage('CASE_'.$this->case.'_'.strtoupper($action));
         $h=$this->configure($action,$actor,$bind,$body,$json);$r=$this->response($h,curl_exec($h));
         $allow=$this->allow($action,$error!==null);$this->verifyDelta($allow,$allow,$action);
         ck($r['status']===$status,'EXPECTED_HTTP_'.$action.'_'.$r['status']);if($error!==null)ck(isset($r['data']['errors'][$error]),'EXPECTED_VALIDATION_'.$action);return $r;
     }
     public function pair(array $a,array $b,string $table,int $id): array {
+        g02Stage('CASE_'.$this->case.'_PAIR');
         ck($a[1]!==$b[1],'PAIR_ACTORS');$h1=$this->configure(...$a);$h2=$this->configure(...$b);
         $gate=conn('writer');$gate->exec('SET SESSION innodb_lock_wait_timeout=15');$cid=(int)$gate->query('SELECT CONNECTION_ID()')->fetchColumn();gateLock($gate,$table,$id);
         $multi=curl_multi_init();curl_multi_add_handle($multi,$h1);curl_multi_add_handle($multi,$h2);$proved=false;$running=0;
@@ -178,9 +200,24 @@ final class G02Runtime {
 }
 
 try{
-    ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7358120489'&&getenv('QA_RUN_ATTEMPT')==='1','EXECUTION_APPROVAL');
+    g02Stage('APPROVAL_GUARDS');
+    ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7358585466'&&getenv('QA_RUN_ATTEMPT')==='1','EXECUTION_APPROVAL');
     ck((bool)preg_match('/^dynamic_g02_[0-9]+_1$/D',(string)getenv('DB_DATABASE'))&&getenv('DB_DATABASE')==='dynamic_g02_'.getenv('QA_RUN_ID').'_1','EXACT_DISPOSABLE_DB');
     if(($argv[1]??'')==='lock-probe'){$p=conn('writer');$p->exec('SET SESSION innodb_lock_wait_timeout=15');gateLock($p,'products',(int)$argv[2]);$p->rollBack();exit(0);}
-    ck(($argv[1]??'')==='execute','MODE');$plan=json_decode(file_get_contents(__DIR__.'/commerce-plan.json'),true,512,JSON_THROW_ON_ERROR);$manifest=json_decode(file_get_contents('/run-manifest.json'),true,512,JSON_THROW_ON_ERROR);
+    ck(($argv[1]??'')==='execute','MODE');
+    g02Stage('PLAN_READ');
+    $plan=g02ReadJson(__DIR__.'/commerce-plan.json','PLAN');
+    g02Stage('MANIFEST_READ');
+    $manifest=g02ReadJson('/run-manifest.json','MANIFEST');
+    g02Stage('RUNTIME_INIT');
     (new G02Runtime($plan,$manifest))->run();echo "G02_COMMERCE_EXECUTION=PASS\n";
-}catch(Throwable $e){$m=$e->getMessage();$safe=preg_match('/^G02_(?:STOP|OBSERVER_STOP):[A-Z0-9_a-z]+$/D',$m)?$m:'G02_STOP:UNCLASSIFIED_'.str_replace('\\','_',get_class($e));fwrite(STDERR,$safe.PHP_EOL);exit(1);}
+}catch(Throwable $e){
+    $m=$e->getMessage();
+    $safe=preg_match('/^G02_(?:STOP|OBSERVER_STOP):[A-Z0-9_a-z]+$/D',$m)?$m:'G02_STOP:UNCLASSIFIED_'.str_replace('\\','_',get_class($e));
+    $file=basename($e->getFile());
+    $allow=['commerce-runtime.php','commerce-snapshot.php','commerce-observer.php','commerce-scenarios.php'];
+    $stage=$GLOBALS['g02_stage']??'UNKNOWN';
+    if(!preg_match('/^[A-Z0-9_]+$/D',$stage))$stage='UNKNOWN';
+    fwrite(STDERR,$safe.' stage='.$stage.' file='.(in_array($file,$allow,true)?$file:'OTHER').' line='.(in_array($file,$allow,true)?$e->getLine():0).PHP_EOL);
+    exit(1);
+}
