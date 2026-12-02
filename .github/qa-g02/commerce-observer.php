@@ -49,6 +49,41 @@ function mutationCounters(PDO $p):array{
  $q=$p->query("SELECT EVENT_NAME,SUM(COUNT_STAR) n FROM performance_schema.events_statements_summary_by_account_by_event_name WHERE USER='qa_g02' AND EVENT_NAME IN (".mutationNames().") GROUP BY EVENT_NAME");
  $a=[];foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r)$a[basename($r['EVENT_NAME'])]=(int)$r['n'];ksort($a);return $a;
 }
+// Aggregate-only diagnostic. Never serialize statement text, digest text, credentials or row data.
+function statementVisibilityDiagnostics(PDO $p): array {
+ $db=(string)getenv('DB_DATABASE');
+ $names=array_merge(explode(',',str_replace("'",'',mutationNames())),['statement/com/Prepare','statement/com/Execute','statement/sql/prepare_sql','statement/sql/execute_sql','statement/com/Query','statement/sql/select']);
+ $allowed=array_fill_keys($names,true);
+ $summary=$p->query("SELECT USER,EVENT_NAME,SUM(COUNT_STAR) AS n,SUM(SUM_ROWS_AFFECTED) AS affected,SUM(SUM_ERRORS) AS errors FROM performance_schema.events_statements_summary_by_account_by_event_name WHERE USER IN ('qa_g02','qa_g02_reader','qa_g02_observer') AND COUNT_STAR>0 GROUP BY USER,EVENT_NAME")->fetchAll(PDO::FETCH_ASSOC);
+ $accounts=[];
+ foreach($summary as $r){if(!isset($allowed[$r['EVENT_NAME']]))continue;$accounts[$r['USER']][$r['EVENT_NAME']]=['count'=>(int)$r['n'],'affected'=>(int)$r['affected'],'errors'=>(int)$r['errors']];}
+ $q=$p->prepare("SELECT EVENT_NAME,CASE WHEN CURRENT_SCHEMA=? THEN 'TARGET' WHEN CURRENT_SCHEMA IS NULL THEN 'NULL' ELSE 'OTHER' END AS schema_class,COUNT(*) AS n,SUM(ROWS_AFFECTED) AS affected,SUM(CASE WHEN ROWS_AFFECTED=1 THEN 1 ELSE 0 END) AS one_row,SUM(CASE WHEN MYSQL_ERRNO<>0 THEN 1 ELSE 0 END) AS errors,SUM(CASE WHEN SQL_TEXT IS NULL OR SQL_TEXT='' THEN 1 ELSE 0 END) AS missing_sql,SUM(CASE WHEN DIGEST_TEXT IS NULL OR DIGEST_TEXT='' THEN 1 ELSE 0 END) AS missing_digest FROM performance_schema.events_statements_history_long GROUP BY EVENT_NAME,schema_class");
+ $q->execute([$db]);$history=[];
+ foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r){if(!isset($allowed[$r['EVENT_NAME']]))continue;$history[$r['EVENT_NAME']][$r['schema_class']]=array_map('intval',array_intersect_key($r,array_flip(['n','affected','one_row','errors','missing_sql','missing_digest'])));}
+ // Compare the original parser/filter against an independent normalized classifier.
+ // Identifiers are converted to fixed categories; never print SQL or unknown identifiers.
+ $q=$p->prepare("SELECT EVENT_NAME,CURRENT_SCHEMA,ROWS_AFFECTED,MYSQL_ERRNO,SQL_TEXT,DIGEST_TEXT FROM performance_schema.events_statements_history_long WHERE EVENT_NAME IN (".mutationNames().",'statement/com/Execute','statement/sql/execute_sql','statement/com/Prepare','statement/sql/prepare_sql')");
+ $q->execute();$parsed=[];$productCandidates=[];
+ $oldPattern='/^\s*(?:INSERT(?:\s+IGNORE)?\s+INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+[\x60"]?([a-zA-Z0-9_]+)[\x60"]?(?:\s|[(]|$)/i';
+ $newPattern='/^\s*INSERT(?:\s+IGNORE)?\s+INTO\s+(?:[\x60"]?([a-zA-Z0-9_]+)[\x60"]?\s*\.\s*)?[\x60"]?([a-zA-Z0-9_]+)[\x60"]?(?:\s|[(]|$)/i';
+ while($r=$q->fetch(PDO::FETCH_ASSOC)){
+  $ev=$r['EVENT_NAME'];$schema=$r['CURRENT_SCHEMA']===$db?'TARGET':($r['CURRENT_SCHEMA']===null?'NULL':'OTHER');
+  $old='UNPARSED';if(preg_match($oldPattern,(string)($r['DIGEST_TEXT']?:$r['SQL_TEXT']),$m))$old=strtolower($m[1])==='products'?'PRODUCTS':'OTHER_TABLE';
+  $new='UNPARSED';$targets=[];
+  foreach(['DIGEST_TEXT','SQL_TEXT'] as $field){if(preg_match($newPattern,(string)$r[$field],$m)){if(($m[1]===''||$m[1]===$db)&&strtolower($m[2])==='products')$targets[]='PRODUCTS';else $targets[]='OTHER_TABLE';}}
+  if($targets)$new=count(array_unique($targets))===1?$targets[0]:'CONFLICT';
+  $affected=(int)$r['ROWS_AFFECTED'];$bucket=$affected===0?'ZERO':($affected===1?'ONE':'MULTIPLE');
+  $key=$ev.'|'.$schema.'|'.$old.'|'.$new.'|'.$bucket.'|'.((int)$r['MYSQL_ERRNO']===0?'OK':'ERROR');
+  $parsed[$key]=($parsed[$key]??0)+1;
+  if($new==='PRODUCTS'&&$schema==='TARGET'&&$affected===1&&(int)$r['MYSQL_ERRNO']===0)$productCandidates[$ev]=($productCandidates[$ev]??0)+1;
+ }
+ $consumers=$p->query("SELECT NAME,ENABLED FROM performance_schema.setup_consumers WHERE NAME IN ('events_statements_current','events_statements_history','events_statements_history_long','statements_digest')")->fetchAll(PDO::FETCH_KEY_PAIR);
+ $instruments=$p->query("SELECT NAME,ENABLED FROM performance_schema.setup_instruments WHERE NAME IN ('statement/com/Prepare','statement/com/Execute','statement/sql/prepare_sql','statement/sql/execute_sql','statement/sql/insert','statement/sql/update','statement/sql/delete')")->fetchAll(PDO::FETCH_KEY_PAIR);
+ $lost=[];foreach($p->query("SHOW GLOBAL STATUS LIKE 'Performance_schema%lost'")->fetchAll(PDO::FETCH_NUM) as $r){if(preg_match('/^Performance_schema_[a-z_]+_lost$/i',$r[0]))$lost[$r[0]]=(int)$r[1];}
+ $out=['accounts'=>$accounts,'history'=>$history,'parsed_buckets'=>$parsed,'product_insert_candidates'=>$productCandidates,'consumers'=>$consumers,'instruments'=>$instruments,'lost'=>$lost];
+ echo 'STATEMENT_VISIBILITY_DIAGNOSTICS='.json_encode($out,JSON_THROW_ON_ERROR).PHP_EOL;
+ return $out;
+}
 function snapshotDelta(array $a,array $b):array{
  ck($a['identity']['server_fingerprint']===$b['identity']['server_fingerprint']&&$a['identity']['stat_date']===$b['identity']['stat_date'],'SERVER_DATE_CHANGE');
  ck(array_keys($a['tables'])===array_keys($b['tables']),'TABLE_LIST_CHANGED');$d=[];
