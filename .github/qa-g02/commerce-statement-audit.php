@@ -89,7 +89,7 @@ function auditLogEvents(PDO $p,array $tables):array {
  ck((int)$p->query('SELECT @@GLOBAL.general_log')->fetchColumn()===1,'AUDIT_LOG_DISABLED');
  ck(strtoupper((string)$p->query('SELECT @@GLOBAL.log_output')->fetchColumn())==='TABLE','AUDIT_LOG_OUTPUT');
  $q=$p->query("SELECT thread_id,event_time,command_type,argument FROM mysql.general_log WHERE user_host LIKE 'qa_g02[qa_g02] @%' ORDER BY thread_id,event_time");
- $out=[];$counts=[];$times=[];$commands=0;
+ $out=[];$counts=[];$times=[];$prepared=[];$commands=0;
  while($r=$q->fetch(PDO::FETCH_ASSOC)){
   ck(++$commands<=100000,'AUDIT_LOG_CAP');$id=(string)$r['thread_id'];$cmd=$r['command_type'];$counts[$cmd]=($counts[$cmd]??0)+1;
   if(in_array($cmd,['Connect','Quit','Close stmt','Ping','Init DB','Set option','Reset stmt','Reset Connection','Statistics'],true)){
@@ -99,8 +99,11 @@ function auditLogEvents(PDO $p,array $tables):array {
   $c=match($cmd){'Prepare'=>'P','Execute'=>'E','Query'=>'Q',default=>null};ck($c!==null,'AUDIT_LOG_COMMAND');
   ck(($times[$id]??null)!==$r['event_time'],'AUDIT_LOG_ORDER_TIE');$times[$id]=$r['event_time'];
   $sql=(string)$r['argument'];$identity=auditIdentity($sql,$db,$tables);$token=$c;
+  $identityKey=$identity['verb'].':'.($identity['table']??'NONE');
+  if($c==='P')$prepared[$id][$identityKey]=true;
+  if($c==='E')ck(isset($prepared[$id][$identityKey]),'AUDIT_EXECUTE_WITHOUT_PREPARE_IDENTITY');
   if($c==='Q')$token.=':'.hash_hmac('sha256',trim($sql),$key);
-  $out[$id][]=['token'=>$token,'identity'=>$identity,'time'=>$r['event_time']];
+  $out[$id][]=['token'=>$token,'identity'=>$identity,'time'=>$r['event_time'],'fingerprint'=>hash_hmac('sha256',$sql,$key)];
  }
  ck(count($out)>0,'AUDIT_NO_WRITER_LOG');
  return [$out,$counts];
@@ -111,6 +114,9 @@ function auditOutcome(array $rows):string {
 function auditComplete(PDO $p,array $base,array $tables):array {
  $db=(string)getenv('DB_DATABASE');
  [$logs,$commands]=auditLogEvents($p,$tables);
+ echo 'AUDIT_LOG_COMMAND_COUNTS='.json_encode($commands,JSON_THROW_ON_ERROR).PHP_EOL;
+ $capacity=(int)$p->query('SELECT @@GLOBAL.performance_schema_events_statements_history_long_size')->fetchColumn();
+ ck($capacity===100000&&(int)$p->query('SELECT COUNT(*) FROM performance_schema.events_statements_history_long')->fetchColumn()<$capacity,'AUDIT_HISTORY_CAPACITY');
  $hist=auditProtocolEvents($p,$base);
  $summary=auditDiff($base['summary'],auditSummary($p));$expected=[];
  foreach($summary as $name=>$v){if(auditEventClass($name)!==null)$expected[$name]=$v;else ck(auditSafeProtocol($name),'AUDIT_UNKNOWN_ACCOUNT_EVENT');}
@@ -128,6 +134,7 @@ function auditComplete(PDO $p,array $base,array $tables):array {
   }
   $unmatched=array_diff_key($group,$assigned);
   if($unmatched){
+   if(count($candidates)!==count($unmatched))echo 'AUDIT_THREAD_CARDINALITY expected='.count($unmatched).' candidates='.count($candidates).' events_per_connection='.count(reset($unmatched)).PHP_EOL;
    ck(count($candidates)===count($unmatched),'AUDIT_CLOSED_THREAD_CARDINALITY');
    $hasDml=false;foreach($unmatched as $events)foreach($events as $r)if($r['identity']['table']!==null)$hasDml=true;
    if(count($unmatched)>1){
@@ -142,10 +149,10 @@ function auditComplete(PDO $p,array $base,array $tables):array {
   foreach($group as $cid=>$events){
    $matched=$assigned[$cid];ck(count($matched)===count($events),'AUDIT_EVENT_COUNT');
    foreach($events as $i=>$row){
-    $ps=$matched[$i];ck($row['token']===$ps['token']&&!$ps['nested']&&$ps['schema']===$db,'AUDIT_EVENT_CORRELATION');
+    $ps=$matched[$i];ck($row['token']===$ps['token']&&!$ps['nested']&&($ps['schema']===$db||($ps['schema']===null&&$row['identity']['table']===null)),'AUDIT_EVENT_CORRELATION');
     $name=$ps['event'];$actual[$name]??=[0,0,0];$actual[$name][0]++;$actual[$name][1]+=$ps['affected'];$actual[$name][2]+=$ps['errors'];$total++;
     $id=$row['identity'];$eventKey=$cid.':'.$i;
-    $seen[$eventKey]=hash('sha256',json_encode([$row['time'],$row['token'],$id,$ps['affected'],$ps['errno'],$ps['errors']],JSON_THROW_ON_ERROR));
+    $seen[$eventKey]=hash('sha256',json_encode([$row['time'],$row['token'],$row['fingerprint'],$id,$ps['affected'],$ps['errno'],$ps['errors']],JSON_THROW_ON_ERROR));
     if($id['verb']==='transaction')$rollback++;
     if($id['table']!==null){
      // Retain all executed DML and failed preparations, including zero-row and rolled-back attempts.
@@ -165,11 +172,20 @@ function auditComplete(PDO $p,array $base,array $tables):array {
 }
 function auditNegativeProbes(int $id):void {
  // No committed or transient business row change: read-only rejection and zero-row rolled-back DML.
- $w=conn('writer');$w->exec('SET TRANSACTION READ ONLY');$w->beginTransaction();$failed=false;
+ $w=conn('writer');
+ foreach(['TRIGGERS'=>'TRIGGER_SCHEMA','ROUTINES'=>'ROUTINE_SCHEMA','EVENTS'=>'EVENT_SCHEMA'] as $table=>$col){$q=$w->prepare('SELECT COUNT(*) FROM information_schema.'.$table.' WHERE '.$col.'=DATABASE()');$q->execute();ck((int)$q->fetchColumn()===0,'AUDIT_HIDDEN_SERVER_EXECUTION');}
+ $w->exec('SET TRANSACTION READ ONLY');$w->beginTransaction();$failed=false;
  try{$q=$w->prepare('UPDATE products SET quantity=quantity WHERE id=?');$q->execute([$id]);}
  catch(PDOException $e){$failed=(int)($e->errorInfo[1]??0)===1792;}
  finally{if($w->inTransaction())$w->rollBack();}
  ck($failed,'AUDIT_READONLY_DML_REJECTION');
  $w->beginTransaction();try{$q=$w->prepare('UPDATE products SET quantity=quantity WHERE id=? AND 1=0');$q->execute([$id]);ck($q->rowCount()===0,'AUDIT_ZERO_ROW_PROBE');}finally{$w->rollBack();}
  echo "AUDIT_NEGATIVE_PROBES=PASS failed_write=1 rolled_back_zero_row_attempt=1\n";
+}
+
+function auditSelfTest():void {
+ $t=['products'=>true,'orders'=>true];$db='dynamic_g02_1_1';
+ foreach(["insert into products (name) values ('synthetic; -- #')"=>'insert',"update ".$db.".products set quantity = 1 where id = 1"=>'update',"delete from orders where id = 1"=>'delete',"select * from products where id = 1 for update"=>'read',"rollback"=>'transaction',"SET SESSION sql_mode = 'STRICT_TRANS_TABLES'"=>'session'] as $sql=>$verb)ck(auditIdentity($sql,$db,$t)['verb']===$verb,'AUDIT_SELFTEST_ACCEPT');
+ foreach(['update other.products set quantity=1','update products p join orders o on p.id=o.id set p.quantity=1','select 1; delete from products where id=1','select 1 into outfile \'x\'','SET GLOBAL general_log=0','create table rogue(id int)','call rogue()'] as $sql){$denied=false;try{auditIdentity($sql,$db,$t);}catch(RuntimeException $e){$denied=true;}ck($denied,'AUDIT_SELFTEST_DENY');}
+ echo "AUDIT_CLASSIFIER_SELFTEST=PASS\n";
 }
