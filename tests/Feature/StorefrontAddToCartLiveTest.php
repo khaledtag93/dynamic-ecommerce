@@ -31,16 +31,19 @@ class StorefrontAddToCartLiveTest extends TestCase
 
         $second = $this->postJson(route('cart.store', $product), ['quantity' => 10]);
 
-        $second
-            ->assertOk()
-            ->assertJsonPath('item.quantity', 5)
-            ->assertJsonPath('cart.items_count', 5);
+        $second->assertUnprocessable()->assertJsonValidationErrors('cart');
 
         $this->assertDatabaseHas('cart_items', [
             'user_id' => $user->id,
             'product_id' => $product->id,
-            'quantity' => 5,
+            'quantity' => 2,
+            'unit_price' => '50.00',
         ]);
+
+        $this->postJson(route('cart.store', $product), ['quantity' => 3])
+            ->assertOk()
+            ->assertJsonPath('item.quantity', 5)
+            ->assertJsonPath('cart.items_count', 5);
     }
 
     public function test_normal_add_to_cart_form_keeps_redirect_fallback(): void
