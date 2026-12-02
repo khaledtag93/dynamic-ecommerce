@@ -6,6 +6,7 @@ use App\Models\Order;
 use App\Models\Payment;
 use App\Models\User;
 use App\Notifications\OrderPaymentStatusUpdatedNotification;
+use App\Services\Payments\PaymobAttemptHistory;
 use App\Services\Payments\PaymobGatewayService;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
@@ -267,6 +268,16 @@ class PaymentService
 
     protected function transitionGatewayPayment(Payment $payment, string $status, string $event, string $message, array $context = []): Payment
     {
+        if (array_key_exists('paymob_callback_identity', $context)) {
+            return PaymobAttemptHistory::serialized(fn () =>
+                $this->applyGatewayPaymentTransition($payment, $status, $event, $message, $context));
+        }
+
+        return $this->applyGatewayPaymentTransition($payment, $status, $event, $message, $context);
+    }
+
+    private function applyGatewayPaymentTransition(Payment $payment, string $status, string $event, string $message, array $context): Payment
+    {
         return DB::transaction(function () use ($payment, $status, $event, $message, $context) {
             // Match refund/cancel lock ordering so a gateway callback cannot
             // deadlock against an order mutation that subsequently touches its payment.
@@ -277,23 +288,16 @@ class PaymentService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            // Recheck the authenticated current identity under the existing
-            // order/payment locks before reversal evidence or ledger mutation.
             if (array_key_exists('paymob_callback_identity', $context)) {
-                $identity = $context['paymob_callback_identity'];
-                if (! is_array($identity) || ! $lockedOrder
-                    || (string) $lockedOrder->id !== ($identity['order_id'] ?? null)
-                    || (string) $lockedPayment->id !== ($identity['payment_id'] ?? null)
-                    || (string) $lockedPayment->order_id !== (string) $lockedOrder->id
-                    || $lockedPayment->provider !== 'paymob'
-                    || $lockedPayment->method !== Order::PAYMENT_METHOD_ONLINE
-                    || $lockedOrder->payment_method !== Order::PAYMENT_METHOD_ONLINE
-                    || (string) data_get($lockedPayment->meta, 'paymob_order_id') !== ($identity['provider_order_id'] ?? null)
-                    || (string) (int) round(((float) $lockedPayment->amount) * 100) !== ($identity['amount_cents'] ?? null)
-                    || strtoupper((string) $lockedPayment->currency) !== ($identity['currency'] ?? null)
-                    || strtoupper((string) $lockedOrder->currency) !== ($identity['currency'] ?? null)) {
+                if (! $lockedOrder || ! is_array($context['paymob_callback_identity'])) {
                     throw ValidationException::withMessages(['payment' => __('Payment callback identity no longer matches.')]);
                 }
+                if (! PaymobAttemptHistory::observe(
+                    $lockedOrder, $lockedPayment, $context['paymob_callback_identity'], $status, $context
+                )) {
+                    return $lockedPayment->fresh();
+                }
+                $lockedPayment->refresh();
             }
 
             $providerReversalType = ! empty($context['provider_refunded'])
@@ -372,7 +376,7 @@ class PaymentService
                 return $lockedPayment;
             }
 
-            $meta = array_merge($lockedPayment->meta ?? [], Arr::except($context, ['notes', 'provider_status', 'transaction_id', 'paymob_callback_identity']));
+            $meta = array_merge($lockedPayment->meta ?? [], Arr::except($context, ['notes', 'provider_status', 'transaction_id', 'paymob_callback_identity', 'paymob_order_id']));
             $meta = $this->pushPaymentEvent($meta, $event, $message);
 
             if (array_key_exists('raw', $context)) {
@@ -383,7 +387,7 @@ class PaymentService
                 $meta['paymob_hmac_valid'] = $context['hmac_valid'];
             }
 
-            if (! empty($context['paymob_order_id'])) {
+            if (! array_key_exists('paymob_callback_identity', $context) && ! empty($context['paymob_order_id'])) {
                 $meta['paymob_order_id'] = (string) $context['paymob_order_id'];
             }
 
@@ -594,6 +598,13 @@ class PaymentService
 
             if (in_array($lockedPayment->status, [Payment::STATUS_PAID, Payment::STATUS_REFUNDED], true)) {
                 return $lockedPayment;
+            }
+
+            if ($lockedPayment->provider === 'paymob') {
+                $flow = $this->paymobGatewayService->checkoutMode();
+                PaymobAttemptHistory::assertRetryAllowed(
+                    $lockedPayment, $flow, PaymobAttemptHistory::canReuse($lockedPayment, $flow)
+                );
             }
 
             $wasRetry = $lockedPayment->status === Payment::STATUS_FAILED
@@ -821,6 +832,7 @@ class PaymentService
 
         Payment::query()
             ->where('order_id', $order->id)
+            ->lockForUpdate()
             ->get()
             ->each(function (Payment $payment) use ($canonicalRefundCents, $resolvedAt, &$resolvedAny) {
                 $meta = $payment->meta ?? [];

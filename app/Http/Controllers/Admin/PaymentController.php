@@ -33,7 +33,8 @@ class PaymentController extends Controller
 
         $attentionFilter = function ($query): void {
             $query->whereIn('status', [Payment::STATUS_PENDING, Payment::STATUS_FAILED])
-                ->orWhere('meta->provider_reversal_evidence->canonical_refund_recorded', false);
+                ->orWhere('meta->provider_reversal_evidence->canonical_refund_recorded', false)
+                ->orWhere('meta->paymob_attempts->needs_attention', true);
         };
 
         $payments = Payment::query()

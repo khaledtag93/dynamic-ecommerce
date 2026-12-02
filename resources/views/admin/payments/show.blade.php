@@ -17,6 +17,24 @@
     ] as $card)<div class="col-md-6 col-xl-3"><div class="admin-card admin-stat-card h-100"><span class="admin-stat-icon"><i class="mdi {{ $card['icon'] }}"></i></span><div class="admin-stat-label">{{ $card['label'] }}</div><div class="admin-stat-value admin-stat-value-sm">{{ $card['value'] }}</div></div></div>@endforeach
 </div>
 
+@if(data_get($payment->meta, 'paymob_attempts.needs_attention') === true)
+    <div class="alert alert-warning border-0 mb-4">
+        <strong>{{ __('Needs attention') }}</strong>
+        <div class="small">{{ __('Technical transaction evidence for troubleshooting and payment verification. Gateway capture does not prove merchant payout or bank settlement.') }}</div>
+        @foreach(data_get($payment->meta, 'paymob_attempts.attention', []) as $evidence)
+            <div class="border-top mt-2 pt-2 small">
+                <div>{{ __('Provider status') }}: {{ $evidence['kind'] ?? 'â€”' }}</div>
+                <div>{{ __('Paymob order id') }}: {{ $evidence['provider_order_id'] ?? 'â€”' }}</div>
+                <div>{{ __('Paymob transaction id') }}: {{ $evidence['transaction_id'] ?? 'â€”' }}</div>
+                @if(isset($evidence['amount_cents'], $evidence['currency']))
+                    <div>{{ __('Amount') }}: {{ $evidence['currency'] }} {{ number_format(((int) $evidence['amount_cents']) / 100, 2) }}</div>
+                @endif
+                <div>{{ __('Created') }}: {{ $evidence['observed_at'] ?? 'â€”' }}</div>
+            </div>
+        @endforeach
+    </div>
+@endif
+
 @php($providerReversalEvidence = data_get($payment->meta, 'provider_reversal_evidence'))
 @if(is_array($providerReversalEvidence) && !($providerReversalEvidence['canonical_refund_recorded'] ?? false))
     <div class="alert alert-warning border-0 mb-4">

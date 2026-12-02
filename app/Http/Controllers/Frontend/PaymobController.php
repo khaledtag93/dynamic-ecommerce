@@ -9,6 +9,7 @@ use App\Models\Payment;
 use App\Services\Commerce\PaymentService;
 use App\Services\Payments\PaymobGatewayService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
@@ -44,19 +45,30 @@ class PaymobController extends Controller
 
     protected function storeCheckoutFailure(Payment $payment, \Throwable $e): void
     {
-        $meta = is_array($payment->meta) ? $payment->meta : [];
-        $meta['checkout_error'] = $e->getMessage();
-        $meta['checkout_error_at'] = now()->toDateTimeString();
-        $meta['checkout_error_context'] = $e instanceof PaymobCheckoutException
-            ? $e->diagnostics()
-            : ['exception' => get_class($e)];
+        DB::transaction(function () use ($payment, $e) {
+            Order::query()->whereKey($payment->order_id)->lockForUpdate()->firstOrFail();
+            $fresh = Payment::query()->whereKey($payment->id)
+                ->where('order_id', $payment->order_id)->lockForUpdate()->firstOrFail();
+            if (in_array($fresh->status, [Payment::STATUS_PAID, Payment::STATUS_REFUNDED], true)) {
+                return;
+            }
+            $meta = $fresh->meta ?? [];
+            $meta['checkout_error'] = $e instanceof PaymobCheckoutException
+                ? $e->getMessage() : 'Payment initiation could not be completed.';
+            $meta['checkout_error_at'] = now()->toDateTimeString();
+            $meta['checkout_error_context'] = $e instanceof PaymobCheckoutException
+                ? $e->diagnostics()
+                : ['exception' => get_class($e)];
 
-        $payment->update([
-            'provider' => 'paymob',
-            'provider_status' => 'initiation_failed',
-            'notes' => __('The secure payment page could not be opened. Retry is allowed after configuration is corrected.'),
-            'meta' => $meta,
-        ]);
+            // An older failing request must not replace the state of a newer
+            // issued attempt. Record diagnostics, not a new financial result.
+            $updates = ['meta' => $meta];
+            if (! data_get($meta, 'paymob_attempts.active_attempt_id')) {
+                $updates['provider_status'] = 'initiation_failed';
+                $updates['notes'] = __('The secure payment page could not be opened. Please contact support.');
+            }
+            $fresh->update($updates);
+        });
     }
 
     public function redirect(Order $order)
@@ -161,7 +173,8 @@ class PaymobController extends Controller
 
                 $url = $this->gateway->checkoutUrl(
                     $order->loadMissing('items', 'payments'),
-                    $payment
+                    $payment,
+                    $claimToken
                 );
 
                 $this->logInfo('Paymob redirect URL generated successfully', [
@@ -185,9 +198,7 @@ class PaymobController extends Controller
                 ->route('payments.paymob.result', $order)
                 ->with('error', $e->errors()['payment'][0] ?? __('Stock is no longer available for this order. Please review the order or contact support.'));
         } catch (\Throwable $e) {
-            $payment = $order->payments()->latest('id')->first();
-
-            if ($payment) {
+            if (isset($payment)) {
                 $this->storeCheckoutFailure($payment, $e);
             }
 
@@ -285,6 +296,13 @@ class PaymobController extends Controller
 
                 $freshPayment = $payment->fresh();
                 $freshOrder = $order->fresh();
+                $reviewRequired = data_get($freshPayment?->meta, 'paymob_attempts.needs_attention') === true;
+                $transitionMatches = (string) data_get($freshPayment?->meta, 'last_gateway_transition.transaction_id')
+                    === (string) ($result['transaction_id'] ?? '');
+                $neutralResult = $reviewRequired || (isset($result['callback_identity']) && ! $transitionMatches);
+                $customerMessage = $neutralResult
+                    ? __('Payment result received. Please contact support if any amount was deducted.')
+                    : ($result['message'] ?? __('Payment result received.'));
 
                 $this->logInfo('Paymob payment sync applied', [
                     'payment_id' => $payment->id,
@@ -298,8 +316,8 @@ class PaymobController extends Controller
                     return redirect()
                         ->route('payments.paymob.result', $order)
                         ->with(
-                            $providerReversal ? 'warning' : (($result['success'] ?? false) ? 'success' : (($result['pending'] ?? false) ? 'info' : 'error')),
-                            $result['message'] ?? __('Payment result received.')
+                            ($providerReversal || $neutralResult) ? 'warning' : (($result['success'] ?? false) ? 'success' : (($result['pending'] ?? false) ? 'info' : 'error')),
+                            $customerMessage
                         );
                 }
 
@@ -308,7 +326,7 @@ class PaymobController extends Controller
                     'payment_status' => $freshPayment?->status,
                     'order_payment_status' => $freshOrder?->payment_status,
                     'provider_status' => $freshPayment?->provider_status,
-                    'message' => $result['message'] ?? 'Callback processed.',
+                    'message' => $customerMessage,
                 ]);
             }
 

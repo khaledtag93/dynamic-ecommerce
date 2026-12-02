@@ -702,61 +702,11 @@ class PaymobGatewayService
         $intentionId = (string) ($data['id'] ?? '');
         $paymobOrderId = (string) ($data['intention_order_id'] ?? '');
 
-        if ($clientSecret === '' || $intentionId === '' || $paymobOrderId === '') {
-            throw new PaymobCheckoutException(
-                'Paymob intention response was incomplete.',
-                [
-                    'endpoint' => 'v1/intention',
-                    'has_client_secret' => $clientSecret !== '',
-                    'has_intention_id' => $intentionId !== '',
-                    'has_order_id' => $paymobOrderId !== '',
-                ],
-                __('We could not open the secure payment page right now. Please try again shortly.')
-            );
-        }
-
         return [
             'client_secret' => $clientSecret,
             'intention_id' => $intentionId,
             'paymob_order_id' => $paymobOrderId,
         ];
-    }
-
-    protected function checkoutUnified(Order $order, ?Payment $payment = null): string
-    {
-        $intention = $this->createUnifiedIntention($order);
-        $clientSecret = $intention['client_secret'];
-        $paymobOrderId = $intention['paymob_order_id'];
-
-        if ($payment) {
-            $meta = $this->paymentMeta($payment);
-            $meta['paymob_flow'] = 'unified';
-            $meta['paymob_intention_id'] = $intention['intention_id'];
-            $meta['paymob_order_id'] = $paymobOrderId;
-            $meta['encrypted_client_secret'] = Crypt::encryptString($clientSecret);
-            $meta['last_initiated_at'] = now()->toDateTimeString();
-            unset($meta['payment_token'], $meta['checkout_error'], $meta['checkout_error_at'], $meta['checkout_error_context']);
-            $meta = $this->appendEvent($meta, 'paymob_intention_created', 'Paymob Unified Checkout intention created.', [
-                'paymob_order_id' => $paymobOrderId,
-                'paymob_intention_id' => $intention['intention_id'],
-            ]);
-
-            $payment->update([
-                'provider' => 'paymob',
-                'provider_status' => 'initiated',
-                'transaction_reference' => (string) $paymobOrderId,
-                'meta' => $meta,
-            ]);
-        }
-
-        $this->logInfo('Paymob Unified Checkout URL generated', [
-            'local_order_id' => $order->id,
-            'payment_id' => $payment?->id,
-            'paymob_order_id' => $paymobOrderId,
-            'paymob_intention_id' => $intention['intention_id'],
-        ]);
-
-        return $this->unifiedCheckoutUrl($clientSecret);
     }
 
     public function reuseCheckoutUrlIfAvailable(?Payment $payment): ?string
@@ -765,140 +715,107 @@ class PaymobGatewayService
             return null;
         }
 
-        if (in_array($payment->status, [
-            Payment::STATUS_PAID,
-            Payment::STATUS_FAILED,
-            Payment::STATUS_REFUNDED,
-        ], true)) {
+        $mode = $this->checkoutMode();
+        if (! in_array($mode, ['unified', 'legacy_iframe'], true)) {
             return null;
         }
 
-        $meta = $this->paymentMeta($payment);
-        $lastInitiatedAt = data_get($meta, 'last_initiated_at');
-
-        if (! $lastInitiatedAt) {
-            return null;
-        }
-
-        try {
-            $lastInitiated = \Carbon\Carbon::parse($lastInitiatedAt);
-        } catch (\Throwable $e) {
-            return null;
-        }
-
-        if ($lastInitiated->diffInMinutes(now()) > 15) {
-            return null;
-        }
-
-        if ($this->checkoutMode() === 'unified') {
-            $encryptedClientSecret = data_get($meta, 'encrypted_client_secret');
-
-            if (! $encryptedClientSecret) {
-                return null;
+        return PaymobAttemptHistory::reuse($payment, $mode, $this->integrationId, function (Payment $fresh) use ($mode) {
+            $meta = $this->paymentMeta($fresh);
+            if ($mode === 'unified') {
+                try {
+                    return $this->unifiedCheckoutUrl(Crypt::decryptString((string) ($meta['encrypted_client_secret'] ?? '')));
+                } catch (\Throwable) {
+                    return null;
+                }
             }
 
-            try {
-                return $this->unifiedCheckoutUrl(Crypt::decryptString($encryptedClientSecret));
-            } catch (\Throwable) {
-                return null;
-            }
-        }
+            $paymentToken = $meta['payment_token'] ?? null;
 
-        $paymentToken = data_get($meta, 'payment_token');
-
-        return $paymentToken ? $this->checkoutUrlFromToken($paymentToken) : null;
+            return $paymentToken ? $this->checkoutUrlFromToken($paymentToken) : null;
+        });
     }
 
-    public function checkoutUrl(Order $order, ?Payment $payment = null): string
+    public function checkoutUrl(Order $order, ?Payment $payment = null, ?string $claimToken = null): string
     {
-        $this->assertCheckoutIntegrity($order, $payment);
-
-        $this->logInfo('Paymob checkout flow started', [
-            'local_order_id' => $order->id,
-            'order_number' => $order->order_number ?? null,
-            'payment_id' => $payment?->id,
-        ]);
+        $currency = $this->assertCheckoutIntegrity($order, $payment);
+        $mode = $this->checkoutMode();
+        if (! $payment || ! in_array($mode, ['unified', 'legacy_iframe'], true)) {
+            throw PaymobAttemptHistory::blocked();
+        }
 
         $reusedUrl = $this->reuseCheckoutUrlIfAvailable($payment);
         if ($reusedUrl) {
-            $this->logInfo('Paymob checkout URL reused from existing checkout session', [
-                'local_order_id' => $order->id,
-                'payment_id' => $payment?->id,
-                'checkout_mode' => $this->checkoutMode(),
-            ]);
-
             return $reusedUrl;
         }
 
-        if ($this->checkoutMode() === 'unified') {
-            return $this->checkoutUnified($order, $payment);
+        // Persist the intention before any remote call. Do not hold DB locks
+        // while waiting on the provider. A crash leaves a blocking attempt.
+        $attemptId = PaymobAttemptHistory::begin(
+            $order, $payment, $mode, (string) $this->amountCentsFromOrder($order),
+            $currency, $this->integrationId, $claimToken
+        );
+
+        try {
+            if ($mode === 'unified') {
+                $intention = $this->createUnifiedIntention($order);
+                $providerId = $intention['paymob_order_id'];
+                $intentionId = $intention['intention_id'];
+                $clientSecret = $intention['client_secret'];
+
+                // Retain a trustworthy returned order identity even when the
+                // response is incomplete or credentials cannot be stored.
+                $validProviderId = preg_match('/^[1-9][0-9]*$/D', $providerId) === 1;
+                if ($validProviderId && ! PaymobAttemptHistory::record(
+                    $order, $payment, $attemptId, $providerId, $intentionId !== '' ? $intentionId : null, $claimToken, false
+                )) {
+                    throw PaymobAttemptHistory::blocked();
+                }
+                if (! $validProviderId || $intentionId === '' || $clientSecret === '') {
+                    throw new PaymobCheckoutException(
+                        'Paymob intention response was incomplete.',
+                        [
+                            'endpoint' => 'v1/intention',
+                            'has_client_secret' => $clientSecret !== '',
+                            'has_intention_id' => $intentionId !== '',
+                            'has_order_id' => $validProviderId,
+                        ],
+                        __('We could not open the secure payment page right now. Please try again shortly.')
+                    );
+                }
+
+                if (! PaymobAttemptHistory::record(
+                    $order, $payment, $attemptId, $providerId, $intentionId, $claimToken, true,
+                    ['encrypted_client_secret' => Crypt::encryptString($clientSecret), 'payment_token' => null]
+                )) {
+                    throw PaymobAttemptHistory::blocked();
+                }
+
+                return $this->unifiedCheckoutUrl($clientSecret);
+            }
+
+            // A fresh legacy order is registered once. A second key is never
+            // issued for a known or ambiguous historical provider order.
+            $authToken = $this->authenticate();
+            $providerId = (string) $this->registerOrder($order, $authToken);
+            if (! PaymobAttemptHistory::record($order, $payment, $attemptId, $providerId, null, $claimToken, false)) {
+                throw PaymobAttemptHistory::blocked();
+            }
+
+            $paymentToken = $this->generatePaymentKey($order, $authToken, (int) $providerId);
+            if (! PaymobAttemptHistory::record(
+                $order, $payment, $attemptId, $providerId, null, $claimToken, true,
+                ['payment_token' => $paymentToken, 'encrypted_client_secret' => null,
+                    'paymob_payment_key_created_at' => now()->toDateTimeString()]
+            )) {
+                throw PaymobAttemptHistory::blocked();
+            }
+
+            return $this->checkoutUrlFromToken($paymentToken);
+        } catch (\Throwable $exception) {
+            PaymobAttemptHistory::unknown($order, $payment, $attemptId);
+            throw $exception;
         }
-
-        if ($this->checkoutMode() !== 'legacy_iframe') {
-            throw new RuntimeException('Paymob is not fully configured yet.');
-        }
-
-        $authToken = $this->authenticate();
-
-        $existingPaymobOrderId = null;
-        $meta = [];
-
-        if ($payment) {
-            $meta = $this->paymentMeta($payment);
-            $existingPaymobOrderId = data_get($meta, 'paymob_order_id');
-        }
-
-        $paymobOrderId = $existingPaymobOrderId
-            ? (int) $existingPaymobOrderId
-            : $this->registerOrder($order, $authToken);
-
-        if ($payment && ! $existingPaymobOrderId) {
-            $meta['paymob_order_id'] = $paymobOrderId;
-            $meta = $this->appendEvent($meta, 'paymob_order_registered', 'Paymob order registration completed.', [
-                'paymob_order_id' => $paymobOrderId,
-            ]);
-
-            $payment->update([
-                'provider' => 'paymob',
-                'provider_status' => $payment->provider_status ?: 'initiated',
-                'transaction_reference' => (string) $paymobOrderId,
-                'meta' => $meta,
-            ]);
-
-            $payment->refresh();
-            $meta = $this->paymentMeta($payment);
-        }
-
-        $paymentToken = $this->generatePaymentKey($order, $authToken, $paymobOrderId);
-
-        if ($payment) {
-            $meta = $this->paymentMeta($payment);
-            $meta['payment_token'] = $paymentToken;
-            $meta['last_initiated_at'] = now()->toDateTimeString();
-            $meta['paymob_payment_key_created_at'] = now()->toDateTimeString();
-            unset($meta['checkout_error']);
-            unset($meta['checkout_error_at']);
-            unset($meta['checkout_error_context']);
-            $meta = $this->appendEvent($meta, 'paymob_checkout_started', 'Customer was redirected to the Paymob hosted checkout.', [
-                'paymob_order_id' => $paymobOrderId,
-            ]);
-
-            $payment->update([
-                'provider' => 'paymob',
-                'provider_status' => 'initiated',
-                'transaction_reference' => (string) $paymobOrderId,
-                'meta' => $meta,
-            ]);
-        }
-
-        $this->logInfo('Paymob checkout flow completed', [
-            'local_order_id' => $order->id,
-            'payment_id' => $payment?->id,
-            'paymob_order_id' => $paymobOrderId,
-            'iframe_id' => $this->iframeId,
-        ]);
-
-        return $this->checkoutUrlFromToken($paymentToken);
     }
 
     /**
@@ -1018,11 +935,7 @@ class PaymobGatewayService
      */
     protected function resolvePaymentFromFields(array $fields): ?Payment
     {
-        $matches = Payment::query()
-            ->where('provider', 'paymob')
-            ->where('meta->paymob_order_id', $fields['order'])
-            ->limit(2)
-            ->get();
+        $matches = PaymobAttemptHistory::matchingPayments($fields['order']);
 
         return $matches->count() === 1 ? $matches->first() : null;
     }
@@ -1053,18 +966,26 @@ class PaymobGatewayService
 
         $payment = $this->resolvePaymentFromFields($fields);
         $order = $payment?->order;
-        $expectedAmount = $payment ? (string) (int) round(((float) $payment->amount) * 100) : null;
-        $expectedCurrency = strtoupper((string) ($payment?->currency ?? ''));
+        try {
+            $attempt = $payment ? PaymobAttemptHistory::findAttempt($payment, $fields['order']) : null;
+        } catch (PaymobCheckoutException) {
+            return $rejected;
+        }
+        $expectedAmount = $attempt['amount_cents'] ?? ($payment ? PaymobAttemptHistory::cents($payment->amount) : null);
+        $expectedCurrency = $attempt['currency'] ?? strtoupper((string) ($payment?->currency ?? ''));
+        $expectedIntegration = $attempt['integration_id'] ?? $this->integrationId;
 
         if (! $payment || ! $order
             || $payment->method !== Order::PAYMENT_METHOD_ONLINE
             || $order->payment_method !== Order::PAYMENT_METHOD_ONLINE
-            || (string) data_get($payment->meta, 'paymob_order_id') !== $fields['order']
+            || (! $attempt && (string) data_get($payment->meta, 'paymob_order_id') !== $fields['order'])
+            || ($attempt && (($attempt['payment_id'] ?? null) !== (string) $payment->id
+                || ($attempt['order_id'] ?? null) !== (string) $order->id))
             || $fields['amount_cents'] !== $expectedAmount
             || $fields['currency'] !== $expectedCurrency
-            || $fields['currency'] !== strtoupper((string) $order->currency)
-            || $this->integrationId === ''
-            || ! hash_equals($this->integrationId, $fields['integration_id'])) {
+            || (! $attempt && $fields['currency'] !== strtoupper((string) $order->currency))
+            || $expectedIntegration === ''
+            || ! hash_equals($expectedIntegration, $fields['integration_id'])) {
             $this->logWarning('Paymob callback rejected because signed payment identity or integrity checks failed.');
             return $rejected;
         }
@@ -1102,6 +1023,14 @@ class PaymobGatewayService
                 'order_id' => (string) $order->id,
                 'payment_id' => (string) $payment->id,
                 'provider_order_id' => $fields['order'],
+                'local_attempt_id' => $attempt['local_attempt_id'] ?? null,
+                'transaction_id' => $fields['id'],
+                'integration_id' => $fields['integration_id'],
+                'signed_flags' => array_intersect_key($fields, array_flip([
+                    'success', 'pending', 'is_auth', 'is_capture', 'has_parent_transaction',
+                    'is_standalone_payment', 'is_refunded', 'is_voided', 'error_occured',
+                ])),
+                'provider_created_at' => $fields['created_at'],
                 'amount_cents' => $fields['amount_cents'],
                 'currency' => $fields['currency'],
             ],

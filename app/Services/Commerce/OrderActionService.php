@@ -353,6 +353,15 @@ class OrderActionService
             ]);
         }
 
+        if ($order->payment_method === Order::PAYMENT_METHOD_ONLINE
+            && $order->payments()->where('provider', 'paymob')
+                ->where('meta->paymob_attempts->needs_attention', true)
+                ->lockForUpdate()->first(['id'])) {
+            throw ValidationException::withMessages([
+                'status' => __('Online payment evidence requires review before fulfillment.'),
+            ]);
+        }
+
         $paidPayments = $order->payments()
             ->where('method', $order->payment_method)
             ->where('status', Payment::STATUS_PAID)

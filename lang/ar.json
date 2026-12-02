@@ -6200,5 +6200,10 @@
     "If you did not request a password reset, no further action is required.": "إذا لم تطلب إعادة تعيين كلمة المرور، فلا يلزم اتخاذ أي إجراء.",
     "Reset Password": "إعادة تعيين كلمة المرور",
     "This password reset link will expire in :count minutes.": "تنتهي صلاحية رابط إعادة تعيين كلمة المرور خلال :count دقيقة.",
-    "You are receiving this email because we received a password reset request for your account.": "تلقيت هذه الرسالة لأننا استلمنا طلبًا لإعادة تعيين كلمة مرور حسابك."
+    "You are receiving this email because we received a password reset request for your account.": "تلقيت هذه الرسالة لأننا استلمنا طلبًا لإعادة تعيين كلمة مرور حسابك.",
+    "Online payment evidence requires review before fulfillment.": "تتطلب أدلة الدفع الإلكتروني المراجعة قبل تنفيذ الطلب.",
+    "Payment result received. Please contact support if any amount was deducted.": "تم استلام نتيجة الدفع. يرجى التواصل مع الدعم إذا تم خصم أي مبلغ.",
+    "Payment session started.": "تم بدء جلسة الدفع.",
+    "The secure payment page could not be opened. Please contact support.": "تعذر فتح صفحة الدفع الآمنة. يرجى التواصل مع الدعم.",
+    "This payment session needs review before another payment can be started. Please contact support.": "تحتاج جلسة الدفع هذه إلى مراجعة قبل بدء عملية دفع أخرى. يرجى التواصل مع الدعم."
 }

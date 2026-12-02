@@ -574,6 +574,205 @@ class PaymobUnifiedCheckoutTest extends TestCase
         $this->assertDatabaseCount('order_refunds', 0);
     }
 
+    public function test_historical_failure_cannot_downgrade_new_attempt_and_late_success_keeps_current_identity(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://accept.paymob.com/v1/intention/' => Http::sequence()
+                ->push(['id' => 'pi_old', 'intention_order_id' => 265715411, 'client_secret' => 'fake-old'], 201)
+                ->push(['id' => 'pi_current', 'intention_order_id' => 265715412, 'client_secret' => 'fake-current'], 201),
+        ]);
+        $order = $this->makeOnlineOrder(100);
+        $payment = $this->makePayment($order);
+        $gateway = app(PaymobGatewayService::class);
+        $gateway->checkoutUrl($order, $payment);
+        $this->travel(16)->minutes();
+        $gateway->checkoutUrl($order->fresh(), $payment->fresh());
+
+        $this->postJson(route('payments.paymob.callback'), $this->signedCallback([
+            'order' => 265715411, 'id' => 'TX-OLD-FAILURE', 'success' => false,
+        ]))->assertOk();
+        $this->assertSame(Payment::STATUS_PENDING, $payment->fresh()->status);
+        $this->assertSame(Order::PAYMENT_STATUS_PENDING, $order->fresh()->payment_status);
+        $this->assertSame('265715412', (string) data_get($payment->fresh()->meta, 'paymob_order_id'));
+
+        $order->update(['status' => Order::STATUS_CANCELLED]);
+        $this->postJson(route('payments.paymob.callback'), $this->signedCallback([
+            'order' => 265715411, 'id' => 'TX-OLD-CAPTURE',
+        ]))->assertOk();
+        $fresh = $payment->fresh();
+        $this->assertSame(Payment::STATUS_PAID, $fresh->status);
+        $this->assertSame('TX-OLD-CAPTURE', $fresh->transaction_reference);
+        $this->assertSame('265715412', (string) data_get($fresh->meta, 'paymob_order_id'));
+        $this->assertSame('TX-OLD-CAPTURE', data_get($fresh->meta, 'paymob_attempts.canonical_capture_transaction_id'));
+        $this->assertSame(Order::STATUS_CANCELLED, $order->fresh()->status);
+        $this->assertTrue((bool) data_get($fresh->meta, 'payment_exception.refund_required'));
+        $this->assertDatabaseCount('order_refunds', 0);
+        Http::assertSentCount(2);
+    }
+
+    public function test_lost_claim_fences_checkout_url_but_keeps_returned_provider_identity(): void
+    {
+        Http::preventStrayRequests();
+        $order = $this->makeOnlineOrder(100);
+        $payment = $this->makePayment($order);
+        $service = app(PaymentService::class);
+        $claim = $service->claimOnlineCheckoutInitiation($payment);
+        $this->assertNotNull($claim);
+        $replacement = null;
+        Http::fake([
+            'https://accept.paymob.com/v1/intention/' => function () use ($service, $payment, $claim, &$replacement) {
+                $service->releaseOnlineCheckoutInitiation($payment, $claim);
+                $replacement = $service->claimOnlineCheckoutInitiation($payment->fresh());
+
+                return Http::response([
+                    'id' => 'pi_fenced', 'intention_order_id' => 265715413, 'client_secret' => 'fake-fenced',
+                ], 201);
+            },
+        ]);
+        try {
+            app(PaymobGatewayService::class)->checkoutUrl($order, $payment->fresh(), $claim);
+            $this->fail('Lost claim must prevent checkout URL exposure.');
+        } catch (PaymobCheckoutException $exception) {
+            $this->assertNotEmpty($exception->getMessage());
+        }
+
+        $fresh = $payment->fresh();
+        $this->assertNotNull($replacement);
+        $this->assertNotSame($claim, $replacement);
+        $this->assertSame($replacement, data_get($fresh->meta, 'online_checkout_initiation_claim.token'));
+        $this->assertSame('265715413', data_get($fresh->meta, 'paymob_attempts.attempts.0.provider_order_id'));
+        $this->assertSame('unexposed', data_get($fresh->meta, 'paymob_attempts.attempts.0.state'));
+        $this->assertTrue(data_get($fresh->meta, 'paymob_attempts.needs_attention'));
+        $this->assertNull(data_get($fresh->meta, 'encrypted_client_secret'));
+        $this->assertNull(data_get($fresh->meta, 'paymob_attempts.active_attempt_id'));
+        Http::assertSentCount(1);
+    }
+
+    public function test_cross_payment_provider_identity_collision_is_retained_and_callbacks_fail_closed(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://accept.paymob.com/v1/intention/' => Http::sequence()
+                ->push(['id' => 'pi_collision_a', 'intention_order_id' => 265715414, 'client_secret' => 'fake-a'], 201)
+                ->push(['id' => 'pi_collision_b', 'intention_order_id' => 265715414, 'client_secret' => 'fake-b'], 201),
+        ]);
+        $a = $this->makeOnlineOrder(100);
+        $b = $this->makeOnlineOrder(100);
+        $pa = $this->makePayment($a);
+        $pb = $this->makePayment($b);
+        $gateway = app(PaymobGatewayService::class);
+        $gateway->checkoutUrl($a, $pa);
+        try {
+            $gateway->checkoutUrl($b, $pb);
+            $this->fail('A provider identity must not be exposed by two payments.');
+        } catch (PaymobCheckoutException $exception) {
+            $this->assertNotEmpty($exception->getMessage());
+        }
+        $this->assertTrue(data_get($pb->fresh()->meta, 'paymob_attempts.needs_attention'));
+        $this->assertSame('identity_conflict', data_get($pb->fresh()->meta, 'paymob_attempts.attention.0.kind'));
+        $result = $gateway->handleCallback($this->signedCallback(['order' => 265715414]));
+        $this->assertFalse($result['valid']);
+        $this->assertNull($result['payment']);
+        $this->assertSame(Payment::STATUS_PENDING, $pa->fresh()->status);
+        $this->assertSame(Payment::STATUS_PENDING, $pb->fresh()->status);
+        Http::assertSentCount(2);
+    }
+
+    public function test_untracked_historical_identity_is_evidence_only_and_blocks_new_checkout(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake();
+        $payment = $this->makeCallbackPayment();
+        $order = $payment->order;
+        $gateway = app(PaymobGatewayService::class);
+        try {
+            $gateway->checkoutUrl($order, $payment);
+            $this->fail('Historical identity without issuance provenance must not restart checkout.');
+        } catch (PaymobCheckoutException $exception) {
+            $this->assertNotEmpty($exception->getMessage());
+        }
+        $this->postJson(route('payments.paymob.callback'), $this->signedCallback())->assertOk();
+        $fresh = $payment->fresh();
+        $this->assertSame(Payment::STATUS_PENDING, $fresh->status);
+        $this->assertTrue(data_get($fresh->meta, 'paymob_attempts.needs_attention'));
+        $this->assertSame('unproven_attempt', data_get($fresh->meta, 'paymob_attempts.attention.0.kind'));
+        $this->assertSame('PAYMOB-SYNTHETIC-TXN-001', data_get($fresh->meta, 'paymob_attempts.attention.0.transaction_id'));
+        $this->assertSame([], data_get($fresh->meta, 'paymob_attempts.attempts'));
+        Http::assertNothingSent();
+    }
+
+    public function test_mysql_identity_mutex_rejects_checkout_while_independent_connection_owns_lock(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake();
+        $order = $this->makeOnlineOrder(100);
+        $payment = $this->makePayment($order);
+        $connection = \Illuminate\Support\Facades\DB::connection();
+        $this->assertContains($connection->getDriverName(), ['mysql', 'mariadb']);
+        config(['database.connections.paymob_mutex_probe' => $connection->getConfig()]);
+        $probe = \Illuminate\Support\Facades\DB::connection('paymob_mutex_probe')->getPdo();
+        $name = 'flowra-paymob-'.substr(hash('sha256', $connection->getDatabaseName()), 0, 48);
+        $statement = $probe->prepare('SELECT GET_LOCK(?, 0)');
+        $statement->execute([$name]);
+        $this->assertSame(1, (int) $statement->fetchColumn());
+        $statement->closeCursor();
+        try {
+            app(PaymobGatewayService::class)->checkoutUrl($order, $payment);
+            $this->fail('An independently held identity lock must prevent checkout.');
+        } catch (PaymobCheckoutException $exception) {
+            $this->assertNotEmpty($exception->getMessage());
+        } finally {
+            $statement = $probe->prepare('SELECT RELEASE_LOCK(?)');
+            $statement->execute([$name]);
+            $statement->closeCursor();
+            \Illuminate\Support\Facades\DB::purge('paymob_mutex_probe');
+        }
+
+        $this->assertNull(data_get($payment->fresh()->meta, 'paymob_attempts'));
+        Http::assertNothingSent();
+    }
+
+    public function test_unresolved_attempt_attention_remains_visible_and_blocks_fulfillment(): void
+    {
+        $order = $this->makeOnlineOrder(100);
+        $order->update(['payment_status' => Order::PAYMENT_STATUS_PAID]);
+        $payment = $this->makePayment($order);
+        $payment->update([
+            'status' => Payment::STATUS_PAID,
+            'transaction_reference' => 'TX-ORIGINAL',
+            'meta' => [
+                'paymob_attempts' => [
+                    'version' => 1, 'needs_attention' => true, 'attempts' => [], 'observations' => [],
+                    'attention' => [[
+                        'kind' => 'distinct_success', 'provider_order_id' => '265715415',
+                        'transaction_id' => 'TX-REVIEW-REQUIRED', 'amount_cents' => '10000',
+                        'currency' => 'EGP', 'resolved' => false, 'observed_at' => now()->toIso8601String(),
+                    ]],
+                ],
+            ],
+        ]);
+        try {
+            app(\App\Services\Commerce\OrderActionService::class)->updateStatus($order->fresh(), Order::STATUS_PROCESSING);
+            $this->fail('Unresolved attempt evidence must prevent fulfillment.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->assertArrayHasKey('status', $exception->errors());
+        }
+        $this->assertSame(Order::STATUS_PENDING, $order->fresh()->status);
+        // A cumulative order-level refund amount is not proof that the
+        // distinct authenticated transaction has been reconciled.
+        app(PaymentService::class)->reconcileProviderReversalEvidence($order->fresh(), '100.00');
+        $this->assertTrue(data_get($payment->fresh()->meta, 'paymob_attempts.needs_attention'));
+        $this->assertFalse(data_get($payment->fresh()->meta, 'paymob_attempts.attention.0.resolved'));
+
+        $owner = $this->createSuperAdmin();
+        $this->actingAs($owner)->get(route('admin.payments.index', ['queue' => 'attention']))
+            ->assertOk()
+            ->assertViewHas('payments', fn ($payments): bool => $payments->getCollection()->contains('id', $payment->id));
+        $this->get(route('admin.payments.show', $payment))
+            ->assertOk()->assertSee('TX-REVIEW-REQUIRED')->assertSee('EGP 100.00');
+    }
+
     private function makeOnlineOrder(float $grandTotal): Order
     {
         return Order::query()->create([
