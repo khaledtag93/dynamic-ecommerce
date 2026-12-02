@@ -72,6 +72,7 @@ function g02ReadOnlySnapshot(): array {
             $pkStmt->execute([$table]);$pk=$pkStmt->fetchAll(PDO::FETCH_COLUMN);$pkStmt->closeCursor();
             $colStmt->execute([$table]);$cols=$colStmt->fetchAll(PDO::FETCH_ASSOC);$colStmt->closeCursor();
             $indexStmt->execute([$table]);$indexes=$indexStmt->fetchAll(PDO::FETCH_ASSOC);$indexStmt->closeCursor();
+            if(isset($projection[$table]))foreach($projection[$table] as $column)g02Assert(in_array($column,array_column($cols,'COLUMN_NAME'),true),'SCHEMA_PROJECTION_'.$table.'_'.$column);
             $count=(int)$pdo->query('SELECT COUNT(*) FROM '.$ident)->fetchColumn();
             g02Assert($count<=5000,'TABLE_ROW_CAP_'.$table);
             $rowDigests=[];$semantic=[];
@@ -90,6 +91,16 @@ function g02ReadOnlySnapshot(): array {
                         $safe['cashier_id']=$meta['cashier_user_id']??null;
                         $safe['coupon_counted']=isset($meta['coupon_usage']['counted_at']);
                         $safe['coupon_released']=isset($meta['coupon_usage']['released_at']);
+                    }
+                    if($table==='sessions') {
+                        $decoded=base64_decode((string)$row['payload'],true);
+                        g02Assert($decoded!==false,'SESSION_PAYLOAD_ENCODING');
+                        $session=@unserialize($decoded,['allowed_classes'=>[Illuminate\Support\ViewErrorBag::class,Illuminate\Support\MessageBag::class]]);
+                        g02Assert(is_array($session),'SESSION_PAYLOAD_FORMAT');
+                        $errors=$session['errors']??null;
+                        $safe['error_keys']=$errors instanceof Illuminate\Support\ViewErrorBag?$errors->getBag('default')->keys():[];
+                        $safe['coupon_present']=isset($session['cart_coupon_code']);
+                        $safe['credential_bound']=isset($session['flowra_web_credential_binding']);
                     }
                     if($table==='payments') $safe['cod_closure_reason']=$meta['cod_closure_reason']??null;
                     if($table==='order_items') $safe['lot_allocations']=$meta['inventory_lot_allocations']??[];
