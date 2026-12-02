@@ -46,14 +46,14 @@ function g02ReadOnlySnapshot(): array {
             'inventory_movements'=>['id','product_id','product_variant_id','order_id','type','quantity_change','balance_after','unit_cost'],
             'inventory_lot_movements'=>['id','inventory_lot_id','inventory_movement_id','order_id','order_item_id','quantity_change','balance_after'],
             'cart_items'=>['id','user_id','product_id','product_variant_id','quantity','unit_price'],
-            'orders'=>['id','user_id','status','payment_status','payment_method','delivery_status','delivery_method','sales_channel','currency','subtotal','discount_total','shipping_total','tax_total','grand_total','refund_total','commercial_refund_total','cost_total','profit_total'],
+            'orders'=>['id','user_id','status','payment_status','payment_method','delivery_status','delivery_method','sales_channel','currency','subtotal','discount_total','shipping_total','tax_total','grand_total','refund_total','commercial_refund_total','cost_total','profit_total','shipped_at','delivered_at'],
             'order_items'=>['id','order_id','product_id','product_variant_id','quantity','unit_price','unit_cost','line_total','profit_amount'],
             'payments'=>['id','order_id','method','provider','status','amount','currency','paid_at','failed_at','refunded_at'],
             'order_refunds'=>['id','order_id','amount','processed_by'],
             'coupons'=>['id','value','min_order_amount','usage_limit','used_count','is_active'],
             'return_requests'=>['id','order_id','user_id','status'],
             'return_request_items'=>['id','return_request_id','order_id','order_item_id','requested_quantity','approved_quantity','received_quantity','restock_quantity','requested_resolution'],
-            'pos_carts'=>['id','cashier_user_id','customer_id','order_id','status'],
+            'pos_carts'=>['id','cashier_user_id','customer_user_id','order_id','status'],
             'pos_cart_items'=>['id','pos_cart_id','product_id','product_variant_id','quantity','unit_price'],
             'pos_return_items'=>['id','order_refund_id','order_id','order_item_id','quantity','amount','restocked'],
             'pos_cash_shifts'=>['id','cashier_user_id','opening_cash','closing_cash_counted','expected_cash','cash_variance','closed_at'],
@@ -82,6 +82,8 @@ function g02ReadOnlySnapshot(): array {
                 $rowDigests[$rowKey][]=$digest;
                 if(isset($projection[$table])) {
                     $safe=array_intersect_key($row,array_fill_keys($projection[$table],true));
+                    foreach($projection[$table] as $column)g02Assert(array_key_exists($column,$safe),'PROJECTION_'.$table.'_'.$column);
+                    $safe['_key']=$rowKey;
                     $meta=isset($row['meta'])?json_decode($row['meta'],true):[];
                     if($table==='orders') {
                         $safe['shift_id']=$meta['pos_cash_shift_id']??null;
@@ -89,9 +91,13 @@ function g02ReadOnlySnapshot(): array {
                         $safe['coupon_counted']=isset($meta['coupon_usage']['counted_at']);
                         $safe['coupon_released']=isset($meta['coupon_usage']['released_at']);
                     }
+                    if($table==='payments') $safe['cod_closure_reason']=$meta['cod_closure_reason']??null;
+                    if($table==='order_items') $safe['lot_allocations']=$meta['inventory_lot_allocations']??[];
+                    if($table==='analytics_events') $safe['economic_meta']=array_intersect_key($meta,array_flip(['grand_total','original_grand_total','refund_total','realized_cogs','profit_total','counts_as_purchase','order_id']));
                     if($table==='order_refunds') {
                         $allocation=isset($row['allocation'])?json_decode($row['allocation'],true):[];
                         $safe['shift_id']=$allocation['pos_cash_shift_id']??null;
+                        $safe['allocation']=$allocation;
                     }
                     if($table==='notification_dispatch_logs') {
                         $safe['occurrence_fingerprint']=isset($meta['occurrence_key'])?hash_hmac('sha256',(string)$meta['occurrence_key'],$key):null;
