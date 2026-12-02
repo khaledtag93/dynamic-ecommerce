@@ -156,6 +156,8 @@ function reconcileReadOnly(): void {
     requireCheck($pdo->query('SELECT DATABASE()')->fetchColumn()===$db,'RECON_IDENTITY');
     $expected=['categories'=>1,'products'=>5,'product_variants'=>1,'inventory_lots'=>5,'inventory_movements'=>5,'inventory_lot_movements'=>5,'coupons'=>1,'users'=>3,'customer_addresses'=>2,'shipping_zones'=>1,'shipping_zone_cities'=>1,'shipping_rates'=>1,'migrations'=>146];
     foreach(commercialTables() as $table) $expected[$table]=0;
+    $expected['sessions']=(int)(getenv('QA_EXPECTED_SESSIONS')?:0);
+    requireCheck(in_array($expected['sessions'],[0,1],true),'RECON_SESSION_CAP');
     foreach($expected as $table=>$count) {
         requireCheck((int)$pdo->query('SELECT COUNT(*) FROM '.$table)->fetchColumn()===$count,'RECON_COUNT_'.$table);
     }
@@ -181,7 +183,7 @@ function reconcileReadOnly(): void {
     requireCheck((int)$pdo->query('SELECT COUNT(*) FROM users WHERE role_as=1')->fetchColumn()===1,'RECON_OPERATOR_COUNT');
     requireCheck(cents($pdo->query('SELECT amount FROM shipping_rates')->fetchColumn())===5000,'RECON_SHIP');
     $pdo->commit();
-    echo "INDEPENDENT_READONLY_RECONCILIATION=PASS units=7 inventory_cost_cents=20000 commerce_rows=0\n";
+    echo "INDEPENDENT_READONLY_RECONCILIATION=PASS units=7 inventory_cost_cents=20000 commerce_rows=0 session_rows=".$expected['sessions']."\n";
     echo "WRITE_CAP_BASELINE=" . json_encode($expected,JSON_THROW_ON_ERROR) . "\n";
 }
 $mode=$argv[1]??'';
