@@ -1,4 +1,4 @@
-name: G02 approved complete DML observer (one attempt)
+name: G02 approved general log activation recovery (one attempt)
 
 on:
   push:
@@ -140,7 +140,7 @@ jobs:
           export QA_OBSERVER_PASSWORD="$(openssl rand -hex 24)"
           export QA_FIXTURE_PASSWORD_KEY="$(openssl rand -hex 32)"
           export QA_SNAPSHOT_HMAC="$(openssl rand -hex 32)"
-          export QA_G02_EXECUTION_APPROVED=true QA_APPROVAL_CHECKPOINT=7358917904
+          export QA_G02_EXECUTION_APPROVED=true QA_APPROVAL_CHECKPOINT=7359295921
           docker volume create "$dbvol" >/dev/null
           docker volume create "$storage" >/dev/null
           docker volume create "$cache" >/dev/null
@@ -207,7 +207,13 @@ jobs:
           test -s "$work/statement-baseline.json"
           chmod 0444 "$work/statement-baseline.json"
           # No credentials in log configuration commands. Log storage is exclusively the disposable DB volume.
-          docker exec "$db" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot --protocol=socket -e "SET GLOBAL log_output=TABLE; SET GLOBAL general_log=ON;"'
+          docker exec -i "$db" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot --protocol=socket' <<'G02_LOG_SQL'
+          SET GLOBAL log_output='TABLE';
+          SET GLOBAL general_log=ON;
+          G02_LOG_SQL
+          effective_log="$(docker exec "$db" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot --protocol=socket -N -B -e "SELECT CONCAT(@@GLOBAL.log_output, CHAR(58), @@GLOBAL.general_log)"')"
+          test "$effective_log" = 'TABLE:1'
+          echo 'GENERAL_LOG_EFFECTIVE=TABLE:1'
           echo 'DISPOSABLE_GENERAL_LOG_ENABLED=PASS'
           docker run --rm "${options[@]}" -e QA_G02_EXECUTION_APPROVED -e QA_FIXTURE_PASSWORD_KEY "$image" php /harness/setup.php seed | tee "$work/seed.log"
           test "$(grep -c '^FIXTURE_MANIFEST=' "$work/seed.log")" = 1
