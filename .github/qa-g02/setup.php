@@ -51,9 +51,53 @@ function commercialTables(): array {
 function fixtureTables(): array {
     return ['categories','products','product_variants','inventory_lots','inventory_movements','inventory_lot_movements','coupons','users','customer_addresses','shipping_zones','shipping_zone_cities','shipping_rates'];
 }
+// Independent SELECT-only diagnostic; no seed is allowed if a prerequisite is absent.
+function diagnoseSchema(): void {
+    $db=(string)getenv('DB_DATABASE');
+    requireCheck((bool)preg_match('/^dynamic_g02_[0-9]+_[0-9]+$/D',$db),'DIAG_DB_NAME');
+    requireCheck($db==='dynamic_g02_'.getenv('QA_RUN_ID').'_'.getenv('QA_RUN_ATTEMPT'),'DIAG_RUN_ID');
+    $pdo=new PDO('mysql:host=mysql;port=3306;dbname='.$db.';charset=utf8mb4','qa_g02_reader',(string)getenv('QA_READER_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
+    $pdo->exec('SET SESSION TRANSACTION READ ONLY');
+    $pdo->beginTransaction();
+    requireCheck($pdo->query('SELECT DATABASE()')->fetchColumn()===$db,'DIAG_DB_IDENTITY');
+    $tables=array_values(array_unique(array_merge(commercialTables(),fixtureTables(),['migrations','roles','permissions','shipping_methods','website_settings'])));
+    $stmt=$pdo->prepare('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=? AND table_type=?');
+    $missing=[];$firstFailure=null;
+    foreach($tables as $table) {
+        $stmt->execute([$table,'BASE TABLE']);
+        $present=(int)$stmt->fetchColumn()===1;
+        $stmt->closeCursor();
+        echo 'TABLE_PRESENCE '.$table.'='.($present?'PRESENT':'MISSING').PHP_EOL;
+        try {
+            // Static allowlist only; reproduce the previous seed precheck query.
+            $count=(int)$pdo->query('SELECT COUNT(*) FROM '.$table)->fetchColumn();
+            if($table==='migrations') {
+                requireCheck($count===146,'DIAG_MIGRATION_COUNT');
+                echo 'MIGRATIONS_COUNT=146'.PHP_EOL;
+            }
+            if(!$present) throw new RuntimeException('G02_GUARD:DIAG_PRESENCE_MISMATCH');
+        } catch(PDOException $e) {
+            $state=(string)($e->errorInfo[0]??'');
+            $native=(string)($e->errorInfo[1]??'');
+            $state=preg_match('/^[A-Z0-9]{5}$/D',$state)?$state:'UNKNOWN';
+            $native=preg_match('/^[0-9]{1,6}$/D',$native)?$native:'UNKNOWN';
+            echo 'TABLE_QUERY_FAILURE table='.$table.' SQLSTATE='.$state.' MYSQL_ERRNO='.$native.PHP_EOL;
+            $missing[]=$table;
+            $firstFailure??=$table;
+        }
+    }
+    $pdo->commit();
+    if($firstFailure!==null) {
+        echo 'FIRST_ALLOWLIST_QUERY_FAILURE='.$firstFailure.PHP_EOL;
+        echo 'REQUIRED_TABLE_DIAGNOSTICS=FAIL'.PHP_EOL;
+        throw new RuntimeException('G02_GUARD:SCHEMA_PREREQUISITE_STOP');
+    }
+    echo 'REQUIRED_TABLE_DIAGNOSTICS=PASS'.PHP_EOL;
+}
 function seedFixtures(): void {
     $db = Illuminate\Support\Facades\DB::class;
     foreach (array_merge(commercialTables(), fixtureTables()) as $table) {
+        echo 'SEED_PRECHECK_TABLE='.$table.PHP_EOL;
         requireCheck($db::table($table)->count() === 0, 'EMPTY_BEFORE_' . $table);
     }
     requireCheck($db::table('migrations')->count() === 146, 'MIGRATION_COUNT');
@@ -188,7 +232,9 @@ function reconcileReadOnly(): void {
 }
 $mode=$argv[1]??'';
 try {
-    if ($mode==='reconcile') {
+    if ($mode==='diagnose') {
+        diagnoseSchema();
+    } elseif ($mode==='reconcile') {
         reconcileReadOnly();
     } else {
         requireCheck(in_array($mode,['preflight','seed'],true),'MODE');
@@ -197,6 +243,11 @@ try {
     }
 } catch (Throwable $e) {
     // Do not expose credentials, SQL bindings, contact data or stack traces.
+    if($e instanceof PDOException) {
+        $state=(string)($e->errorInfo[0]??'');
+        $native=(string)($e->errorInfo[1]??'');
+        echo 'SAFE_SQLSTATE='.(preg_match('/^[A-Z0-9]{5}$/D',$state)?$state:'UNKNOWN').' MYSQL_ERRNO='.(preg_match('/^[0-9]{1,6}$/D',$native)?$native:'UNKNOWN').PHP_EOL;
+    }
     $message=$e->getMessage();
     fwrite(STDERR,'G02_SETUP_STOP mode='.$mode.' class='.get_class($e).(str_starts_with($message,'G02_GUARD:')?' '.$message:'').PHP_EOL);
     exit(1);
