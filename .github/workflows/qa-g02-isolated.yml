@@ -1,4 +1,4 @@
-name: G02 approved statement observer recovery (one attempt)
+name: G02 approved complete DML observer (one attempt)
 
 on:
   push:
@@ -74,14 +74,14 @@ jobs:
           git -C "$work/git" remote add origin https://github.com/khaledtag93/dynamic-ecommerce.git
           GIT_TERMINAL_PROMPT=0 git -C "$work/git" -c credential.helper= fetch -q --depth=1 origin "$GITHUB_SHA"
           test "$(git -C "$work/git" rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
-          for f in setup.php commerce-plan.json commerce-guard.mjs commerce-snapshot.php commerce-observer.php commerce-runtime.php commerce-scenarios.php; do
+          for f in setup.php commerce-plan.json commerce-guard.mjs commerce-snapshot.php commerce-observer.php commerce-runtime.php commerce-scenarios.php commerce-statement-audit.php; do
             git -C "$work/git" show "$GITHUB_SHA:.github/qa-g02/$f" > "$work/build/$f"
           done
           GIT_TERMINAL_PROMPT=0 git -C "$work/git" -c credential.helper= fetch -q --depth=1 origin "$exact"
           git -C "$work/git" checkout -q --detach FETCH_HEAD
           test "$(git -C "$work/git" rev-parse HEAD)" = "$exact"
           test -z "$(git -C "$work/git" status --porcelain)"
-          test "$(git -C "$work/git" diff --name-only "$exact" "$GITHUB_SHA" | sort | tr '\n' ' ')" = '.github/qa-g02/commerce-guard.mjs .github/qa-g02/commerce-observer.php .github/qa-g02/commerce-plan.json .github/qa-g02/commerce-runtime.php .github/qa-g02/commerce-scenarios.php .github/qa-g02/commerce-snapshot.php .github/qa-g02/setup.php .github/workflows/qa-g02-isolated.yml '
+          test "$(git -C "$work/git" diff --name-only "$exact" "$GITHUB_SHA" | sort | tr '\n' ' ')" = '.github/qa-g02/commerce-guard.mjs .github/qa-g02/commerce-observer.php .github/qa-g02/commerce-plan.json .github/qa-g02/commerce-runtime.php .github/qa-g02/commerce-scenarios.php .github/qa-g02/commerce-snapshot.php .github/qa-g02/commerce-statement-audit.php .github/qa-g02/setup.php .github/workflows/qa-g02-isolated.yml '
           git -C "$work/git" archive HEAD | tar -x -C "$work/build/app"
           test ! -e "$work/build/app/.env"
           (cd "$work/build/app"; printf '%s\n' '854381d86f63fb5e1233f72affbe34711db439b342bbd0fa1ede1c957e1121ce  composer.lock' '640c774b4455dcd8ffbded9fa69c570512f0b79df0f2d3de8c5137f6124dd51d  package-lock.json' | sha256sum -c -)
@@ -113,7 +113,7 @@ jobs:
               rm -rf /var/lib/apt/lists/*
           WORKDIR /app
           COPY app/ /app/
-          COPY setup.php commerce-plan.json commerce-guard.mjs commerce-snapshot.php commerce-observer.php commerce-runtime.php commerce-scenarios.php /harness/
+          COPY setup.php commerce-plan.json commerce-guard.mjs commerce-snapshot.php commerce-observer.php commerce-runtime.php commerce-scenarios.php commerce-statement-audit.php /harness/
           RUN for f in /harness/*.php; do php -l "$f" || exit 1; done && php -r 'foreach(["mbstring","dom","xml","xmlwriter","pdo_mysql","bcmath","intl","curl","zip","pcntl"] as $e)if(!extension_loaded($e))exit(1);' && \
               composer --version && composer install --no-interaction --prefer-dist --no-progress --no-plugins --no-scripts && composer check-platform-reqs --no-interaction && \
               php -r '$l=json_decode(file_get_contents("composer.lock"),true,512,JSON_THROW_ON_ERROR);$i=json_decode(file_get_contents("vendor/composer/installed.json"),true,512,JSON_THROW_ON_ERROR);$map=fn($a)=>array_column($a,"version","name");$a=$map(array_merge($l["packages"],$l["packages-dev"]));$b=$map($i["packages"]);ksort($a);ksort($b);if($a!==$b)exit(1);echo "COMPOSER_LOCK_PACKAGE_VERSION_MATCH=PASS count=".count($a)."\n";' && \
@@ -140,7 +140,7 @@ jobs:
           export QA_OBSERVER_PASSWORD="$(openssl rand -hex 24)"
           export QA_FIXTURE_PASSWORD_KEY="$(openssl rand -hex 32)"
           export QA_SNAPSHOT_HMAC="$(openssl rand -hex 32)"
-          export QA_G02_EXECUTION_APPROVED=true QA_APPROVAL_CHECKPOINT=7358786456
+          export QA_G02_EXECUTION_APPROVED=true QA_APPROVAL_CHECKPOINT=7358917904
           docker volume create "$dbvol" >/dev/null
           docker volume create "$storage" >/dev/null
           docker volume create "$cache" >/dev/null
@@ -158,6 +158,7 @@ jobs:
           CREATE USER 'qa_g02_observer'@'%' IDENTIFIED BY '$QA_OBSERVER_PASSWORD';
           GRANT SELECT ON $MYSQL_DATABASE.* TO 'qa_g02_observer'@'%';
           GRANT SELECT ON performance_schema.* TO 'qa_g02_observer'@'%';
+          GRANT SELECT ON mysql.general_log TO 'qa_g02_observer'@'%';
           SQL
           export APP_KEY="base64:$(openssl rand -base64 32)"
           cat > "$work/runtime.env" <<ENV
@@ -201,6 +202,13 @@ jobs:
           docker run --rm "${options[@]}" -e QA_READER_PASSWORD "$image" php /harness/setup.php connections
           export DB_DATABASE="$MYSQL_DATABASE" QA_RUN_ID="$GITHUB_RUN_ID" QA_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT"
           docker run --rm --network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only -e DB_DATABASE -e QA_READER_PASSWORD -e QA_RUN_ID -e QA_RUN_ATTEMPT "$image" php /harness/setup.php diagnose
+          # Capture only numeric baseline metadata before logging, after migration/account setup.
+          docker run --rm --network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only --env-file "$work/runtime.env" -e QA_OBSERVER_PASSWORD "$image" php -d display_errors=0 -d log_errors=0 -r 'require "/harness/commerce-observer.php";require "/harness/commerce-statement-audit.php";try{echo json_encode(auditBaseline(conn("observer")),JSON_THROW_ON_ERROR);}catch(Throwable $e){exit(1);}' > "$work/statement-baseline.json"
+          test -s "$work/statement-baseline.json"
+          chmod 0444 "$work/statement-baseline.json"
+          # No credentials in log configuration commands. Log storage is exclusively the disposable DB volume.
+          docker exec "$db" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot --protocol=socket -e "SET GLOBAL log_output=TABLE; SET GLOBAL general_log=ON;"'
+          echo 'DISPOSABLE_GENERAL_LOG_ENABLED=PASS'
           docker run --rm "${options[@]}" -e QA_G02_EXECUTION_APPROVED -e QA_FIXTURE_PASSWORD_KEY "$image" php /harness/setup.php seed | tee "$work/seed.log"
           test "$(grep -c '^FIXTURE_MANIFEST=' "$work/seed.log")" = 1
           sed -n 's/^FIXTURE_MANIFEST=//p' "$work/seed.log" > "$work/manifest.json"
@@ -219,5 +227,5 @@ jobs:
           echo 'FRESH_SETUP_RECONCILIATION=PASS'
           # One explicitly owner-approved attempt. Driver uses only the internal network,
           # private in-memory cookie jars, ephemeral run-only fixture keys and read-only observers.
-          docker run --rm --name "$driver" --network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp --env-file "$work/runtime.env" --mount "type=bind,source=$work/manifest.json,target=/run-manifest.json,readonly" -e QA_G02_EXECUTION_APPROVED -e QA_APPROVAL_CHECKPOINT -e QA_READER_PASSWORD -e QA_OBSERVER_PASSWORD -e QA_FIXTURE_PASSWORD_KEY -e QA_SNAPSHOT_HMAC "$image" php -d display_errors=0 -d log_errors=0 /harness/commerce-runtime.php execute
+          docker run --rm --name "$driver" --network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp --env-file "$work/runtime.env" --mount "type=bind,source=$work/manifest.json,target=/run-manifest.json,readonly" --mount "type=bind,source=$work/statement-baseline.json,target=/run-statement-baseline.json,readonly" -e QA_G02_EXECUTION_APPROVED -e QA_APPROVAL_CHECKPOINT -e QA_READER_PASSWORD -e QA_OBSERVER_PASSWORD -e QA_FIXTURE_PASSWORD_KEY -e QA_SNAPSHOT_HMAC "$image" php -d display_errors=0 -d log_errors=0 /harness/commerce-runtime.php execute
           echo 'G02_APPROVED_COMMERCE_RUN_FINISHED'
