@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once '/app/vendor/autoload.php';
 require_once __DIR__.'/commerce-observer.php';
+require_once __DIR__.'/commerce-statement-audit.php';
 require_once __DIR__.'/commerce-scenarios.php';
 
 function g02Stage(string $stage): void {
@@ -22,12 +23,12 @@ final class G02Runtime {
     use G02Scenarios;
     public array $plan,$manifest,$s,$baseline;
     private PDO $observer;
-    private array $handles=[],$budgets=[],$caseStart=[],$caseDelta=[],$hist=[],$counters=[];
+    private array $handles=[],$budgets=[],$caseStart=[],$caseDelta=[],$hist=[],$counters=[],$auditBase=[],$auditEvents=[];
     private int $total=0;private string $case='AUTH';
     public function __construct(array $p,array $m){
         $this->plan=$p;$this->manifest=$m;
         ck($p['status']==='PREPARED_NOT_AUTHORIZED_TO_EXECUTE'&&$p['application_sha']==='461eb103aca28ff12e3f2a7f9c7093fad49ece84'&&$p['origin']==='http://app:8080','PLAN_IDENTITY');
-        ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7358786456'&&getenv('QA_RUN_ATTEMPT')==='1','OWNER_SCOPE');
+        ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7358917904'&&getenv('QA_RUN_ATTEMPT')==='1','OWNER_SCOPE');
         ck(strlen((string)getenv('QA_FIXTURE_PASSWORD_KEY'))>=48,'FIXTURE_KEY');
         g02Stage('OBSERVER_CONNECT');
         $this->observer=conn('observer');
@@ -38,16 +39,20 @@ final class G02Runtime {
         g02Stage('OBSERVER_POST_PROBE_SNAPSHOT');
         $after=g02ReadOnlySnapshot();ck(snapshotDelta($this->s,$after)===[],'PROBE_MUTATED_DB');$this->s=$after;
         g02Stage('STATEMENT_VISIBILITY');
-        $diagnostics=statementVisibilityDiagnostics($this->observer);
-        $this->hist=mutationHistory($this->observer);$this->counters=mutationCounters($this->observer);
-        echo 'ORIGINAL_PRODUCT_INSERT_MATCHES='.count(array_filter($this->hist,fn($r)=>$r['table']==='products'&&$r['verb']==='insert'&&$r['affected']===1)).PHP_EOL;
-        echo 'ORIGINAL_MUTATION_COUNTERS='.json_encode($this->counters,JSON_THROW_ON_ERROR).PHP_EOL;
-        ck(count(array_filter($this->hist,fn($r)=>$r['table']==='products'&&$r['verb']==='insert'&&$r['affected']===1))===5,'MUTATION_VISIBILITY_PROBE');
-        ck(($this->counters['insert']??0)>=5,'ACCOUNT_MUTATION_COUNTER_PROBE');
-        // Until native execution events have an independently proved classifier, do not start HTTP.
-        // Existing DML-only history/counter reconciliation cannot cover opaque executions.
-        $writerEvents=$diagnostics['accounts']['qa_g02']??[];
-        ck(($writerEvents['statement/com/Execute']['count']??0)===0&&($writerEvents['statement/sql/execute_sql']['count']??0)===0,'NATIVE_EXECUTION_COVERAGE_UNPROVEN');
+        $this->auditBase=g02ReadJson('/run-statement-baseline.json','STATEMENT_BASELINE');
+        ck(isset($this->auditBase['max'],$this->auditBase['summary']),'AUDIT_BASELINE_FIELDS');
+        auditSelfTest();
+        // Preflight-only attempted writes: one rejected read-only UPDATE and one zero-row UPDATE
+        // rolled back; neither changes any row, creates a fixture, nor invokes a commercial route.
+        auditNegativeProbes((int)$m['products']['S']['product_id']);
+        $after=g02ReadOnlySnapshot();ck(snapshotDelta($this->s,$after)===[],'AUDIT_PROBE_MUTATED_DB');$this->s=$after;
+        $evidence=auditComplete($this->observer,$this->auditBase,$this->s['tables']);
+        $this->hist=$evidence['mutations'];$this->auditEvents=$evidence['events'];$this->counters=$evidence['summary'];
+        $inserts=count(array_filter($this->hist,fn($r)=>$r['table']==='products'&&$r['verb']==='insert'&&$r['affected']===1&&$r['errno']===0));
+        $failed=count(array_filter($this->hist,fn($r)=>$r['table']==='products'&&$r['verb']==='update'&&$r['affected']===0&&$r['errno']===1792));
+        $zero=count(array_filter($this->hist,fn($r)=>$r['table']==='products'&&$r['verb']==='update'&&$r['affected']===0&&$r['errno']===0));
+        echo 'AUDIT_PREFLIGHT_COUNTS product_inserts='.$inserts.' rejected_updates='.$failed.' zero_row_updates='.$zero.PHP_EOL;
+        ck($inserts===5&&$failed===1&&$zero>=1,'AUDIT_FIXTURE_AND_NEGATIVE_EVIDENCE');
         echo 'STATEMENT_VISIBILITY_PREFLIGHT=PASS'.PHP_EOL;
         g02Stage('HTTP_HANDLES');
         foreach(['A','B','O'] as $a){$h=curl_init();ck($h!==false,'CURL_HANDLE');curl_setopt_array($h,[CURLOPT_COOKIEFILE=>'',CURLOPT_RETURNTRANSFER=>true,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_MAXREDIRS=>0,CURLOPT_CONNECTTIMEOUT=>3,CURLOPT_TIMEOUT=>25,CURLOPT_PROXY=>'',CURLOPT_PROTOCOLS=>CURLPROTO_HTTP,CURLOPT_REDIR_PROTOCOLS=>CURLPROTO_HTTP]);$this->handles[$a]=$h;}
@@ -153,10 +158,16 @@ final class G02Runtime {
             foreach(['i','d','u'] as $op)$this->caseDelta[$t][$op]=($this->caseDelta[$t][$op]??0)+$v[$op];
             foreach(array_keys($v['change']) as $k)$this->caseDelta[$t]['touched'][$k]=true;
         }
-        $hist=mutationHistory($this->observer);$cnt=mutationCounters($this->observer);$seen=[];
-        foreach(array_diff_key($hist,$this->hist) as $r){$v=$r['verb'];$seen[$v]=($seen[$v]??0)+1;ck($r['table']!==null&&in_array($r['table'],$attemptAllowed,true),'UNEXPECTED_DML_'.$v.'_'.($r['table']??'UNKNOWN'));ck($r['affected']<=($r['table']==='sessions'?3:1),'STATEMENT_ROW_CAP_'.$r['table']);}
-        foreach(array_unique(array_merge(array_keys($cnt),array_keys($this->counters),array_keys($seen))) as $v)ck(($cnt[$v]??0)-($this->counters[$v]??0)===($seen[$v]??0),'STATEMENT_HISTORY_COVERAGE_'.$v);
-        $this->hist=$hist;$this->counters=$cnt;$this->s=$new;$this->caps();
+        $evidence=auditComplete($this->observer,$this->auditBase,$new['tables']);
+        $hist=$evidence['mutations'];$cnt=$evidence['summary'];
+        foreach($this->auditEvents as $key=>$fingerprint)ck(isset($evidence['events'][$key])&&hash_equals($fingerprint,$evidence['events'][$key]),'AUDIT_PRIOR_EVENT_CHANGED');
+        foreach($this->hist as $key=>$prior)ck(isset($hist[$key])&&$hist[$key]===$prior,'AUDIT_PRIOR_MUTATION_CHANGED');
+        auditDiff($this->counters,$cnt);
+        foreach(array_diff_key($hist,$this->hist) as $r){
+            $v=$r['verb'];ck($r['table']!==null&&in_array($r['table'],$attemptAllowed,true),'UNEXPECTED_DML_'.$v.'_'.($r['table']??'UNKNOWN'));
+            ck($r['affected']<=($r['table']==='sessions'?3:1),'STATEMENT_ROW_CAP_'.$r['table']);
+        }
+        $this->hist=$hist;$this->counters=$cnt;$this->auditEvents=$evidence['events'];$this->s=$new;$this->caps();
         echo 'ACTION_RECONCILIATION=PASS case='.$this->case.' action='.$label.' requests='.$this->total.PHP_EOL;
         return $d;
     }
@@ -209,7 +220,7 @@ final class G02Runtime {
 
 try{
     g02Stage('APPROVAL_GUARDS');
-    ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7358786456'&&getenv('QA_RUN_ATTEMPT')==='1','EXECUTION_APPROVAL');
+    ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7358917904'&&getenv('QA_RUN_ATTEMPT')==='1','EXECUTION_APPROVAL');
     ck((bool)preg_match('/^dynamic_g02_[0-9]+_1$/D',(string)getenv('DB_DATABASE'))&&getenv('DB_DATABASE')==='dynamic_g02_'.getenv('QA_RUN_ID').'_1','EXACT_DISPOSABLE_DB');
     if(($argv[1]??'')==='lock-probe'){$p=conn('writer');$p->exec('SET SESSION innodb_lock_wait_timeout=15');gateLock($p,'products',(int)$argv[2]);$p->rollBack();exit(0);}
     ck(($argv[1]??'')==='execute','MODE');
@@ -223,7 +234,7 @@ try{
     $m=$e->getMessage();
     $safe=preg_match('/^G02_(?:STOP|OBSERVER_STOP):[A-Z0-9_a-z]+$/D',$m)?$m:'G02_STOP:UNCLASSIFIED_'.str_replace('\\','_',get_class($e));
     $file=basename($e->getFile());
-    $allow=['commerce-runtime.php','commerce-snapshot.php','commerce-observer.php','commerce-scenarios.php'];
+    $allow=['commerce-runtime.php','commerce-snapshot.php','commerce-observer.php','commerce-scenarios.php','commerce-statement-audit.php'];
     $stage=$GLOBALS['g02_stage']??'UNKNOWN';
     if(!preg_match('/^[A-Z0-9_]+$/D',$stage))$stage='UNKNOWN';
     fwrite(STDERR,$safe.' stage='.$stage.' file='.(in_array($file,$allow,true)?$file:'OTHER').' line='.(in_array($file,$allow,true)?$e->getLine():0).PHP_EOL);
