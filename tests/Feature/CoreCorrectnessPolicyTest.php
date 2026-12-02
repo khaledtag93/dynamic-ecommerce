@@ -168,6 +168,7 @@ class CoreCorrectnessPolicyTest extends TestCase
         $form = Livewire::test(ProductForm::class, ['productId' => $product->id]);
         $this->assertSame('0', $form->get('variants')[1]['status']);
         $this->assertSame('1', $form->get('variants')[0]['status']);
+        $this->assertMatchesRegularExpression('/wire:model="variants\.1\.status"[^>]*>\s*<option[^>]*value="1"[^>]*>.*?<\/option>\s*<option[^>]*value="0"[^>]*selected/s', $form->html());
         $form->call('save')->assertHasNoErrors();
         $this->assertTrue((bool) $active->fresh()->status);
         $this->assertFalse((bool) $inactive->fresh()->status);
@@ -193,6 +194,113 @@ class CoreCorrectnessPolicyTest extends TestCase
         foreach ($form->get('variants') as $row) {
             $this->assertSame('1', $row['status']);
         }
+    }
+
+    public function test_bundle_anchor_only_and_selected_extras_keep_quantity_contract_and_other_cart(): void
+    {
+        $main = $this->product(5);
+        $chosen = $this->product(5);
+        $optional = $this->product(5);
+        $this->link($main, $chosen);
+        $this->link($main, $chosen, 'addon');
+        $this->link($main, $optional, 'addon');
+        $user = User::factory()->create();
+        $other = User::factory()->create();
+        $otherLine = CartItem::create([
+            'user_id' => $other->id, 'product_id' => $main->id, 'product_name' => $main->name,
+            'unit_price' => 50, 'quantity' => 2, 'meta' => ['product_slug' => $main->slug],
+        ]);
+        $recommendations = app(ProductRecommendationService::class)->forProduct($main);
+        $this->assertSame([$chosen->id], $recommendations['bundleProducts']->pluck('id')->all());
+        $this->assertSame([$optional->id], $recommendations['addonProducts']->pluck('id')->all());
+        $this->actingAs($user)->post(route('cart.bundle.store', $main), ['quantity' => 1])
+            ->assertSessionHasNoErrors()->assertSessionHas('success', __('Main product added to cart successfully.'));
+        $this->post(route('cart.bundle.store', $main), ['quantity' => 2, 'bundle_product_ids' => [$chosen->id]])
+            ->assertSessionHasNoErrors()->assertSessionHas('success', __('Bundle added to cart successfully.'));
+        $this->assertDatabaseHas('cart_items', ['user_id' => $user->id, 'product_id' => $main->id, 'quantity' => 3]);
+        $this->assertDatabaseHas('cart_items', ['user_id' => $user->id, 'product_id' => $chosen->id, 'quantity' => 1]);
+        $this->assertDatabaseMissing('cart_items', ['user_id' => $user->id, 'product_id' => $optional->id]);
+        $this->assertSame(2, (int) $otherLine->fresh()->quantity);
+    }
+
+    public function test_bundle_rejects_extra_at_cart_limit_and_duplicate_selection(): void
+    {
+        $main = $this->product(5);
+        $extra = $this->product(2);
+        $this->link($main, $extra);
+        $this->actingAs(User::factory()->create())->postJson(route('cart.store', $extra), ['quantity' => 2])->assertOk();
+        $before = $this->cartAndTrackingSnapshot();
+        $this->post(route('cart.bundle.store', $main), ['quantity' => 1, 'bundle_product_ids' => [$extra->id]])
+            ->assertSessionHasErrors('cart')->assertSessionMissing('success');
+        $this->assertSame($before, $this->cartAndTrackingSnapshot());
+        $this->post(route('cart.bundle.store', $main), ['quantity' => 1, 'bundle_product_ids' => [$extra->id, $extra->id]])
+            ->assertSessionHasErrors('bundle_product_ids.0')->assertSessionMissing('success');
+        $this->assertSame($before, $this->cartAndTrackingSnapshot());
+    }
+
+    public function test_bundle_rejects_variant_parent_without_sellable_variant(): void
+    {
+        $main = $this->product(5);
+        $extra = $this->product(5, true, true);
+        $this->variant($extra, 5, 75, true, false);
+        $this->link($main, $extra);
+        $this->actingAs(User::factory()->create());
+        $this->assertTrue(app(ProductRecommendationService::class)->forProduct($main)['bundleProducts']->isEmpty());
+        $before = $this->cartAndTrackingSnapshot();
+        $this->post(route('cart.bundle.store', $main), ['quantity' => 1, 'bundle_product_ids' => [$extra->id]])
+            ->assertSessionHasErrors('cart')->assertSessionMissing('success');
+        $this->assertSame($before, $this->cartAndTrackingSnapshot());
+    }
+
+    public function test_guest_bundle_add_keeps_owned_cart_and_rejects_excess_form_add(): void
+    {
+        $main = $this->product(5);
+        $extra = $this->product(5);
+        $this->link($main, $extra);
+        $other = User::factory()->create();
+        $otherLine = CartItem::create([
+            'user_id' => $other->id, 'product_id' => $main->id, 'product_name' => $main->name,
+            'unit_price' => 50, 'quantity' => 2, 'meta' => ['product_slug' => $main->slug],
+        ]);
+        $this->withSession(['locale' => 'en']);
+        $this->post(route('cart.bundle.store', $main), ['quantity' => 2, 'bundle_product_ids' => [$extra->id]])
+            ->assertSessionHasNoErrors();
+        $guestSession = session()->getId();
+        $this->withCookie(config('session.cookie'), $guestSession);
+        $this->assertDatabaseHas('cart_items', ['session_id' => $guestSession, 'user_id' => null, 'product_id' => $main->id, 'quantity' => 2]);
+        $this->assertDatabaseHas('cart_items', ['session_id' => $guestSession, 'user_id' => null, 'product_id' => $extra->id, 'quantity' => 1]);
+        $this->assertSame(2, (int) $otherLine->fresh()->quantity);
+        $before = $this->cartAndTrackingSnapshot();
+        $this->from(route('frontend.products.show', $main->slug))
+            ->post(route('cart.store', $main), ['quantity' => 4])
+            ->assertSessionHasErrors(['cart' => 'Requested quantity exceeds available stock (5).']);
+        $this->assertSame($before, $this->cartAndTrackingSnapshot());
+    }
+
+    public function test_generated_variants_use_string_status_and_explicit_status_changes_persist(): void
+    {
+        $this->actingAs($this->createSuperAdmin());
+        $attribute = \App\Models\ProductAttribute::create(['name' => 'Core size', 'type' => 'select']);
+        $form = Livewire::test(ProductForm::class)
+            ->set('hasVariants', true)->set('base_price', '50.00')
+            ->set('variantGenerator', [['attribute_id' => $attribute->id, 'values' => 'Small, Large']])
+            ->call('generateVariants')->assertHasNoErrors();
+        $generated = collect($form->get('variants'))->filter(fn ($row) => !empty($row['attributes'][0]['value']));
+        $this->assertCount(2, $generated);
+        foreach ($generated as $row) {
+            $this->assertSame('1', $row['status']);
+        }
+
+        $product = $this->product(0, true, true);
+        $active = $this->variant($product, 0, 50, true);
+        $inactive = $this->variant($product, 0, 50, false, false);
+        Livewire::test(ProductForm::class, ['productId' => $product->id])
+            ->set('variants.1.status', '1')->call('save')->assertHasNoErrors();
+        $this->assertTrue((bool) $inactive->fresh()->status);
+        $this->assertTrue((bool) $active->fresh()->status);
+        Livewire::test(ProductForm::class, ['productId' => $product->id])
+            ->set('variants.1.status', '0')->call('save')->assertHasNoErrors();
+        $this->assertFalse((bool) $inactive->fresh()->status);
     }
 
     private function cartAndTrackingSnapshot(): array

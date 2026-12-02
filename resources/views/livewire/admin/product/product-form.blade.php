@@ -804,8 +804,8 @@
                                                 <div class="col-md-2">
                                                     <label class="form-label">{{ __('Status') }}</label>
                                                     <select class="form-select" wire:model="variants.{{ $i }}.status">
-                                                        <option value="1">{{ __('Active') }}</option>
-                                                        <option value="0">{{ __('Inactive') }}</option>
+                                                        <option value="1" @selected(!empty($variant['status']))>{{ __('Active') }}</option>
+                                                        <option value="0" @selected(empty($variant['status']))>{{ __('Inactive') }}</option>
                                                     </select>
                                                 </div>
 

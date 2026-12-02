@@ -370,7 +370,7 @@ class ProductForm extends Component
                     'sale_price' => $variant->sale_price,
                     'stock' => $variant->stock,
                     'is_default' => (bool) $variant->is_default,
-                    'status' => (bool) $variant->status,
+                    'status' => $variant->status ? '1' : '0',
                     'attributes' => $variant->attributes
                         ->map(fn ($attributeRow) => [
                             'id' => $attributeRow->id,
@@ -689,7 +689,7 @@ class ProductForm extends Component
             'sale_price' => is_numeric($this->sale_price) ? (string) $this->sale_price : '',
             'stock' => 0,
             'is_default' => count($this->variants) === 0,
-            'status' => true,
+            'status' => '1',
             'attributes' => [
                 [
                     'id' => null,
@@ -735,7 +735,7 @@ class ProductForm extends Component
             'sale_price' => $variant['sale_price'] ?? '',
             'stock' => $variant['stock'] ?? 0,
             'is_default' => false,
-            'status' => !empty($variant['status']),
+            'status' => !empty($variant['status']) ? '1' : '0',
             'attributes' => $clonedAttributes,
         ];
 
@@ -953,7 +953,7 @@ class ProductForm extends Component
             }
 
             if ($this->variantBulk['status'] !== '' && $this->variantBulk['status'] !== null) {
-                $this->variants[$index]['status'] = (bool) $this->variantBulk['status'];
+                $this->variants[$index]['status'] = $this->variantBulk['status'] ? '1' : '0';
             }
         }
 
@@ -1021,7 +1021,7 @@ class ProductForm extends Component
                 'sale_price' => is_numeric($this->sale_price) ? (string) $this->sale_price : '',
                 'stock' => 0,
                 'is_default' => false,
-                'status' => true,
+                'status' => '1',
                 'attributes' => collect($combination)->map(fn ($item) => [
                     'id' => null,
                     'attribute_id' => $item['attribute_id'],

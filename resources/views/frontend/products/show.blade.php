@@ -24,7 +24,7 @@
     $isLowStock = $product->in_stock && $displayStock > 0 && $displayStock <= $lowStockThreshold;
     $bundleProducts = ($bundleProducts ?? collect())->values();
     $addonProducts = ($addonProducts ?? collect())->values();
-    $bundleSeedTotal = $currentPrice + $bundleProducts->sum(fn ($item) => (float) ($item->current_price ?? 0));
+    $bundleSeedTotal = (float) ($defaultVariant?->current_price ?? $currentPrice) + $bundleProducts->sum(fn ($item) => (float) ($item->current_price ?? 0));
     $addonSeedTotal = $addonProducts->sum(fn ($item) => (float) ($item->current_price ?? 0));
 @endphp
 
@@ -275,7 +275,7 @@
                                             <img src="{{ $bundleItem->main_image_url ?: asset('images/storefront-placeholder.svg') }}" alt="{{ $bundleItem->name }}">
                                             <div>
                                                 <div class="fw-bold">{{ $bundleItem->name }}</div>
-                                                <div class="text-muted small">{{ $bundleItem->category->name ?? __('Recommended add-on') }}</div>
+                                                <div class="text-muted small">{{ $bundleItem->defaultVariant?->variant_name ?: ($bundleItem->category->name ?? __('Recommended add-on')) }}</div>
                                                 <div class="aov-bundle-price">EGP {{ number_format((float) ($bundleItem->current_price ?? 0), 2) }}</div>
                                             </div>
                                         </label>
@@ -316,7 +316,7 @@
                                                     <img src="{{ $addonItem->main_image_url ?: asset('images/storefront-placeholder.svg') }}" alt="{{ $addonItem->name }}">
                                                 </div>
                                                 <div class="fw-bold mb-1">{{ $addonItem->name }}</div>
-                                                <div class="text-muted small mb-2">{{ $addonItem->category->name ?? __('Accessory') }}</div>
+                                                <div class="text-muted small mb-2">{{ $addonItem->defaultVariant?->variant_name ?: ($addonItem->category->name ?? __('Accessory')) }}</div>
                                                 <div class="aov-bundle-price">+ EGP {{ number_format((float) ($addonItem->current_price ?? 0), 2) }}</div>
                                             </label>
                                         </div>
@@ -483,31 +483,41 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function updateBundleSummary(currentUnitPrice, optionLabel) {
         if (!bundleTotalPrice || !bundleSelectedCount) return;
-        let total = Number(currentUnitPrice || 0);
-        let count = 1;
+        const rawQuantity = qtyInput?.value ?? '1';
+        const anchorQuantity = Number(rawQuantity);
+        if (bundleQtyInput) bundleQtyInput.value = rawQuantity;
+        if (!Number.isSafeInteger(anchorQuantity) || anchorQuantity < 1) {
+            bundleSelectedCount.textContent = '\u2014';
+            bundleTotalPrice.textContent = '\u2014';
+            return;
+        }
+        let totalCents = Math.round(Number(currentUnitPrice || 0) * 100) * anchorQuantity;
+        let count = anchorQuantity;
 
         bundleCheckboxes.forEach(function (checkbox) {
             if (checkbox.checked) {
-                total += Number(checkbox.getAttribute('data-price') || 0);
+                totalCents += Math.round(Number(checkbox.getAttribute('data-price') || 0) * 100);
                 count += 1;
             }
         });
 
         bundleSelectedCount.textContent = count;
-        bundleTotalPrice.textContent = 'EGP ' + total.toFixed(2);
+        bundleTotalPrice.textContent = 'EGP ' + (totalCents / 100).toFixed(2);
         if (bundleMainPrice) bundleMainPrice.textContent = 'EGP ' + Number(currentUnitPrice || 0).toFixed(2);
         if (bundleMainVariantLabel && optionLabel) bundleMainVariantLabel.textContent = optionLabel;
     }
 
+    const refreshBundleSummary = function () {
+        const selectedOption = document.querySelector('#productVariantSelect option:checked');
+        updateBundleSummary(Number(selectedOption?.getAttribute('data-price') || {{ number_format((float) ($defaultVariant?->current_price ?? $currentPrice), 2, '.', '') }}), selectedOption?.getAttribute('data-label') || @json($defaultVariant?->variant_name ?: __('Selected main option')));
+    };
     if (qtyInput && bundleQtyInput) {
-        bundleQtyInput.value = qtyInput.value || 1;
+        qtyInput.addEventListener('input', refreshBundleSummary);
+        qtyInput.addEventListener('change', refreshBundleSummary);
     }
 
     bundleCheckboxes.forEach(function (checkbox) {
-        checkbox.addEventListener('change', function () {
-            const selectedOption = document.querySelector('#productVariantSelect option:checked');
-            updateBundleSummary(Number(selectedOption?.getAttribute('data-price') || {{ number_format((float) ($defaultVariant?->current_price ?? $currentPrice), 2, '.', '') }}), selectedOption?.getAttribute('data-label') || '{{ addslashes($defaultVariant?->variant_name ?: __('Selected main option')) }}');
-        });
+        checkbox.addEventListener('change', refreshBundleSummary);
     });
 
     document.querySelectorAll('[data-qty-step]').forEach(function (button) {
@@ -517,7 +527,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const current = parseInt(qtyInput.value || '1', 10);
             const next = button.getAttribute('data-qty-step') === 'down' ? Math.max(1, current - 1) : Math.min(max, current + 1);
             qtyInput.value = next;
-            if (bundleQtyInput) bundleQtyInput.value = next;
+            refreshBundleSummary();
         });
     });
 
@@ -558,7 +568,6 @@ document.addEventListener('DOMContentLoaded', function () {
         if (desktopStickyVariant) desktopStickyVariant.textContent = optionLabel;
         if (selectedVariantLabel) selectedVariantLabel.textContent = optionLabel;
         if (bundleVariantInput) bundleVariantInput.value = option.value;
-        updateBundleSummary(optionPrice, optionLabel);
         if (quickFactQty) quickFactQty.textContent = optionStock > 0 ? optionStock : '{{ __('N/A') }}';
         if (quickFactAvailability) quickFactAvailability.textContent = optionStock > 0 ? '{{ __('Available') }}' : '{{ __('Unavailable') }}';
 
@@ -569,6 +578,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 qtyInput.value = safeMax;
             }
         }
+
+        updateBundleSummary(optionPrice, optionLabel);
 
         if (stockBanner && stockHeadline && stockMeta) {
             stockBanner.classList.remove('is-success', 'is-warning', 'is-muted');
@@ -631,8 +642,7 @@ document.addEventListener('DOMContentLoaded', function () {
         toggleStickyBar();
     }
 
-    const initialSelectedOption = document.querySelector('#productVariantSelect option:checked');
-    updateBundleSummary(Number(initialSelectedOption?.getAttribute('data-price') || {{ number_format((float) ($defaultVariant?->current_price ?? $currentPrice), 2, '.', '') }}), initialSelectedOption?.getAttribute('data-label') || '{{ addslashes($defaultVariant?->variant_name ?: __('Selected main option')) }}');
+    refreshBundleSummary();
 
     const focusPurchaseForm = function () {
         if (!purchaseForm) return;

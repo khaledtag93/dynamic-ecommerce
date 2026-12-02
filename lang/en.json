@@ -5505,5 +5505,7 @@
     "Your cart has changed. Reload checkout to review it.": "Your cart has changed. Reload checkout to review it.",
     "Review the current total before placing your order.": "Review the current total before placing your order.",
     "Unauthenticated.": "Unauthenticated.",
-    "This product is no longer available for purchase.": "This product is no longer available for purchase."
+    "This product is no longer available for purchase.": "This product is no longer available for purchase.",
+    "Requested quantity exceeds available stock (:count).": "Requested quantity exceeds available stock (:count).",
+    "A selected bundle item is no longer available. Review your selection.": "A selected bundle item is no longer available. Review your selection."
 }
