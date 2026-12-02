@@ -86,6 +86,7 @@ function diagnoseSchema(): void {
             $firstFailure??=$table;
         }
     }
+    if($firstFailure===null) verifySessionsSchema($pdo);
     $pdo->commit();
     if($firstFailure!==null) {
         echo 'FIRST_ALLOWLIST_QUERY_FAILURE='.$firstFailure.PHP_EOL;
@@ -93,6 +94,64 @@ function diagnoseSchema(): void {
         throw new RuntimeException('G02_GUARD:SCHEMA_PREREQUISITE_STOP');
     }
     echo 'REQUIRED_TABLE_DIAGNOSTICS=PASS'.PHP_EOL;
+}
+// Owner-approved exception: framework-standard sessions table in this run's disposable DB only.
+function provisionSessions(): void {
+    $db=Illuminate\Support\Facades\DB::class;
+    $schema=Illuminate\Support\Facades\Schema::class;
+    requireCheck(config('session.driver')==='database' && config('session.table')==='sessions','SESSION_PROVISION_POLICY');
+    requireCheck(!$schema::hasTable('sessions'),'FRESH_SESSIONS_ABSENT');
+    $before=$db::table('migrations')->orderBy('id')->get()->toJson();
+    requireCheck($db::table('migrations')->count()===146,'PROVISION_MIGRATION_COUNT_BEFORE');
+    $schema::create('sessions', function (Illuminate\Database\Schema\Blueprint $table): void {
+        $table->string('id')->primary();
+        $table->foreignId('user_id')->nullable()->index();
+        $table->string('ip_address',45)->nullable();
+        $table->text('user_agent')->nullable();
+        $table->longText('payload');
+        $table->integer('last_activity')->index();
+    });
+    requireCheck($db::table('migrations')->orderBy('id')->get()->toJson()===$before,'MIGRATION_HISTORY_IMMUTABLE');
+    requireCheck($db::table('sessions')->count()===0,'SESSIONS_EMPTY');
+    echo 'APPLICATION_MIGRATIONS=146 HISTORY_UNCHANGED=PASS'.PHP_EOL;
+    echo 'HARNESS_ONLY_SESSIONS_PROVISIONING=PASS table_count=1'.PHP_EOL;
+}
+function verifySessionsSchema(PDO $pdo): void {
+    $columns=$pdo->query("SELECT COLUMN_NAME,COLUMN_TYPE,IS_NULLABLE,COLUMN_DEFAULT,EXTRA FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='sessions' ORDER BY ORDINAL_POSITION")->fetchAll(PDO::FETCH_NUM);
+    $expected=[
+        ['id','varchar(255)','NO',null,''],
+        ['user_id','bigint unsigned','YES',null,''],
+        ['ip_address','varchar(45)','YES',null,''],
+        ['user_agent','text','YES',null,''],
+        ['payload','longtext','NO',null,''],
+        ['last_activity','int','NO',null,''],
+    ];
+    requireCheck($columns===$expected,'EXACT_SESSIONS_COLUMNS');
+    $indexes=$pdo->query("SELECT INDEX_NAME,NON_UNIQUE,SEQ_IN_INDEX,COLUMN_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='sessions' ORDER BY INDEX_NAME,SEQ_IN_INDEX")->fetchAll(PDO::FETCH_NUM);
+    $indexes=array_map(fn($r)=>[$r[0],(int)$r[1],(int)$r[2],$r[3]],$indexes);
+    requireCheck($indexes===[['PRIMARY',0,1,'id'],['sessions_last_activity_index',1,1,'last_activity'],['sessions_user_id_index',1,1,'user_id']],'EXACT_SESSIONS_INDEXES');
+    requireCheck($pdo->query("SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='sessions'")->fetchColumn()==='InnoDB','SESSION_ENGINE');
+    requireCheck((int)$pdo->query("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='sessions'")->fetchColumn()===0,'SESSION_NO_UNEXPECTED_FK');
+    echo 'INDEPENDENT_EXACT_SESSION_SCHEMA=PASS columns=6 indexes=3 engine=InnoDB'.PHP_EOL;
+}
+function verifyFreshConnections(): void {
+    environmentGuard();
+    $db=(string)getenv('DB_DATABASE');
+    $dsn='mysql:host=mysql;port=3306;dbname='.$db.';charset=utf8mb4';
+    $options=[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false];
+    $connections=[new PDO($dsn,'qa_g02',(string)getenv('DB_PASSWORD'),$options),new PDO($dsn,'qa_g02',(string)getenv('DB_PASSWORD'),$options),new PDO($dsn,'qa_g02_reader',(string)getenv('QA_READER_PASSWORD'),$options)];
+    $ids=[];$servers=[];
+    foreach($connections as $connection) {
+        $connection->exec('SET SESSION TRANSACTION READ ONLY');
+        $connection->beginTransaction();
+        $row=$connection->query('SELECT CONNECTION_ID() AS cid, @@server_uuid AS sid, DATABASE() AS db')->fetch(PDO::FETCH_ASSOC);
+        requireCheck($row['db']===$db,'FRESH_CONNECTION_DB');
+        $ids[]=$row['cid'];$servers[]=$row['sid'];
+    }
+    requireCheck(count(array_unique($ids))===3 && count(array_unique($servers))===1,'FRESH_DISTINCT_CONNECTIONS');
+    foreach($connections as $connection) requireCheck($connection->inTransaction(),'FRESH_CONNECTION_TX');
+    foreach($connections as $connection) $connection->commit();
+    echo 'FRESH_INDEPENDENT_CONNECTIONS=PASS connections=3 overlapping_readonly_transactions=3'.PHP_EOL;
 }
 function seedFixtures(): void {
     $db = Illuminate\Support\Facades\DB::class;
@@ -104,6 +163,7 @@ function seedFixtures(): void {
     $prefix = 'QA-G02-' . getenv('QA_RUN_ID') . '-' . getenv('QA_RUN_ATTEMPT');
     $manifest = $db::transaction(function () use ($db, $prefix) {
         $ids = [];
+        echo 'FIXTURE_SETUP_STAGE=category'.PHP_EOL;
         $category = App\Models\Category::create([
             'name'=>$prefix,'slug'=>strtolower($prefix),'description'=>'Synthetic G02 fixture',
             'meta_title'=>$prefix,'meta_keyword'=>'g02','meta_description'=>'Synthetic fixture only','status'=>false,
@@ -111,16 +171,19 @@ function seedFixtures(): void {
         $ids['category'] = $category->id;
         $spec = ['S'=>[1,'50.00','20.00'],'V'=>[1,'75.25','30.00'],'C'=>[2,'40.00','15.00'],'D'=>[1,'120.00','50.00'],'P'=>[2,'80.00','35.00']];
         foreach ($spec as $key=>[$qty,$price,$cost]) {
+            echo 'FIXTURE_SETUP_STAGE=product'.PHP_EOL;
             $product = App\Models\Product::create([
                 'name'=>$prefix.'-'.$key,'slug'=>strtolower($prefix.'-'.$key),'sku'=>$prefix.'-'.$key,
                 'category_id'=>$category->id,'base_price'=>$price,'cost_price'=>$cost,'inventory_cost_price'=>$cost,
                 'quantity'=>0,'has_variants'=>$key==='V','status'=>true,'stock_status'=>'in_stock','is_featured'=>false,
             ]);
+            echo 'FIXTURE_SETUP_STAGE=variant'.PHP_EOL;
             $variant = $key==='V' ? App\Models\ProductVariant::create([
                 'product_id'=>$product->id,'sku'=>$prefix.'-V1','price'=>$price,'cost_price'=>$cost,
                 'inventory_cost_price'=>$cost,'stock'=>0,'is_default'=>true,'status'=>true,
             ]) : null;
             // Supported inventory adjustment, not a purchase or a commercial sale.
+            echo 'FIXTURE_SETUP_STAGE=inventory_adjustment'.PHP_EOL;
             $movement = app(App\Services\Commerce\InventoryService::class)->increase(
                 $product,$variant,$qty,App\Models\InventoryMovement::TYPE_ADJUSTMENT,
                 ['unit_cost'=>$cost,'reason'=>$prefix.' initial synthetic fixture']
@@ -129,15 +192,18 @@ function seedFixtures(): void {
             requireCheck((int)$lot->quantity_on_hand===$qty && cents($lot->unit_cost)===cents($cost),'LOT_'.$key);
             $ids['products'][$key] = ['product_id'=>$product->id,'variant_id'=>$variant?->id,'lot_id'=>$lot->id,'movement_id'=>$movement->id,'quantity'=>$qty,'unit_price_cents'=>cents($price),'unit_cost_cents'=>cents($cost)];
         }
+        echo 'FIXTURE_SETUP_STAGE=coupon'.PHP_EOL;
         $coupon = App\Models\Coupon::create([
             'name'=>$prefix,'code'=>$prefix,'type'=>App\Models\Coupon::TYPE_FIXED,'value'=>'5.00','usage_limit'=>1,
             'used_count'=>0,'is_active'=>true,'min_order_amount'=>'40.00',
         ]);
         requireCheck($coupon->isUsable() && cents($coupon->calculateDiscount(40))===500,'COUPON');
         $ids['coupon'] = $coupon->id;
+        echo 'FIXTURE_SETUP_STAGE=roles'.PHP_EOL;
         app(App\Services\Auth\AuthorizationService::class)->syncDefaults();
         $role = App\Models\Role::where('slug','operations_manager')->sole();
         foreach (['A','B','O'] as $persona) {
+            echo 'FIXTURE_SETUP_STAGE=user'.PHP_EOL;
             $user = App\Models\User::create([
                 'name'=>$prefix.'-'.$persona,'email'=>strtolower($prefix.'-'.$persona).'@example.invalid',
                 'password'=>bin2hex(random_bytes(24)),'role_as'=>$persona==='O'?1:0,
@@ -152,6 +218,7 @@ function seedFixtures(): void {
                 }
             } else {
                 requireCheck(!$user->isLegacyAdmin() && $user->roles()->count()===0,'CUSTOMER_ROLE_'.$persona);
+                echo 'FIXTURE_SETUP_STAGE=address'.PHP_EOL;
                 $address = $user->addresses()->create([
                     'label'=>'Synthetic only','recipient_name'=>$prefix.'-'.$persona,'phone'=>'00000000000',
                     'address_line_1'=>'Non-deliverable synthetic fixture','city'=>'QA G02 City','country'=>'Egypt',
@@ -161,6 +228,7 @@ function seedFixtures(): void {
             }
             $ids['users'][$persona] = $user->id;
         }
+        echo 'FIXTURE_SETUP_STAGE=shipping'.PHP_EOL;
         $standard = App\Models\ShippingMethod::where('code','standard_shipping')->where('is_active',true)->sole();
         $pickup = App\Models\ShippingMethod::where('code','store_pickup')->where('is_active',true)->sole();
         $zone = App\Models\ShippingZone::create(['code'=>$prefix,'name'=>'Synthetic G02 Zone','country_code'=>'EG','country_name'=>'Egypt','is_active'=>true,'priority'=>1]);
@@ -171,9 +239,11 @@ function seedFixtures(): void {
         foreach (['payment_cod_enabled'=>'1','payment_online_enabled'=>'0','payment_bank_transfer_enabled'=>'0'] as $key=>$value) {
             App\Models\WebsiteSetting::setValue($key,$value,'payment');
         }
+        echo 'FIXTURE_SETUP_STAGE=settings'.PHP_EOL;
         $settings = app(App\Services\Commerce\StoreSettingsService::class)->all();
         requireCheck((string)$settings['payment_cod_enabled']==='1' && (string)$settings['payment_online_enabled']==='0' && (string)$settings['payment_bank_transfer_enabled']==='0' && (string)$settings['whatsapp_enabled']==='0','ISOLATED_PAYMENT_SETTINGS');
         // Read-only shipping-service calculation; no cart/session/checkout route.
+        echo 'FIXTURE_SETUP_STAGE=shipping_quote'.PHP_EOL;
         $quote = $shipping->quote('standard_shipping','QA G02 City','Egypt',120);
         $pick = $shipping->quote('store_pickup','QA G02 City','Egypt',50);
         requireCheck(cents($quote['amount'])===5000 && cents($pick['amount'])===0 && (int)$quote['rate_id']===$rate->id && (int)$pick['method_id']===$pickup->id,'SHIPPING_CALCULATION');
@@ -234,11 +304,14 @@ $mode=$argv[1]??'';
 try {
     if ($mode==='diagnose') {
         diagnoseSchema();
+    } elseif ($mode==='connections') {
+        verifyFreshConnections();
     } elseif ($mode==='reconcile') {
         reconcileReadOnly();
     } else {
-        requireCheck(in_array($mode,['preflight','seed'],true),'MODE');
+        requireCheck(in_array($mode,['preflight','seed','provision'],true),'MODE');
         bootApplication();
+        if ($mode==='provision') provisionSessions();
         if ($mode==='seed') seedFixtures();
     }
 } catch (Throwable $e) {
