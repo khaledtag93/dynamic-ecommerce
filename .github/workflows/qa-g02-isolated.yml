@@ -1,4 +1,4 @@
-name: G02 approved isolated commerce acceptance (one attempt)
+name: G02 approved isolated commerce recovery (one attempt)
 
 on:
   push:
@@ -140,7 +140,7 @@ jobs:
           export QA_OBSERVER_PASSWORD="$(openssl rand -hex 24)"
           export QA_FIXTURE_PASSWORD_KEY="$(openssl rand -hex 32)"
           export QA_SNAPSHOT_HMAC="$(openssl rand -hex 32)"
-          export QA_G02_EXECUTION_APPROVED=true QA_APPROVAL_CHECKPOINT=7358120489
+          export QA_G02_EXECUTION_APPROVED=true QA_APPROVAL_CHECKPOINT=7358585466
           docker volume create "$dbvol" >/dev/null
           docker volume create "$storage" >/dev/null
           docker volume create "$cache" >/dev/null
@@ -204,7 +204,11 @@ jobs:
           docker run --rm "${options[@]}" -e QA_G02_EXECUTION_APPROVED -e QA_FIXTURE_PASSWORD_KEY "$image" php /harness/setup.php seed | tee "$work/seed.log"
           test "$(grep -c '^FIXTURE_MANIFEST=' "$work/seed.log")" = 1
           sed -n 's/^FIXTURE_MANIFEST=//p' "$work/seed.log" > "$work/manifest.json"
-          chmod 600 "$work/manifest.json"
+          # Sanitized fixture IDs only, no credentials. Host parent remains private.
+          chmod 700 "$work"
+          chmod 0444 "$work/manifest.json"
+          test "$(stat -c %a "$work")" = 700
+          test "$(stat -c %a "$work/manifest.json")" = 444
           docker run -d --name "$app" --network-alias app "${options[@]}" -e PHP_CLI_SERVER_WORKERS=4 "$image" php -S 0.0.0.0:8080 -t public public/index.php >/dev/null
           test "$(docker inspect "$app" --format '{{json .HostConfig.PortBindings}}')" = '{}'
           sleep 2
