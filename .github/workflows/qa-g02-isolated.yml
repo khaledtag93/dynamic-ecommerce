@@ -1,4 +1,4 @@
-name: G02 isolated runtime - setup only
+name: G02 isolated runtime - setup recovery only
 
 on:
   push:
@@ -34,25 +34,33 @@ jobs:
           cache="qa-g02-cache-$suffix"
           work="$(mktemp -d)"
           cleanup() {
-            rc=$?
+            setup_rc=$?
             trap - EXIT
             set +e
+            clean_rc=0
             docker rm -f "$app" "$db" >/dev/null 2>&1
             docker volume rm "$dbvol" "$storage" "$cache" >/dev/null 2>&1
             docker network rm "$net" >/dev/null 2>&1
             docker image rm "$image" >/dev/null 2>&1
             rm -rf -- "$work"
+            # A failed inspect alone is not proof of absence; require reachable daemon and successful listings.
+            containers="$(docker container ls -a --format '{{.Names}}')" || clean_rc=1
+            volumes="$(docker volume ls --format '{{.Name}}')" || clean_rc=1
+            networks="$(docker network ls --format '{{.Name}}')" || clean_rc=1
+            images="$(docker image ls --format '{{.Repository}}:{{.Tag}}')" || clean_rc=1
             for c in "$app" "$db"; do
-              if docker container inspect "$c" >/dev/null 2>&1; then rc=1; fi
+              if grep -Fxq "$c" <<< "$containers"; then clean_rc=1; fi
             done
             for v in "$dbvol" "$storage" "$cache"; do
-              if docker volume inspect "$v" >/dev/null 2>&1; then rc=1; fi
+              if grep -Fxq "$v" <<< "$volumes"; then clean_rc=1; fi
             done
-            if docker network inspect "$net" >/dev/null 2>&1; then rc=1; fi
-            if docker image inspect "$image" >/dev/null 2>&1; then rc=1; fi
-            if [ -e "$work" ]; then rc=1; fi
-            if [ "$rc" = 0 ]; then echo 'SETUP_CLEANUP=PASS'; else echo 'SETUP_OR_CLEANUP=FAIL'; fi
-            exit "$rc"
+            if grep -Fxq "$net" <<< "$networks"; then clean_rc=1; fi
+            if grep -Fxq "$image" <<< "$images"; then clean_rc=1; fi
+            if [ -e "$work" ]; then clean_rc=1; fi
+            echo "SETUP_EXIT_CODE=$setup_rc"
+            if [ "$clean_rc" = 0 ]; then echo 'INDEPENDENT_CLEANUP=PASS'; else echo 'INDEPENDENT_CLEANUP=FAIL'; fi
+            if [ "$setup_rc" != 0 ] || [ "$clean_rc" != 0 ]; then exit 1; fi
+            exit 0
           }
           trap cleanup EXIT
           test "$GITHUB_REPOSITORY" = khaledtag93/dynamic-ecommerce
@@ -178,6 +186,8 @@ jobs:
           options=(--network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp --env-file "$work/runtime.env" --mount "type=volume,source=$storage,target=/app/storage" --mount "type=volume,source=$cache,target=/app/bootstrap/cache")
           docker run --rm "${options[@]}" "$image" php /harness/setup.php preflight
           docker run --rm "${options[@]}" "$image" php artisan migrate --force --no-interaction
+          export DB_DATABASE="$MYSQL_DATABASE" QA_RUN_ID="$GITHUB_RUN_ID" QA_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT"
+          docker run --rm --network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only -e DB_DATABASE -e QA_READER_PASSWORD -e QA_RUN_ID -e QA_RUN_ATTEMPT "$image" php /harness/setup.php diagnose
           docker run --rm "${options[@]}" "$image" php /harness/setup.php seed
           docker run -d --name "$app" --network-alias app "${options[@]}" -e PHP_CLI_SERVER_WORKERS=4 "$image" php -S 0.0.0.0:8080 -t public public/index.php >/dev/null
           test "$(docker inspect "$app" --format '{{json .HostConfig.PortBindings}}')" = '{}'
