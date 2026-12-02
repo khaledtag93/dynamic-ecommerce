@@ -660,7 +660,11 @@ document.addEventListener('DOMContentLoaded', function () {
     syncBillingRequired();
 
     form.addEventListener('submit', function (event) {
-        if (!paymentMethodsAvailable || !quoteReference.value) {
+        if (!paymentMethodsAvailable) {
+            event.preventDefault();
+            return;
+        }
+        if (!quoteReference.value) {
             event.preventDefault();
             return;
         }

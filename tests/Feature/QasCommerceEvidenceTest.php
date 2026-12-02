@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Services\Auth\SessionCredentialBinding;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Application;
@@ -99,6 +100,14 @@ class QasCommerceEvidenceTest extends TestCase
         return $admin;
     }
 
+    private function withBoundSession(User $user): static
+    {
+        $this->withSession([auth('web')->getName() => $user->id]);
+        SessionCredentialBinding::bind(session(), $user);
+
+        return $this;
+    }
+
     public function test_snapshot_exact_scoped_read_only_and_fail_closed(): void
     {
         $admin = $this->fixtures();
@@ -121,7 +130,7 @@ class QasCommerceEvidenceTest extends TestCase
                 }
             }
         });
-        $this->withSession([auth('web')->getName() => $admin->id]);
+        $this->withBoundSession($admin);
         $response = $this->evidence('?case='.self::CASE_TAG);
         $response->assertOk()->assertJsonPath('status', 'EVIDENCE_ONLY')->assertJsonPath('environment', 'TEST_ONLY')
             ->assertJsonPath('case.matching_orders', 1)->assertJsonPath('case.orders.0.id', 69)
@@ -177,14 +186,14 @@ class QasCommerceEvidenceTest extends TestCase
         $this->app->instance('env', 'testing');
         config(['app.env' => 'testing', 'app.url' => 'http://localhost', 'session.driver' => 'array']);
         $customer = User::where('email', 'qa-flowra-b@example.invalid')->firstOrFail();
-        $this->withSession([auth('web')->getName() => $customer->id])->actingAs($customer)->evidence()->assertForbidden();
+        $this->withBoundSession($customer)->actingAs($customer)->evidence()->assertForbidden();
         $staff = User::factory()->create(['role_as' => 1]);
         $roleId = DB::table('roles')->insertGetId(['name' => 'Evidence partial test', 'slug' => 'evidence-partial-test', 'is_system' => false]);
         $staff->roles()->attach($roleId);
         $role = \App\Models\Role::findOrFail($roleId);
         $role->permissions()->attach(DB::table('permissions')->where('slug', 'settings.manage')->value('id'));
-        $this->withSession([auth('web')->getName() => $staff->id])->actingAs($staff)->evidence()->assertForbidden();
-        $this->withSession([auth('web')->getName() => $admin->id])->actingAs($admin);
+        $this->withBoundSession($staff)->actingAs($staff)->evidence()->assertForbidden();
+        $this->withBoundSession($admin)->actingAs($admin);
         DB::table('orders')->where('id', 69)->update(['user_id' => $staff->id]);
         $this->evidence('?case='.self::CASE_TAG)->assertStatus(409)->assertJsonPath('status', 'BLOCKED');
         DB::table('orders')->where('id', 69)->update(['user_id' => $customer->id]);

@@ -11,6 +11,11 @@ final class EnforceSessionCredentialBinding
 {
     public function handle(Request $request, Closure $next)
     {
+        // Stateless public probes deliberately omit StartSession.
+        if (! $request->hasSession()) {
+            return $next($request);
+        }
+
         $guard = Auth::guard('web');
 
         // Persisted authenticated sessions must have been bound at login.
