@@ -160,6 +160,7 @@ function seedFixtures(): void {
         requireCheck($db::table($table)->count() === 0, 'EMPTY_BEFORE_' . $table);
     }
     requireCheck($db::table('migrations')->count() === 146, 'MIGRATION_COUNT');
+    if(getenv('QA_G02_EXECUTION_APPROVED')==='true') requireCheck(strlen((string)getenv('QA_FIXTURE_PASSWORD_KEY'))>=48,'EPHEMERAL_FIXTURE_KEY');
     $prefix = 'QA-G02-' . getenv('QA_RUN_ID') . '-' . getenv('QA_RUN_ATTEMPT');
     $manifest = $db::transaction(function () use ($db, $prefix) {
         $ids = [];
@@ -206,7 +207,7 @@ function seedFixtures(): void {
             echo 'FIXTURE_SETUP_STAGE=user'.PHP_EOL;
             $user = App\Models\User::create([
                 'name'=>$prefix.'-'.$persona,'email'=>strtolower($prefix.'-'.$persona).'@example.invalid',
-                'password'=>bin2hex(random_bytes(24)),'role_as'=>$persona==='O'?1:0,
+                'password'=>getenv('QA_G02_EXECUTION_APPROVED')==='true' ? hash_hmac('sha256','g02-'.$persona,(string)getenv('QA_FIXTURE_PASSWORD_KEY')) : bin2hex(random_bytes(24)),'role_as'=>$persona==='O'?1:0,
             ]);
             $user->forceFill(['email_verified_at'=>now()])->save();
             requireCheck($user->email_verified_at !== null,'VERIFIED_'.$persona);
