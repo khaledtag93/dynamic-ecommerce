@@ -1,4 +1,4 @@
-name: G02 isolated runtime - infrastructure probe only
+name: G02 isolated runtime - setup only
 
 on:
   push:
@@ -15,11 +15,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  infrastructure:
+  setup:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - name: Verify exact source and disposable runner infrastructure (no application boot)
+      - name: Prepare immutable dependencies, isolated Laravel and synthetic fixtures only
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -27,103 +27,166 @@ jobs:
           suffix="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           net="qa-g02-$suffix"
           db="qa-g02-mysql-$suffix"
-          worker="qa-g02-worker-$suffix"
-          vol="qa-g02-data-$suffix"
+          app="qa-g02-app-$suffix"
+          image="qa-g02-application:$suffix"
+          dbvol="qa-g02-data-$suffix"
+          storage="qa-g02-storage-$suffix"
+          cache="qa-g02-cache-$suffix"
           work="$(mktemp -d)"
           cleanup() {
             rc=$?
             trap - EXIT
             set +e
-            docker rm -f "$worker" "$db" >/dev/null 2>&1
-            docker volume rm "$vol" >/dev/null 2>&1
+            docker rm -f "$app" "$db" >/dev/null 2>&1
+            docker volume rm "$dbvol" "$storage" "$cache" >/dev/null 2>&1
             docker network rm "$net" >/dev/null 2>&1
+            docker image rm "$image" >/dev/null 2>&1
             rm -rf -- "$work"
-            for c in "$worker" "$db"; do
+            for c in "$app" "$db"; do
               if docker container inspect "$c" >/dev/null 2>&1; then rc=1; fi
             done
-            if docker volume inspect "$vol" >/dev/null 2>&1; then rc=1; fi
+            for v in "$dbvol" "$storage" "$cache"; do
+              if docker volume inspect "$v" >/dev/null 2>&1; then rc=1; fi
+            done
             if docker network inspect "$net" >/dev/null 2>&1; then rc=1; fi
-            if [ "$rc" = 0 ]; then echo 'CLEANUP=PASS'; else echo 'PROBE_OR_CLEANUP=FAIL'; fi
+            if docker image inspect "$image" >/dev/null 2>&1; then rc=1; fi
+            if [ -e "$work" ]; then rc=1; fi
+            if [ "$rc" = 0 ]; then echo 'SETUP_CLEANUP=PASS'; else echo 'SETUP_OR_CLEANUP=FAIL'; fi
             exit "$rc"
           }
           trap cleanup EXIT
           test "$GITHUB_REPOSITORY" = khaledtag93/dynamic-ecommerce
           test "$GITHUB_REF" = refs/heads/qa-g02-isolated-harness
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          echo 'STANDARD_GITHUB_HOSTED_RUNNER=PASS'
-          docker version --format '{{.Server.Version}}'
-          git init -q "$work/app"
-          git -C "$work/app" remote add origin https://github.com/khaledtag93/dynamic-ecommerce.git
-          GIT_TERMINAL_PROMPT=0 git -C "$work/app" -c credential.helper= fetch -q --depth=1 origin 461eb103aca28ff12e3f2a7f9c7093fad49ece84
-          git -C "$work/app" checkout -q --detach FETCH_HEAD
-          test "$(git -C "$work/app" rev-parse HEAD)" = 461eb103aca28ff12e3f2a7f9c7093fad49ece84
-          test -z "$(git -C "$work/app" status --porcelain)"
-          git -C "$work/app" ls-files --error-unmatch composer.lock package-lock.json >/dev/null
-          (cd "$work/app"; sha256sum composer.lock package-lock.json)
-          echo 'EXACT_SOURCE_AND_LOCK_IDENTITY=PASS'
-          docker pull mysql:8.0
-          docker pull php:8.3-cli
-          mysql_image="$(docker image inspect mysql:8.0 --format '{{index .RepoDigests 0}}')"
-          php_image="$(docker image inspect php:8.3-cli --format '{{index .RepoDigests 0}}')"
-          printf 'MYSQL_IMAGE=%s\nPHP_IMAGE=%s\n' "$mysql_image" "$php_image"
+          exact=461eb103aca28ff12e3f2a7f9c7093fad49ece84
+          mkdir -p "$work/build/app" "$work/frontend"
+          git init -q "$work/git"
+          git -C "$work/git" remote add origin https://github.com/khaledtag93/dynamic-ecommerce.git
+          GIT_TERMINAL_PROMPT=0 git -C "$work/git" -c credential.helper= fetch -q --depth=1 origin "$GITHUB_SHA"
+          test "$(git -C "$work/git" rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          git -C "$work/git" show "$GITHUB_SHA:.github/qa-g02/setup.php" > "$work/build/setup.php"
+          GIT_TERMINAL_PROMPT=0 git -C "$work/git" -c credential.helper= fetch -q --depth=1 origin "$exact"
+          git -C "$work/git" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$work/git" rev-parse HEAD)" = "$exact"
+          test -z "$(git -C "$work/git" status --porcelain)"
+          test "$(git -C "$work/git" diff --name-only "$exact" "$GITHUB_SHA" | sort | tr '\n' ' ')" = '.github/qa-g02/setup.php .github/workflows/qa-g02-isolated.yml '
+          git -C "$work/git" archive HEAD | tar -x -C "$work/build/app"
+          test ! -e "$work/build/app/.env"
+          (cd "$work/build/app"; printf '%s\n' '854381d86f63fb5e1233f72affbe34711db439b342bbd0fa1ede1c957e1121ce  composer.lock' '640c774b4455dcd8ffbded9fa69c570512f0b79df0f2d3de8c5137f6124dd51d  package-lock.json' | sha256sum -c -)
+          echo 'EXACT_APPLICATION_SOURCE_HARNESS_ONLY_DIFF=PASS'
+          mysql_image='mysql@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b'
+          php_image='php@sha256:a59cecda6bd7ba9b117d3f1047963fdd6e04f8a87012401831ef3caf44324f9a'
+          docker pull "$mysql_image"
+          docker pull "$php_image"
+          docker pull composer:2
+          docker pull node:20-bookworm
+          composer_image="$(docker image inspect composer:2 --format '{{index .RepoDigests 0}}')"
+          node_image="$(docker image inspect node:20-bookworm --format '{{index .RepoDigests 0}}')"
+          printf 'MYSQL_IMAGE=%s\nPHP_IMAGE=%s\nCOMPOSER_IMAGE=%s\nNODE_IMAGE=%s\n' "$mysql_image" "$php_image" "$composer_image" "$node_image"
+          cp -a "$work/build/app/." "$work/frontend/"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache --mount "type=bind,source=$work/frontend,target=/app" -w /app "$node_image" sh -ec 'node --version; npm --version; npm ci --ignore-scripts --no-audit --no-fund; npm ls --all >/dev/null; npm run build'
+          (cd "$work/frontend"; printf '%s\n' '640c774b4455dcd8ffbded9fa69c570512f0b79df0f2d3de8c5137f6124dd51d  package-lock.json' | sha256sum -c -)
+          echo 'NPM_LOCK_INSTALL_AND_BUILD=PASS'
+          if diff -qr "$work/build/app/public/build" "$work/frontend/public/build" >/dev/null; then echo 'TRACKED_FRONTEND_BUILD_MATCH=YES'; else echo 'TRACKED_FRONTEND_BUILD_MATCH=NO_EXACT_TRACKED_ASSETS_RETAINED'; fi
+          rm -rf "$work/frontend"
+          cat > "$work/build/Dockerfile" <<'DOCKERFILE'
+          ARG COMPOSER_IMAGE
+          ARG PHP_IMAGE
+          FROM ${COMPOSER_IMAGE} AS composer_source
+          FROM ${PHP_IMAGE}
+          ENV COMPOSER_ALLOW_SUPERUSER=1
+          COPY --from=composer_source /usr/bin/composer /usr/local/bin/composer
+          RUN apt-get update && apt-get install -y --no-install-recommends libonig-dev libxml2-dev libicu-dev libzip-dev libcurl4-openssl-dev unzip git && \
+              for ext in pdo_mysql bcmath intl zip mbstring pcntl; do if ! php -m | grep -qi "^$ext$"; then docker-php-ext-install -j2 "$ext"; fi; done && \
+              rm -rf /var/lib/apt/lists/*
+          WORKDIR /app
+          COPY app/ /app/
+          COPY setup.php /harness/setup.php
+          RUN php -l /harness/setup.php && php -r 'foreach(["mbstring","dom","xml","xmlwriter","pdo_mysql","bcmath","intl","curl","zip","pcntl"] as $e)if(!extension_loaded($e))exit(1);' && \
+              composer --version && composer install --no-interaction --prefer-dist --no-progress --no-plugins --no-scripts && composer check-platform-reqs --no-interaction && \
+              php -r '$l=json_decode(file_get_contents("composer.lock"),true,512,JSON_THROW_ON_ERROR);$i=json_decode(file_get_contents("vendor/composer/installed.json"),true,512,JSON_THROW_ON_ERROR);$map=fn($a)=>array_column($a,"version","name");$a=$map(array_merge($l["packages"],$l["packages-dev"]));$b=$map($i["packages"]);ksort($a);ksort($b);if($a!==$b)exit(1);echo "COMPOSER_LOCK_PACKAGE_VERSION_MATCH=PASS count=".count($a)."\n";' && \
+              printf '%s\n' '854381d86f63fb5e1233f72affbe34711db439b342bbd0fa1ede1c957e1121ce  composer.lock' | sha256sum -c -
+          DOCKERFILE
+          docker build --progress=plain --build-arg "PHP_IMAGE=$php_image" --build-arg "COMPOSER_IMAGE=$composer_image" -t "$image" "$work/build"
           docker network create --internal --ipv6=false --opt com.docker.network.bridge.gateway_mode_ipv4=isolated "$net" >/dev/null
           test "$(docker network inspect "$net" --format '{{.Internal}} {{.EnableIPv6}}')" = 'true false'
           test "$(docker network inspect "$net" --format '{{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}')" = isolated
           bridge="br-$(docker network inspect "$net" --format '{{.Id}}' | cut -c1-12)"
           test -z "$(ip -4 -o addr show dev "$bridge")"
-          docker run --rm --network "$net" --cap-drop ALL --security-opt no-new-privileges "$php_image" php -r '$r=file("/proc/net/route");foreach(array_slice($r,1) as $l){$f=preg_split("/\\s+/",trim($l));if($f[1]==="00000000"){exit(1);}} echo "NO_IPV4_DEFAULT_ROUTE=PASS\n";'
-          echo 'INTERNAL_ISOLATED_BRIDGE_NO_HOST_IPV4=PASS'
+          test -z "$(ip -6 -o addr show dev "$bridge")"
+          export QA_HOST_IP="$(ip -4 route get 192.0.2.1 | awk '{for(i=1;i<=NF;i++)if($i=="src"){print $(i+1);exit}}')"
+          export QA_HOST_GATEWAY="$(ip -4 route show default | awk 'NR==1{print $3}')"
+          test -n "$QA_HOST_IP" && test -n "$QA_HOST_GATEWAY"
+          docker run --rm --network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges -e QA_HOST_IP -e QA_HOST_GATEWAY "$image" php -r '$r=file("/proc/net/route");foreach(array_slice($r,1) as $l){$f=preg_split("/\\s+/",trim($l));if($f[1]==="00000000")exit(1);} foreach(["192.0.2.1",getenv("QA_HOST_IP"),getenv("QA_HOST_GATEWAY")] as $host){$s=@fsockopen($host,443,$errno,$errstr,1);if($s){fclose($s);exit(1);}} if(gethostbyname("qa-g02-denied.invalid")!=="qa-g02-denied.invalid")exit(1);echo "ISOLATED_ROUTE_HOST_AND_RESERVED_ADDRESS_NEGATIVE_PROBES=PASS\n";'
+          echo 'NO_APP_BOOT_BEFORE_NETWORK_GUARD=PASS'
           export MYSQL_ROOT_PASSWORD="$(openssl rand -hex 24)"
           export MYSQL_PASSWORD="$(openssl rand -hex 24)"
-          export MYSQL_DATABASE="dynamic_g02_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          export MYSQL_DATABASE="dynamic_g02_$(printf '%s' "$GITHUB_RUN_ID")_$(printf '%s' "$GITHUB_RUN_ATTEMPT")"
           export MYSQL_USER=qa_g02
           export MYSQL_PWD="$MYSQL_PASSWORD"
-          docker volume create "$vol" >/dev/null
-          docker run -d --name "$db" --network "$net" --network-alias mysql --dns 127.0.0.1 \
-            --mount "type=volume,source=$vol,target=/var/lib/mysql" \
-            -e MYSQL_ROOT_PASSWORD -e MYSQL_PASSWORD -e MYSQL_DATABASE -e MYSQL_USER "$mysql_image" >/dev/null
+          export QA_READER_PASSWORD="$(openssl rand -hex 24)"
+          docker volume create "$dbvol" >/dev/null
+          docker volume create "$storage" >/dev/null
+          docker volume create "$cache" >/dev/null
+          docker run -d --name "$db" --network "$net" --network-alias mysql --dns 127.0.0.1 --mount "type=volume,source=$dbvol,target=/var/lib/mysql" -e MYSQL_ROOT_PASSWORD -e MYSQL_PASSWORD -e MYSQL_DATABASE -e MYSQL_USER "$mysql_image" >/dev/null
           test "$(docker inspect "$db" --format '{{json .HostConfig.PortBindings}}')" = '{}'
-          query() {
-            docker run --rm --network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges -e MYSQL_PWD "$mysql_image" \
-              mysql --protocol=TCP -hmysql -uqa_g02 -D "$MYSQL_DATABASE" -N -B --connect-timeout=3 -e "$1"
-          }
           ready=0
           for i in $(seq 1 30); do
-            if query 'SELECT 1' > /dev/null 2>&1; then ready=1; break; fi
+            if docker run --rm --network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges -e MYSQL_PWD "$mysql_image" mysql --protocol=TCP -hmysql -uqa_g02 -D "$MYSQL_DATABASE" -N -B --connect-timeout=3 -e 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
             sleep 2
           done
           test "$ready" = 1
-          query 'SELECT VERSION(), @@default_storage_engine, DATABASE()' > "$work/db.tsv"
-          python3 -c 'import sys; v,e,d=open(sys.argv[1]).read().strip().split("\t"); assert v.startswith("8.0.") and e=="InnoDB" and d.startswith("dynamic_g02_"); print("MYSQL="+v+" INNODB=PASS DEDICATED_DB=PASS")' "$work/db.tsv"
-          stmt='SET SESSION TRANSACTION READ ONLY; START TRANSACTION; SELECT CONNECTION_ID(), @@server_uuid, UNIX_TIMESTAMP(NOW(6)), SLEEP(3), UNIX_TIMESTAMP(SYSDATE(6)); COMMIT;'
-          query "$stmt" > "$work/a.tsv" & pa=$!
-          query "$stmt" > "$work/b.tsv" & pb=$!
-          query 'SELECT CONNECTION_ID(), @@server_uuid' > "$work/c.tsv"
-          wait "$pa"
-          wait "$pb"
-          python3 -c 'import sys; a,b,c=[open(x).read().strip().split("\t") for x in sys.argv[1:]]; assert len({a[0],b[0],c[0]})==3 and a[1]==b[1]==c[1]; assert a[3]==b[3]=="0"; assert max(float(a[2]),float(b[2]))<min(float(a[4]),float(b[4])); print("THREE_DISTINCT_MYSQL_CONNECTIONS=PASS OVERLAPPING_READONLY_TRANSACTIONS=PASS")' "$work/a.tsv" "$work/b.tsv" "$work/c.tsv"
-          unset MYSQL_ROOT_PASSWORD MYSQL_PASSWORD MYSQL_PWD
-          mkdir "$work/probe"
-          chmod 755 "$work/probe"
-          cat > "$work/probe/index.php" <<'PHP'
-          <?php
-          $start=microtime(true); sleep(3);
-          echo json_encode([getmypid(),$start,microtime(true)]);
-          PHP
-          chmod 644 "$work/probe/index.php"
-          docker run -d --name "$worker" --network "$net" --network-alias worker --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges \
-            -e PHP_CLI_SERVER_WORKERS=4 --mount "type=bind,source=$work/probe,target=/probe,readonly" \
-            "$php_image" php -S 0.0.0.0:8080 -t /probe >/dev/null
-          test "$(docker inspect "$worker" --format '{{json .HostConfig.PortBindings}}')" = '{}'
-          docker exec "$worker" php -r 'echo "PHP=".PHP_VERSION."\n";if(PHP_MAJOR_VERSION!==8||PHP_MINOR_VERSION!==3)exit(1);'
+          docker exec -i "$db" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot --protocol=socket' <<SQL
+          CREATE USER 'qa_g02_reader'@'%' IDENTIFIED BY '$QA_READER_PASSWORD';
+          GRANT SELECT ON $MYSQL_DATABASE.* TO 'qa_g02_reader'@'%';
+          SQL
+          export APP_KEY="base64:$(openssl rand -base64 32)"
+          cat > "$work/runtime.env" <<ENV
+          APP_NAME=Flowra G02
+          APP_ENV=staging
+          APP_DEBUG=false
+          APP_URL=http://app:8080
+          APP_KEY=$APP_KEY
+          FORCE_HTTPS=false
+          DB_CONNECTION=mysql
+          DB_HOST=mysql
+          DB_PORT=3306
+          DB_DATABASE=$MYSQL_DATABASE
+          DB_USERNAME=qa_g02
+          DB_PASSWORD=$MYSQL_PASSWORD
+          CACHE_DRIVER=file
+          SESSION_DRIVER=database
+          SESSION_SECURE_COOKIE=false
+          SESSION_COOKIE=flowra_g02_session
+          QUEUE_CONNECTION=database
+          MAIL_MAILER=array
+          MAIL_FROM_ADDRESS=g02@example.invalid
+          MAIL_FROM_NAME=Flowra G02
+          OUTBOUND_LIVE_EMAIL_ENABLED=false
+          OUTBOUND_LIVE_WHATSAPP_ENABLED=false
+          QAS_MAILTRAP_ENABLED=false
+          WHATSAPP_ENABLED=false
+          WHATSAPP_QUEUE_ENABLED=false
+          ALLOW_DEPLOY_CENTER=false
+          LOCAL_SAFE_BOOT=false
+          FILESYSTEM_DISK=local
+          PAYMOB_CURRENCY=EGP
+          QA_RUN_ID=$GITHUB_RUN_ID
+          QA_RUN_ATTEMPT=$GITHUB_RUN_ATTEMPT
+          ENV
+          chmod 600 "$work/runtime.env"
+          options=(--network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp --env-file "$work/runtime.env" --mount "type=volume,source=$storage,target=/app/storage" --mount "type=volume,source=$cache,target=/app/bootstrap/cache")
+          docker run --rm "${options[@]}" "$image" php /harness/setup.php preflight
+          docker run --rm "${options[@]}" "$image" php artisan migrate --force --no-interaction
+          docker run --rm "${options[@]}" "$image" php /harness/setup.php seed
+          docker run -d --name "$app" --network-alias app "${options[@]}" -e PHP_CLI_SERVER_WORKERS=4 "$image" php -S 0.0.0.0:8080 -t public public/index.php >/dev/null
+          test "$(docker inspect "$app" --format '{{json .HostConfig.PortBindings}}')" = '{}'
           sleep 2
-          request() {
-            docker run --rm --network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges "$php_image" php -r '$s=file_get_contents("http://worker:8080/",false,stream_context_create(["http"=>["timeout"=>10]]));if($s===false)exit(1);echo $s;'
-          }
-          request > "$work/wa.json" & wa=$!
-          request > "$work/wb.json" & wb=$!
-          wait "$wa"
-          wait "$wb"
-          python3 -c 'import json,sys; a,b=[json.load(open(x)) for x in sys.argv[1:]]; assert a[0]!=b[0] and max(a[1],b[1])<min(a[2],b[2]); print("PHP_CONCURRENT_INFRASTRUCTURE_WORKERS=PASS")' "$work/wa.json" "$work/wb.json"
-          echo 'NO_APPLICATION_BOOT_NO_FIXTURES_NO_COMMERCE_NO_PROVIDER_CALLS'
-          echo 'INFRASTRUCTURE_PROBE=PASS'
+          test "$(docker top "$app" -eo pid,comm | awk '$2=="php"{n++}END{print n+0}')" -ge 3
+          echo 'ACTUAL_APPLICATION_WORKER_POOL=PASS'
+          docker run --rm --network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges "$image" php -r '$body=file_get_contents("http://app:8080/login",false,stream_context_create(["http"=>["timeout"=>15,"follow_location"=>0,"ignore_errors"=>true]]));if($body===false||!str_contains($http_response_header[0]," 200 ")||!str_contains($body,"name=\"password\""))exit(1);echo "ONE_INTERNAL_LOGIN_GET_HTTP200=PASS\n";'
+          export DB_DATABASE="$MYSQL_DATABASE"
+          export QA_EXPECTED_SESSIONS=1
+          docker run --rm --network "$net" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only -e DB_DATABASE -e QA_READER_PASSWORD -e QA_EXPECTED_SESSIONS "$image" php /harness/setup.php reconcile
+          echo 'NO_CHECKOUT_NO_RMA_NO_POS_NO_PROVIDER_NO_QUEUE_NO_CURRENT_QAS'
+          echo 'ISOLATED_APPLICATION_SETUP=PASS'
