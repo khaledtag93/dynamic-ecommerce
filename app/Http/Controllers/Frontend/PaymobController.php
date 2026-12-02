@@ -240,9 +240,9 @@ class PaymobController extends Controller
             $payment = $result['payment'] ?? null;
             $order = $result['order'] ?? optional($payment)->order;
 
-            if ($payment && $order) {
+            if ($payment && $order && ($result['valid'] ?? false) === true) {
                 $context = [
-                    'transaction_id' => $result['transaction_id'] ?? $request->input('id'),
+                    'transaction_id' => $result['transaction_id'] ?? null,
                     'raw' => [
                         'transaction_id' => $result['transaction_id'] ?? null,
                         'paymob_order_id' => $result['paymob_order_id'] ?? null,
@@ -265,6 +265,10 @@ class PaymobController extends Controller
                     'response_message' => $result['response_message'] ?? null,
                     'notes' => $result['message'] ?? __('Payment result received from gateway.'),
                 ];
+
+                if (isset($result['callback_identity'])) {
+                    $context['paymob_callback_identity'] = $result['callback_identity'];
+                }
 
                 $providerReversal = (bool) ($result['provider_refunded'] ?? false)
                     || (bool) ($result['provider_voided'] ?? false);

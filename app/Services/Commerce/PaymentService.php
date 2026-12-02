@@ -277,6 +277,25 @@ class PaymentService
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            // Recheck the authenticated current identity under the existing
+            // order/payment locks before reversal evidence or ledger mutation.
+            if (array_key_exists('paymob_callback_identity', $context)) {
+                $identity = $context['paymob_callback_identity'];
+                if (! is_array($identity) || ! $lockedOrder
+                    || (string) $lockedOrder->id !== ($identity['order_id'] ?? null)
+                    || (string) $lockedPayment->id !== ($identity['payment_id'] ?? null)
+                    || (string) $lockedPayment->order_id !== (string) $lockedOrder->id
+                    || $lockedPayment->provider !== 'paymob'
+                    || $lockedPayment->method !== Order::PAYMENT_METHOD_ONLINE
+                    || $lockedOrder->payment_method !== Order::PAYMENT_METHOD_ONLINE
+                    || (string) data_get($lockedPayment->meta, 'paymob_order_id') !== ($identity['provider_order_id'] ?? null)
+                    || (string) (int) round(((float) $lockedPayment->amount) * 100) !== ($identity['amount_cents'] ?? null)
+                    || strtoupper((string) $lockedPayment->currency) !== ($identity['currency'] ?? null)
+                    || strtoupper((string) $lockedOrder->currency) !== ($identity['currency'] ?? null)) {
+                    throw ValidationException::withMessages(['payment' => __('Payment callback identity no longer matches.')]);
+                }
+            }
+
             $providerReversalType = ! empty($context['provider_refunded'])
                 ? 'refunded'
                 : (! empty($context['provider_voided']) ? 'voided' : null);
@@ -353,7 +372,7 @@ class PaymentService
                 return $lockedPayment;
             }
 
-            $meta = array_merge($lockedPayment->meta ?? [], Arr::except($context, ['notes', 'provider_status', 'transaction_id']));
+            $meta = array_merge($lockedPayment->meta ?? [], Arr::except($context, ['notes', 'provider_status', 'transaction_id', 'paymob_callback_identity']));
             $meta = $this->pushPaymentEvent($meta, $event, $message);
 
             if (array_key_exists('raw', $context)) {
