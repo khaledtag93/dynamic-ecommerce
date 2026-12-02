@@ -28,7 +28,7 @@ final class G02Runtime {
     public function __construct(array $p,array $m){
         $this->plan=$p;$this->manifest=$m;
         ck($p['status']==='PREPARED_NOT_AUTHORIZED_TO_EXECUTE'&&$p['application_sha']==='461eb103aca28ff12e3f2a7f9c7093fad49ece84'&&$p['origin']==='http://app:8080','PLAN_IDENTITY');
-        ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7358917904'&&getenv('QA_RUN_ATTEMPT')==='1','OWNER_SCOPE');
+        ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7359295921'&&getenv('QA_RUN_ATTEMPT')==='1','OWNER_SCOPE');
         ck(strlen((string)getenv('QA_FIXTURE_PASSWORD_KEY'))>=48,'FIXTURE_KEY');
         g02Stage('OBSERVER_CONNECT');
         $this->observer=conn('observer');
@@ -220,7 +220,7 @@ final class G02Runtime {
 
 try{
     g02Stage('APPROVAL_GUARDS');
-    ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7358917904'&&getenv('QA_RUN_ATTEMPT')==='1','EXECUTION_APPROVAL');
+    ck(getenv('QA_G02_EXECUTION_APPROVED')==='true'&&getenv('QA_APPROVAL_CHECKPOINT')==='7359295921'&&getenv('QA_RUN_ATTEMPT')==='1','EXECUTION_APPROVAL');
     ck((bool)preg_match('/^dynamic_g02_[0-9]+_1$/D',(string)getenv('DB_DATABASE'))&&getenv('DB_DATABASE')==='dynamic_g02_'.getenv('QA_RUN_ID').'_1','EXACT_DISPOSABLE_DB');
     if(($argv[1]??'')==='lock-probe'){$p=conn('writer');$p->exec('SET SESSION innodb_lock_wait_timeout=15');gateLock($p,'products',(int)$argv[2]);$p->rollBack();exit(0);}
     ck(($argv[1]??'')==='execute','MODE');
