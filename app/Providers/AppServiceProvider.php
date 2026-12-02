@@ -132,8 +132,16 @@ class AppServiceProvider extends ServiceProvider
                 $view->with('layoutCartCount', $context['storefront']['cartCount']);
             }
 
+            $settings = $context['common']['settings'];
+            if ($storefrontView) {
+                // Localize only the customer view's copy, not the editable
+                // settings or the request-scoped shared settings bag.
+                $settings['store_name'] = $settings['customer_store_names'][app()->getLocale()]
+                    ?? $settings['store_name'] ?? __('Storefront');
+            }
+
             $view->with('authNotificationCount', $context['common']['notificationCount']);
-            $view->with('storeSettings', $context['common']['settings']);
+            $view->with('storeSettings', $settings);
             $view->with('currentLocale', app()->getLocale());
             $view->with('isRtl', app()->getLocale() === 'ar');
         });

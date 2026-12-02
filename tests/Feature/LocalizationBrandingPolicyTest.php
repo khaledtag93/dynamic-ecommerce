@@ -98,14 +98,39 @@ class LocalizationBrandingPolicyTest extends TestCase
     {
         $this->configureDistinctIdentities();
 
-        foreach (['en' => self::STORE_EN, 'ar' => self::STORE_AR] as $locale => $store) {
+        foreach (['en', 'ar', 'en'] as $locale) {
+            $store = $locale === 'ar' ? self::STORE_AR : self::STORE_EN;
             $response = $this->withSession(['locale' => $locale])->get(route('login'))->assertOk();
             $response->assertSee('aria-label="'.e($store).'"', false);
+            $response->assertSee('<strong>'.e($store).'</strong>', false);
+            $response->assertSee(' | '.e($store).'</title>', false);
             $response->assertSee('<h5 class="fw-bold mb-2">'.e($store).'</h5>', false);
             $response->assertSee('dir="'.($locale === 'ar' ? 'rtl' : 'ltr').'"', false);
             $response->assertDontSee('aria-label="'.self::PROJECT.'"', false);
         }
         $this->assertSame(self::APP, config('app.name'));
+    }
+
+    public function test_legacy_seeded_names_do_not_override_custom_merchant_store_name(): void
+    {
+        config(['app.name' => self::APP]);
+        WebsiteSetting::setValue('project_name', self::PROJECT, 'branding');
+        WebsiteSetting::setValue('store_name', self::STORE_EN, 'branding');
+        WebsiteSetting::setValue('store_name_en', 'Tag Market Place', 'branding');
+        WebsiteSetting::setValue('store_name_ar', "\u{62a}\u{627}\u{62c} \u{645}\u{627}\u{631}\u{643}\u{62a} \u{628}\u{644}\u{64a}\u{633}", 'branding');
+
+        foreach (['en', 'ar'] as $locale) {
+            $response = $this->withSession(['locale' => $locale])->get(route('login'))->assertOk();
+            $response->assertSee('aria-label="'.self::STORE_EN.'"', false);
+            $response->assertSee(' | '.self::STORE_EN.'</title>', false);
+        }
+
+        $settings = app(\App\Services\Commerce\StoreSettingsService::class)->all();
+        $this->assertSame(self::STORE_EN, $settings['store_name']);
+        $this->assertSame(self::STORE_EN, $settings['customer_store_names']['en']);
+        $this->assertSame(self::STORE_EN, $settings['customer_store_names']['ar']);
+        $this->assertSame(self::STORE_EN, WebsiteSetting::getValue('store_name'));
+        $this->assertSame('Tag Market Place', WebsiteSetting::getValue('store_name_en'));
     }
 
     public function test_admin_default_layout_title_uses_project_identity(): void
