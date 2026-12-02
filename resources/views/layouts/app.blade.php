@@ -38,7 +38,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>@yield('title', $storeSettings['project_name'] ?? $storeSettings['store_name'] ?? 'Storefront')</title>
+    <title>@yield('title', $storeSettings['store_name'] ?? __('Storefront'))</title>
     <meta name="description" content="@yield('meta_description', __('Browse products, offers, and categories with secure checkout and clear delivery information.'))">
     @php($faviconPath = \App\Support\AdminBranding::resolveMediaPath($storeSettings['favicon_path'] ?? null, 'favicon'))
     @if($faviconPath)
@@ -674,16 +674,16 @@
     <nav class="retail-navbar">
         <div class="container">
             <div class="retail-navbar__grid">
-                <a class="retail-brand" href="{{ route('frontend.home') }}" aria-label="{{ $storeSettings['project_name'] ?? $storeSettings['store_name'] ?? 'Tag Marketplace' }}">
+                <a class="retail-brand" href="{{ route('frontend.home') }}" aria-label="{{ $storeSettings['store_name'] ?? __('Storefront') }}">
                     <span class="retail-brand__logo">
                         @if(!empty($customerLogoPath ?? null))
-                            <img src="{{ \App\Support\AdminBranding::mediaUrl($customerLogoPath ?? null, 'logo') }}" alt="{{ $storeSettings['store_name'] ?? 'Tag Marketplace' }}">
+                            <img src="{{ \App\Support\AdminBranding::mediaUrl($customerLogoPath ?? null, 'logo') }}" alt="{{ $storeSettings['store_name'] ?? __('Storefront') }}">
                         @else
                             <i class="bi bi-lightning-charge-fill"></i>
                         @endif
                     </span>
                     <span class="retail-brand__copy">
-                        <strong>{{ $storeSettings['project_name'] ?? $storeSettings['store_name'] ?? 'Tag Marketplace' }}</strong>
+                        <strong>{{ $storeSettings['store_name'] ?? __('Storefront') }}</strong>
                         <small>{{ $localizedStoreTagline }}</small>
                     </span>
                 </a>
@@ -976,7 +976,7 @@ document.addEventListener('DOMContentLoaded', function () {
     <div class="container">
         <div class="storefront-footer__top">
             <div class="storefront-footer__brand">
-                <h5 class="fw-bold mb-2">{{ $storeSettings['project_name'] ?? $storeSettings['store_name'] ?? 'Tag Marketplace' }}</h5>
+                <h5 class="fw-bold mb-2">{{ $storeSettings['store_name'] ?? __('Storefront') }}</h5>
                 <p class="mb-3">{{ $localizedFooterAbout }}</p>
                 @if(($storeSettings['footer_show_trust'] ?? '1') === '1')
                 <div class="storefront-footer__trust">
@@ -1051,7 +1051,7 @@ document.addEventListener('DOMContentLoaded', function () {
             @endif
         </div>
         <div class="storefront-footer__bottom">
-            <span>© {{ now()->year }} {{ $storeSettings['project_name'] ?? $storeSettings['store_name'] ?? 'Tag Marketplace' }}. {{ $localizedFooterCopyright }}</span>
+            <span>© {{ now()->year }} {{ $storeSettings['store_name'] ?? __('Storefront') }}. {{ $localizedFooterCopyright }}</span>
             @if(($storeSettings['footer_show_experience_note'] ?? '1') === '1')
             <span>{{ __('Built for a clear and dependable shopping experience.') }}</span>
             @endif

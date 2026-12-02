@@ -5507,5 +5507,9 @@
     "Unauthenticated.": "Unauthenticated.",
     "This product is no longer available for purchase.": "This product is no longer available for purchase.",
     "Requested quantity exceeds available stock (:count).": "Requested quantity exceeds available stock (:count).",
-    "A selected bundle item is no longer available. Review your selection.": "A selected bundle item is no longer available. Review your selection."
+    "A selected bundle item is no longer available. Review your selection.": "A selected bundle item is no longer available. Review your selection.",
+    "The selected product option is no longer available.": "The selected product option is no longer available.",
+    "This product is not currently available for purchase.": "This product is not currently available for purchase.",
+    "Logged in successfully.": "Logged in successfully.",
+    "Welcome back to the admin dashboard.": "Welcome back to the admin dashboard."
 }

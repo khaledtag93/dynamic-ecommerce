@@ -9,7 +9,7 @@
     <div style="max-width:640px;margin:0 auto;padding:32px 16px;">
         <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:18px;overflow:hidden;box-shadow:0 10px 30px rgba(15,23,42,0.06);">
             <div style="padding:24px 24px 8px;background:linear-gradient(135deg,#f97316,#fb923c);color:#ffffff;">
-                <div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.92;">{{ config('app.name') }}</div>
+                <div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.92;">{{ \App\Support\LocalizedStoreSettings::resolve($storeSettings ?? [], 'store_name') ?? __('Storefront') }}</div>
                 <h1 style="margin:10px 0 6px;font-size:24px;line-height:1.3;">{{ $title }}</h1>
                 <p style="margin:0 0 8px;font-size:14px;opacity:.95;">{{ __('Order number') }}: <strong>{{ $order->order_number }}</strong></p>
             </div>
