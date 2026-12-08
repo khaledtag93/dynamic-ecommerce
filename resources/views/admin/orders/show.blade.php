@@ -21,6 +21,9 @@
 
 <x-admin.page-header :kicker="__('Order details')" :title="$order->order_number" :description="__('Placed :date', ['date' => optional($order->placed_at)->format('d M Y, h:i A') ?: $order->created_at->format('d M Y, h:i A')])">
     <a href="{{ route('admin.orders.index') }}" class="btn btn-light border btn-text-icon"><i class="mdi mdi-arrow-left"></i><span>{{ __('Back to orders') }}</span></a>
+    @if($order->sales_channel === \App\Models\Order::SALES_CHANNEL_POS && $can('pos.manage'))
+        <a data-order-pos-record href="{{ route('admin.pos.sales.show', $order) }}" class="btn btn-light border btn-text-icon"><i class="mdi mdi-cash-register"></i><span>{{ __('POS Sale') }}</span></a>
+    @endif
     <a href="{{ route('admin.orders.receipt', $order) }}" class="btn btn-primary btn-text-icon" target="_blank" rel="noopener"><i class="mdi mdi-printer-outline"></i><span>{{ __('Print receipt') }}</span></a>
 </x-admin.page-header>
 
