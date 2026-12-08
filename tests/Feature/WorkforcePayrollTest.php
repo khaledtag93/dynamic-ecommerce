@@ -879,6 +879,91 @@ class WorkforcePayrollTest extends TestCase
         $this->assertDatabaseCount('employee_compensations', 0);
     }
 
+    public function test_payroll_local_period_and_recorded_leave_policy_stay_consistent_through_payment(): void
+    {
+        config(['workforce.timezone' => 'Africa/Cairo']);
+        Carbon::setTestNow(Carbon::parse('2026-10-21 21:01:00', 'UTC'));
+        app(AuthorizationService::class)->syncDefaults();
+
+        $finance = $this->staffWithRole('finance_manager');
+        $manager = $this->staffWithRole('operations_manager');
+        $worker = $this->staffWithRole('cashier');
+        $other = $this->staffWithRole('cashier');
+        $employee = $this->employeeFor($worker, 'EMP-LOCAL-PAY');
+        $otherEmployee = $this->employeeFor($other, 'EMP-LOCAL-OTHER');
+        $this->compensation($employee, EmployeeCompensation::BASIS_HOURLY, 60, 'EGP');
+        $this->compensation($otherEmployee, EmployeeCompensation::BASIS_SALARY, 100, 'USD');
+
+        $type = EmployeeLeaveType::query()->create([
+            'code' => 'LOCAL-PAID', 'name' => 'Original paid leave',
+            'is_paid' => true, 'is_active' => true, 'default_annual_entitlement_days' => 20,
+            'duration_mode' => 'fixed', 'fixed_duration_days' => 2,
+            'counting_mode' => 'workdays', 'working_weekdays' => [1, 2, 3, 4, 5],
+            'holiday_dates' => ['2026-10-19'],
+        ]);
+        $leaveService = app(\App\Services\Workforce\LeaveRequestService::class);
+        $leave = $leaveService->request($worker, $type, '2026-10-16', null);
+        $this->assertSame('2026-10-20', $leave->ends_on->toDateString());
+        $this->assertSame('2.00', $leave->requested_days);
+        $leaveService->approve($leave, $manager);
+        $type->update(['code' => 'EDITED-UNPAID', 'is_paid' => false, 'counting_mode' => 'calendar']);
+
+        $first = EmployeeAttendanceSession::query()->create([
+            'employee_profile_id' => $employee->id, 'source' => 'admin',
+            'clock_in_at' => '2026-10-16 21:30:00', 'clock_out_at' => '2026-10-16 22:30:00',
+        ]);
+        EmployeeAttendanceBreak::query()->create([
+            'employee_attendance_session_id' => $first->id,
+            'starts_at' => '2026-10-16 21:45:00', 'ends_at' => '2026-10-16 21:55:00',
+        ]);
+        $last = EmployeeAttendanceSession::query()->create([
+            'employee_profile_id' => $employee->id, 'source' => 'admin',
+            'clock_in_at' => '2026-10-21 20:30:00', 'clock_out_at' => '2026-10-21 21:30:00',
+        ]);
+
+        $service = app(PayrollService::class);
+        $period = $service->createPeriod([
+            'name' => 'Local period', 'starts_on' => '2026-10-17', 'ends_on' => '2026-10-21',
+        ], $finance);
+        Carbon::setTestNow(Carbon::parse('2026-10-21 20:59:00', 'UTC'));
+        $this->assertValidationError(fn () => $service->generateRun($period, $finance), 'payroll');
+        $this->assertDatabaseCount('payroll_runs', 0);
+        Carbon::setTestNow(Carbon::parse('2026-10-22 12:00:00', 'UTC'));
+
+        $run = $service->generateRun($period, $finance);
+        $entry = $run->entries()->where('employee_profile_id', $employee->id)->firstOrFail();
+        $otherEntry = $run->entries()->where('employee_profile_id', $otherEmployee->id)->firstOrFail();
+        $this->assertSame(80, $entry->net_work_minutes);
+        $this->assertSame('80.00', $entry->base_pay);
+        $this->assertSame('1.00', $entry->paid_leave_days);
+        $this->assertSame('0.00', $entry->unpaid_leave_days);
+        $this->assertSame([$first->id, $last->id], $entry->calculation_snapshot['attendance_session_ids']);
+        $this->assertSame('LOCAL-PAID', data_get($entry->calculation_snapshot, 'leave_requests.0.type_code'));
+        $this->assertSame('request_snapshot', data_get($entry->calculation_snapshot, 'leave_requests.0.paid_source'));
+        $this->assertSame('request_snapshot', data_get($entry->calculation_snapshot, 'leave_requests.0.day_count_source'));
+        $this->assertSame('2026-10-16 21:00:00', data_get($entry->calculation_snapshot, 'period.attendance_start_utc'));
+        $this->assertSame('2026-10-21 21:00:00', data_get($entry->calculation_snapshot, 'period.attendance_end_exclusive_utc'));
+        $this->assertFalse(data_get($entry->calculation_snapshot, 'policy.paid_leave_auto_pay'));
+
+        $this->actingAs($worker)->get(route('admin.workforce.payroll.my-payslip', $entry))->assertNotFound();
+        $this->get(route('admin.workforce.payroll.my-payslip', $otherEntry))->assertForbidden();
+        $this->actingAs($manager)->get(route('admin.workforce.payroll.runs.show', $run))->assertForbidden();
+
+        $service->addAdjustment($entry, [
+            'type' => PayrollAdjustment::TYPE_ALLOWANCE, 'label' => 'Reviewed adjustment',
+            'amount' => '0.25', 'reason' => 'Synthetic reconciliation',
+        ], $finance);
+        $totals = $service->totalsByCurrency($run)->keyBy('currency');
+        $this->assertSame('80.25', $totals['EGP']['net']);
+        $this->assertSame('100.00', $totals['USD']['net']);
+        $this->actingAs($finance)->get(route('admin.workforce.payroll.runs.show', $run))->assertOk();
+        $service->approveRun($run, $finance);
+        $this->actingAs($worker)->get(route('admin.workforce.payroll.my-payslip', $entry))->assertOk();
+        $this->get(route('admin.workforce.payroll.my-payslip', $otherEntry))->assertForbidden();
+        $this->assertSame(PayrollRun::STATUS_PAID, $service->markPaid($run->fresh(), $finance)->status);
+        $this->assertSame('80.25', $entry->fresh()->net_pay);
+    }
+
     private function assertValidationError(callable $callback, string $field): void
     {
         try {

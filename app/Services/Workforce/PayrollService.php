@@ -13,6 +13,7 @@ use App\Models\PayrollPeriod;
 use App\Models\PayrollRun;
 use App\Models\User;
 use App\Services\Commerce\AdminActivityLogService;
+use App\Support\WorkforceClock;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
@@ -85,7 +86,8 @@ class PayrollService
                 ]);
             }
 
-            if ($lockedPeriod->ends_on->copy()->endOfDay()->isFuture()) {
+            [, $endExclusive] = $this->attendanceBounds($lockedPeriod);
+            if (now()->lt($endExclusive)) {
                 throw ValidationException::withMessages([
                     'payroll' => __('Wait until the payroll period has ended before generating its payroll snapshot.'),
                 ]);
@@ -386,10 +388,18 @@ class PayrollService
             ->values();
     }
 
+    /** Date-only payroll periods use the same local calendar as attendance and shifts. */
+    private function attendanceBounds(PayrollPeriod $period): array
+    {
+        [$start] = WorkforceClock::localDayUtcBounds($period->starts_on->toDateString());
+        [$endExclusive] = WorkforceClock::localDayUtcBounds($period->ends_on->copy()->addDay()->toDateString());
+
+        return [Carbon::parse($start, 'UTC'), Carbon::parse($endExclusive, 'UTC')];
+    }
+
     private function guardStableInputs(PayrollPeriod $period, array $employeeIds): void
     {
-        $start = $period->starts_on->copy()->startOfDay();
-        $endExclusive = $period->ends_on->copy()->addDay()->startOfDay();
+        [$start, $endExclusive] = $this->attendanceBounds($period);
 
         $openAttendance = EmployeeAttendanceSession::query()
             ->whereNull('voided_at')
@@ -457,8 +467,7 @@ class PayrollService
         EmployeeCompensation $compensation,
     ): PayrollEntry {
         $employee = $compensation->employee;
-        $start = $period->starts_on->copy()->startOfDay();
-        $endExclusive = $period->ends_on->copy()->addDay()->startOfDay();
+        [$start, $endExclusive] = $this->attendanceBounds($period);
 
         $sessions = EmployeeAttendanceSession::query()
             ->whereNull('voided_at')
@@ -499,9 +508,16 @@ class PayrollService
         foreach ($leaves as $leave) {
             $leaveStart = $leave->starts_on->copy()->max($period->starts_on);
             $leaveEnd = $leave->ends_on->copy()->min($period->ends_on);
-            $days = $leaveStart->diffInDays($leaveEnd) + 1;
+            $policy = $leave->policy_snapshot ?? [];
+            $days = app(LeavePolicyService::class)->countSnapshotDays(
+                $leaveStart->toDateString(), $leaveEnd->toDateString(), $policy
+            );
+            // Old requests lack some historical inputs. Preserve the existing
+            // fallback, but record its provenance rather than invent history.
+            $hasPaidSnapshot = is_bool($policy['is_paid'] ?? null);
+            $paid = $hasPaidSnapshot ? $policy['is_paid'] : (bool) $leave->leaveType?->is_paid;
 
-            if ($leave->leaveType?->is_paid) {
+            if ($paid) {
                 $paidLeaveDays += $days;
             } else {
                 $unpaidLeaveDays += $days;
@@ -509,9 +525,11 @@ class PayrollService
 
             $leaveSnapshots[] = [
                 'id' => $leave->id,
-                'type_code' => $leave->leaveType?->code,
-                'paid' => (bool) $leave->leaveType?->is_paid,
+                'type_code' => $policy['type_code'] ?? $leave->leaveType?->code,
+                'paid' => $paid,
                 'days_in_period' => $days,
+                'day_count_source' => isset($policy['counting_mode']) ? 'request_snapshot' : 'legacy_calendar_fallback',
+                'paid_source' => $hasPaidSnapshot ? 'request_snapshot' : 'live_type_legacy_fallback',
             ];
         }
 
@@ -556,6 +574,9 @@ class PayrollService
                     'starts_on' => $period->starts_on->toDateString(),
                     'ends_on' => $period->ends_on->toDateString(),
                     'pay_date' => $period->pay_date?->toDateString(),
+                    'workforce_timezone' => WorkforceClock::timezone(),
+                    'attendance_start_utc' => $start->toDateTimeString(),
+                    'attendance_end_exclusive_utc' => $endExclusive->toDateTimeString(),
                 ],
                 'compensation' => [
                     'id' => $compensation->id,

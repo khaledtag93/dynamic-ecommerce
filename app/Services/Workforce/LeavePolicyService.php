@@ -96,6 +96,7 @@ final class LeavePolicyService
         return [
             'schema_version' => 1,
             'type_code' => (string) $type->code,
+            'is_paid' => (bool) $type->is_paid,
             'duration_mode' => $mode,
             'counting_mode' => $counting,
             'fixed_duration_days' => $mode === 'fixed' ? (int) $type->fixed_duration_days : null,
@@ -104,6 +105,23 @@ final class LeavePolicyService
             'working_weekdays' => $weekdays,
             'holiday_dates' => $holidays,
         ];
+    }
+
+    /** Count only the clipped portion of a recorded request under its original day rules. */
+    public function countSnapshotDays(string $startsOn, string $endsOn, array $snapshot): int
+    {
+        $start = $this->date($startsOn, 'starts_on');
+        $end = $this->date($endsOn, 'ends_on');
+        $this->guardRange($start, $end);
+
+        $workdays = ($snapshot['counting_mode'] ?? 'calendar') === 'workdays';
+        $weekdays = array_map('intval', $snapshot['working_weekdays'] ?? []);
+        $holidays = $snapshot['holiday_dates'] ?? [];
+        if ($workdays && ($weekdays === [] || array_diff($weekdays, [1, 2, 3, 4, 5, 6, 7]))) {
+            throw ValidationException::withMessages(['payroll' => __('Invalid leave policy configuration.')]);
+        }
+
+        return $this->countChargeable($start, $end, $workdays, $weekdays, $holidays);
     }
 
     private function countChargeable(CarbonImmutable $start, CarbonImmutable $end, bool $workdays, array $weekdays, array $holidays): int
