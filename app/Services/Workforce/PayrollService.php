@@ -165,7 +165,7 @@ class PayrollService
             ]);
 
             foreach ($resolvedCompensations as $compensation) {
-                $this->createEntrySnapshot($run, $lockedPeriod, $compensation);
+                $this->createEntrySnapshot($run, $lockedPeriod, $compensation)->save();
             }
 
             $this->activityLogService->log(
@@ -298,7 +298,34 @@ class PayrollService
 
             $period = PayrollPeriod::query()->whereKey($lockedRun->payroll_period_id)->lockForUpdate()->firstOrFail();
 
-            foreach ($lockedRun->entries()->lockForUpdate()->get() as $entry) {
+            $entries = $lockedRun->entries()->lockForUpdate()->get();
+            $this->guardStableInputs($period, $entries->pluck('employee_profile_id')->all());
+
+            foreach ($entries as $entry) {
+                $compensation = EmployeeCompensation::query()
+                    ->with('employee.user')
+                    ->whereKey(data_get($entry->calculation_snapshot, 'compensation.id'))
+                    ->where('employee_profile_id', $entry->employee_profile_id)
+                    ->first();
+
+                if (! $compensation) {
+                    throw ValidationException::withMessages([
+                        'payroll' => __('Payroll inputs changed after generation. Review the draft before approval.'),
+                    ]);
+                }
+
+                $current = $this->createEntrySnapshot($lockedRun, $period, $compensation);
+                $fields = ['net_work_minutes', 'attendance_session_count', 'paid_leave_days',
+                    'unpaid_leave_days', 'base_pay', 'currency_snapshot', 'pay_basis_snapshot', 'base_rate_snapshot'];
+
+                foreach ($fields as $field) {
+                    if ((string) $entry->{$field} !== (string) $current->{$field}) {
+                        throw ValidationException::withMessages([
+                            'payroll' => __('Payroll inputs changed after generation. Review the draft before approval.'),
+                        ]);
+                    }
+                }
+
                 $this->recalculateEntry($entry);
             }
 
@@ -577,7 +604,7 @@ class PayrollService
             ? round(($netMinutes / 60) * $baseRate, 2)
             : round($baseRate, 2);
 
-        $entry = PayrollEntry::query()->create([
+        $entry = new PayrollEntry([
             'payroll_run_id' => $run->id,
             'employee_profile_id' => $employee->id,
             'employee_code_snapshot' => $employee->employee_code,
