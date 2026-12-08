@@ -62,6 +62,26 @@ SH
         $this->assertStringContainsString('CREATE TABLE test_snapshot', File::get($this->snapshot));
     }
 
+    public function test_failed_forced_snapshot_preserves_previous_bytes_and_private_permissions(): void
+    {
+        File::put($this->snapshot, 'previous protected snapshot');
+        chmod($this->snapshot, 0600);
+        File::append($this->fakeDump, "\nexit 17\n");
+        $exitCode = Artisan::call('database:snapshot', ['path'=>$this->snapshot, '--force'=>true]);
+        $this->assertSame(1, $exitCode);
+        $this->assertSame('previous protected snapshot', File::get($this->snapshot));
+        $this->assertSame(0600, fileperms($this->snapshot) & 0777);
+    }
+
+    public function test_successful_forced_snapshot_publishes_private_file(): void
+    {
+        File::put($this->snapshot, 'old snapshot');
+        $exitCode = Artisan::call('database:snapshot', ['path'=>$this->snapshot, '--force'=>true]);
+        $this->assertSame(0, $exitCode, Artisan::output());
+        $this->assertStringContainsString('CREATE TABLE test_snapshot', File::get($this->snapshot));
+        $this->assertSame(0600, fileperms($this->snapshot) & 0777);
+    }
+
     public function test_snapshot_command_does_not_overwrite_existing_file_without_force(): void
     {
         File::put($this->snapshot, 'existing snapshot');

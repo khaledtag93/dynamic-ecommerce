@@ -70,6 +70,17 @@ class OperationsHealthTest extends TestCase
         $this->assertStringContainsString('connection mismatch: sync', Artisan::output());
     }
 
+    public function test_health_rejects_future_heartbeat_even_if_near_freshness_window(): void
+    {
+        config(['queue.default'=>'database']);
+        $heartbeats=app(HeartbeatService::class);
+        $heartbeats->beat('scheduler');
+        $heartbeats->beat('queue',['connection'=>'database']);
+        DB::table('operations_heartbeats')->where('name','scheduler')->update(['last_seen_at'=>now()->addSeconds(45)]);
+        $this->assertSame(1, Artisan::call('ops:health',['--strict'=>true]));
+        $this->assertStringContainsString('heartbeat timestamp is in the future',Artisan::output());
+    }
+
     public function test_strict_database_queue_health_reports_pending_and_failed_jobs(): void
     {
         config(['queue.default' => 'database']);

@@ -45,7 +45,8 @@ class OperationsHealthCommand extends Command
         if ($strict) {
             $healthy = $healthy
                 && ! in_array($queueDriver, ['sync', 'null'], true)
-                && ($failedJobs ?? 0) === 0;
+                && $failedJobs === 0
+                && ($queueDriver !== 'database' || $pendingJobs !== null);
         }
 
         $result = [
@@ -78,6 +79,10 @@ class OperationsHealthCommand extends Command
                 $this->warn('Strict mode requires an asynchronous queue driver.');
             }
 
+            if ($strict && ($failedJobs === null || ($queueDriver === 'database' && $pendingJobs === null))) {
+                $this->warn('Strict mode requires queue and failed-job telemetry.');
+            }
+
             if ($strict && ($failedJobs ?? 0) > 0) {
                 $this->warn('Strict mode requires failed jobs to be reviewed and cleared or resolved.');
             }
@@ -100,16 +105,25 @@ class OperationsHealthCommand extends Command
             ];
         }
 
-        $lastSeen = Carbon::parse($heartbeat->last_seen_at);
+        try {
+            $lastSeen = Carbon::parse($heartbeat->last_seen_at);
+        } catch (\Throwable) {
+            return ['healthy'=>false, 'age_seconds'=>null, 'last_seen_at'=>null, 'detail'=>'invalid heartbeat timestamp'];
+        }
+        $future = $lastSeen->gt(now()->addSeconds(5));
         $age = max(0, (int) now()->diffInSeconds($lastSeen, true));
         $context = json_decode((string) ($heartbeat->context ?? ''), true) ?: [];
         $connectionMatches = $expectedQueueConnection === null
             || ($context['connection'] ?? null) === $expectedQueueConnection;
-        $healthy = $age <= $maxAge && $connectionMatches;
+        $healthy = ! $future && $age <= $maxAge && $connectionMatches;
 
         $detail = $age <= $maxAge
             ? "last seen {$age}s ago"
             : "stale: last seen {$age}s ago";
+
+        if ($future) {
+            $detail = 'heartbeat timestamp is in the future';
+        }
 
         if (! $connectionMatches) {
             $actual = (string) ($context['connection'] ?? 'unknown');

@@ -35,6 +35,16 @@ class CreateDatabaseSnapshotCommand extends Command
             return self::FAILURE;
         }
 
+        try {
+            if ((string) $connection->selectOne('SELECT DATABASE() AS db')->db !== $database) {
+                $this->error('Connected database does not match the configured snapshot target.');
+                return self::FAILURE;
+            }
+        } catch (\Throwable) {
+            $this->error('Unable to verify connected database identity.');
+            return self::FAILURE;
+        }
+
         $path = (string) $this->argument('path');
 
         if (! str_starts_with($path, DIRECTORY_SEPARATOR)) {
@@ -44,14 +54,13 @@ class CreateDatabaseSnapshotCommand extends Command
         $directory = dirname($path);
         File::ensureDirectoryExists($directory);
 
-        if (File::exists($path) && ! $this->option('force')) {
-            $this->error('Snapshot already exists: '.$path);
-
+        if (is_link($path) || (file_exists($path) && ! is_file($path))) {
+            $this->error('Snapshot target must be a regular file, not a symlink or directory.');
             return self::FAILURE;
         }
-
-        if (File::exists($path)) {
-            File::delete($path);
+        if (File::exists($path) && ! $this->option('force')) {
+            $this->error('Snapshot already exists: '.$path);
+            return self::FAILURE;
         }
 
         $binary = trim((string) config('deploy.database_backup.binary', 'mysqldump'));
@@ -59,6 +68,19 @@ class CreateDatabaseSnapshotCommand extends Command
         if ($binary === '') {
             $this->error('mysqldump binary is not configured.');
 
+            return self::FAILURE;
+        }
+
+        // Allocate in the destination directory for atomic same-filesystem publication.
+        $temporary = tempnam($directory, '.flowra-snapshot-');
+        if ($temporary === false || realpath(dirname($temporary)) !== realpath($directory)) {
+            if (is_string($temporary)) @unlink($temporary);
+            $this->error('Unable to allocate private snapshot in the destination directory.');
+            return self::FAILURE;
+        }
+        if (! chmod($temporary, 0600)) {
+            @unlink($temporary);
+            $this->error('Unable to protect temporary snapshot.');
             return self::FAILURE;
         }
 
@@ -70,7 +92,7 @@ class CreateDatabaseSnapshotCommand extends Command
             '--no-tablespaces',
             '--default-character-set=utf8mb4',
             '--user='.$username,
-            '--result-file='.$path,
+            '--result-file='.$temporary,
         ];
 
         $socket = trim((string) ($config['unix_socket'] ?? ''));
@@ -100,29 +122,35 @@ class CreateDatabaseSnapshotCommand extends Command
             max(30, (int) config('deploy.database_backup.timeout_seconds', 300))
         );
 
-        $process->run();
-
-        if (! $process->isSuccessful()) {
-            @unlink($path);
-            $this->error('Database snapshot failed.');
-            $this->line(trim($process->getErrorOutput()));
-
+        try {
+            $process->run();
+            clearstatcache(true, $temporary);
+            if (! $process->isSuccessful() || ! is_file($temporary) || filesize($temporary) <= 0
+                || ! chmod($temporary, 0600)) {
+                $this->error('Database snapshot failed or produced no usable private file.');
+                return self::FAILURE;
+            }
+            $digest = hash_file('sha256', $temporary);
+            if ($digest === false) {
+                $this->error('Database snapshot digest could not be computed.');
+                return self::FAILURE;
+            }
+            // Recheck symlinks and use atomic no-clobber publication unless force was explicit.
+            if (is_link($path) || ($this->option('force') ? ! @rename($temporary, $path) : ! @link($temporary, $path))) {
+                $this->error('Snapshot publication failed; previous snapshot was retained.');
+                return self::FAILURE;
+            }
+        } catch (\Throwable) {
+            $this->error('Database snapshot failed before publication.');
             return self::FAILURE;
+        } finally {
+            if (is_file($temporary)) @unlink($temporary);
         }
-
-        if (! File::exists($path) || File::size($path) <= 0) {
-            @unlink($path);
-            $this->error('mysqldump completed without producing a usable snapshot.');
-
-            return self::FAILURE;
-        }
-
-        @chmod($path, 0600);
 
         $this->info('Database snapshot created successfully.');
         $this->line('Path: '.$path);
         $this->line('Size: '.number_format((int) File::size($path)).' bytes');
-        $this->line('SHA-256: '.hash_file('sha256', $path));
+        $this->line('SHA-256: '.$digest);
 
         return self::SUCCESS;
     }
