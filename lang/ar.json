@@ -6284,5 +6284,6 @@
     "Feature & module management": "إدارة الميزات والوحدات",
     "Merchant workspace": "مساحة عمل التاجر",
     "Operational module access": "الوصول إلى الوحدات التشغيلية",
-    "These are existing entry points allowed by your role. Access does not establish commercial entitlement, activation or provider readiness.": "هذه نقاط الدخول المتاحة حسب صلاحياتك. الوصول لا يثبت الاستحقاق التجاري أو التفعيل أو جاهزية مزود الخدمة."
+    "These are existing entry points allowed by your role. Access does not establish commercial entitlement, activation or provider readiness.": "هذه نقاط الدخول المتاحة حسب صلاحياتك. الوصول لا يثبت الاستحقاق التجاري أو التفعيل أو جاهزية مزود الخدمة.",
+    "Sales channel": "قناة البيع"
 }
