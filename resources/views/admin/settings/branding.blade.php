@@ -406,7 +406,7 @@
                                 'categories' => __('Categories'),
                                 'promo_banner' => __('Legacy promo banner'),
                             ];
-                            $defaultHomeOrder = array_keys($homeSectionLabels);
+                            $defaultHomeOrder = array_merge(\App\Support\HomepageSectionBuilder::DEFAULT_ORDER, ['promo_banner']);
                             $savedHomeOrder = array_values(array_unique(array_filter(array_map('trim', explode(',', old('homepage_sections_order', $settings['homepage_sections_order'] ?? implode(',', $defaultHomeOrder)))), fn ($key) => isset($homeSectionLabels[$key]))));
                             $savedHomeOrder = array_values(array_unique(array_merge($savedHomeOrder, $defaultHomeOrder)));
                         @endphp

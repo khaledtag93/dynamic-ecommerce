@@ -26,14 +26,6 @@
         ]]);
     }
 
-    $quickCampaigns = [
-        ['icon' => 'bi bi-percent', 'title' => __('Today deals'), 'text' => __('Explore current offers'), 'link' => '#on-sale-products'],
-        ['icon' => 'bi bi-grid-3x3-gap', 'title' => __('Shop by category'), 'text' => __('Browse every department'), 'link' => '#categories'],
-        ['icon' => 'bi bi-stars', 'title' => __('Top picks'), 'text' => __('Popular products'), 'link' => '#featured-products'],
-    ];
-    if (! $visibleHomeSections->contains('type', 'categories')) {
-        $quickCampaigns = array_values(array_filter($quickCampaigns, fn (array $campaign) => $campaign['link'] !== '#categories'));
-    }
 @endphp
 
 <section id="hero" class="retail-hero-slider" data-retail-hero-slider>
@@ -99,17 +91,6 @@
             @endif
         </div>
 
-        <div class="retail-hero-shortcuts" aria-label="{{ __('Shopping shortcuts') }}">
-            @foreach($quickCampaigns as $campaign)
-                <a href="{{ \App\Support\StorefrontNavigation::homeDestination($campaign['link'], $visibleHomeSections) }}" class="retail-hero-shortcut">
-                    <span class="retail-hero-shortcut__icon"><i class="{{ $campaign['icon'] }}"></i></span>
-                    <span class="retail-hero-shortcut__copy">
-                        <strong>{{ $campaign['title'] }}</strong>
-                        <small>{{ $campaign['text'] }}</small>
-                    </span>
-                </a>
-            @endforeach
-        </div>
     </div>
 </section>
 
@@ -119,7 +100,7 @@
     .retail-hero-slider{padding:clamp(.75rem,2vw,1.5rem) 0;background:var(--lc-bg)}
     .retail-hero-slider__viewport{overflow:hidden;border-radius:var(--lc-card-radius);background:var(--lc-surface);border:1px solid var(--lc-border)}
     .retail-hero-slider__track{min-width:0}
-    .retail-hero-slide{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.9fr);align-items:center;gap:clamp(1rem,3vw,2rem);padding:clamp(1.2rem,3vw,2.8rem);background:var(--lc-soft);color:var(--lc-text)}
+    .retail-hero-slide{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.9fr);align-items:center;gap:clamp(1rem,3vw,2rem);padding:clamp(1rem,2.2vw,1.8rem);background:var(--lc-soft);color:var(--lc-text)}
     .retail-hero-slide[hidden],.retail-hero-slider__controls[hidden]{display:none!important}
     .retail-hero-slide--text-only{grid-template-columns:1fr}
     .retail-hero-slide--campaign-1{background:color-mix(in srgb,var(--lc-primary) 9%,var(--lc-surface))}
@@ -127,7 +108,7 @@
     .retail-hero-slide--campaign-3{background:color-mix(in srgb,var(--lc-secondary) 8%,var(--lc-surface))}
     .retail-hero-slide__content{min-width:0;max-width:72ch}
     .retail-hero-slide__eyebrow{display:inline-flex;align-items:center;gap:.45rem;color:var(--lc-primary-dark);font-size:.85rem;font-weight:700;margin-bottom:.65rem;overflow-wrap:anywhere}
-    .retail-hero-slide :is(h1,h2){margin:0;font-size:clamp(1.65rem,3.4vw,3.15rem);line-height:1.2;font-weight:800;color:var(--lc-text);overflow-wrap:anywhere}
+    .retail-hero-slide :is(h1,h2){margin:0;font-size:clamp(1.5rem,2.8vw,2.6rem);line-height:1.2;font-weight:800;color:var(--lc-text);overflow-wrap:anywhere}
     .retail-hero-slide p{margin:.7rem 0 0;max-width:55ch;color:var(--lc-muted);line-height:1.65;font-size:clamp(.9rem,1.2vw,1.1rem);overflow-wrap:anywhere}
     .retail-hero-slide__actions{display:flex;flex-wrap:wrap;gap:.55rem;margin-top:1.05rem}
     .retail-hero-slide__primary,.retail-hero-slide__secondary{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:.45rem;text-decoration:none;border-radius:var(--lc-control-radius);padding:.6rem .85rem;font-weight:700;overflow-wrap:anywhere}
@@ -142,18 +123,10 @@
     .retail-hero-slider__dots button::after{content:"";width:9px;height:9px;border-radius:50%;background:var(--lc-muted)}
     .retail-hero-slider__dots button.is-active::after{background:var(--lc-primary-dark);width:16px;border-radius:999px}
     .retail-hero-slider :is(a,button):focus-visible{outline:2px solid var(--lc-primary);outline-offset:2px}
-    .retail-hero-shortcuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:.65rem;margin-top:.7rem}
-    .retail-hero-shortcut{display:flex;align-items:center;gap:.5rem;padding:.7rem;border:1px solid var(--lc-border);border-radius:var(--lc-control-radius);background:var(--lc-surface);color:var(--lc-text);text-decoration:none;min-width:0}
-    .retail-hero-shortcut__icon{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:var(--lc-control-radius);background:var(--lc-soft);color:var(--lc-primary-dark)}
-    .retail-hero-shortcut__copy{min-width:0;display:grid;gap:.1rem;overflow-wrap:anywhere}
-    .retail-hero-shortcut__copy strong{font-size:.85rem;font-weight:700}
-    .retail-hero-shortcut__copy small{font-size:.75rem;color:var(--lc-muted)}
     [dir="rtl"] .retail-hero-slider__nav i{transform:scaleX(-1)}
     @media(max-width:767.98px){
       .retail-hero-slide{grid-template-columns:1fr;padding:1rem;gap:.8rem}
       .retail-hero-slide__visual img{aspect-ratio:16/8;max-height:170px}
-      .retail-hero-shortcut{flex-direction:column;text-align:center;padding:.5rem .3rem;gap:.3rem}
-      .retail-hero-shortcut__copy small{display:none}
     }
     </style>
     @endpush

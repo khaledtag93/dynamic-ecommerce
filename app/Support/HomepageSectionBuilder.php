@@ -6,6 +6,13 @@ use Illuminate\Support\Collection;
 
 class HomepageSectionBuilder
 {
+    /** Default editor and display order; a saved merchant order takes precedence. */
+    public const DEFAULT_ORDER = [
+        'hero', 'manual_featured_products', 'featured_products', 'latest_products',
+        'on_sale_products', 'featured_categories', 'categories', 'best_sellers',
+        'promo_banners', 'trust_blocks',
+    ];
+
     public static function build(
         array $settings,
         Collection $categories,
@@ -21,6 +28,8 @@ class HomepageSectionBuilder
         $featuredCategories ??= collect();
         $manualFeaturedProducts ??= collect();
         $promoBanners = self::promoBanners($settings);
+        $showPromoBanners = self::toBool($settings['show_home_promo_banners'] ?? $settings['show_home_promo_banner'] ?? true)
+            && $promoBanners->isNotEmpty();
         $trustBlocks = self::trustBlocks($settings);
 
         $available = collect([
@@ -42,13 +51,13 @@ class HomepageSectionBuilder
                         'latest_products_count' => $latestProducts->count(),
                         'categories_count' => $categories->count(),
                     ],
-                    'heroSlides' => self::heroSlides($settings, $promoBanners),
+                    'heroSlides' => self::heroSlides($settings, $showPromoBanners ? collect() : $promoBanners),
                 ],
             ],
             'promo_banners' => [
                 'type' => 'promo_banners',
                 'view' => 'frontend.sections.promo-banners',
-                'enabled' => self::toBool($settings['show_home_promo_banners'] ?? $settings['show_home_promo_banner'] ?? true) && $promoBanners->isNotEmpty(),
+                'enabled' => $showPromoBanners,
                 'data' => [
                     'title' => self::localizedText($settings, 'home_promo_banners_title', __('Featured offers')),
                     'subtitle' => self::localizedText($settings, 'home_promo_banners_subtitle', __('Explore highlighted deals and departments.')),
@@ -180,7 +189,7 @@ class HomepageSectionBuilder
             ->map(fn (string $item) => $item === 'promo_banner' ? 'promo_banners' : $item)
             ->all();
 
-        $defaultOrder = ['hero', 'promo_banners', 'featured_categories', 'manual_featured_products', 'featured_products', 'best_sellers', 'latest_products', 'on_sale_products', 'trust_blocks', 'categories'];
+        $defaultOrder = self::DEFAULT_ORDER;
         $order = collect(array_merge($requestedOrder, $defaultOrder, ['promo_banner']))->unique()->values();
 
         return $order
@@ -192,7 +201,7 @@ class HomepageSectionBuilder
 
     protected static function heroSlides(array $settings, Collection $promoBanners): Collection
     {
-        $slides = collect([[ 
+        $slides = collect([[
             'eyebrow' => self::localizedText($settings, 'hero_badge_text', __('Featured offers')),
             'title' => self::heroTitle($settings),
             'subtitle' => self::heroSubtitle($settings),
@@ -238,24 +247,8 @@ class HomepageSectionBuilder
             return $banner['active'] && ($banner['title'] !== '' || $banner['subtitle'] !== '' || $banner['image_url']);
         })->sortBy('sort_order')->values();
 
-        if ($banners->isNotEmpty()) {
-            return $banners;
-        }
-
-        if (! self::toBool($settings['show_home_promo_banner'] ?? false)) {
-            return collect();
-        }
-
-        return collect([[
-            'title' => self::localizedText($settings, 'home_promo_title', __('Discover something worth adding to your cart.')),
-            'subtitle' => self::localizedText($settings, 'home_promo_subtitle', __('Browse practical offers across products and categories.')),
-            'button_text' => self::localizedText($settings, 'home_promo_button_text', __('Start shopping')),
-            'button_link' => trim((string) ($settings['home_promo_button_link'] ?? '#featured-products')),
-            'image_path' => null,
-            'image_url' => null,
-            'active' => true,
-            'sort_order' => 1,
-        ]]);
+        // The separately enabled legacy block owns its fallback copy.
+        return $banners;
     }
 
     protected static function trustBlocks(array $settings): Collection

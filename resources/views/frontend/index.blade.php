@@ -2,14 +2,6 @@
 
 @section('title', ($storeSettings['store_name'] ?? 'Storefront') . ' | ' . __('Home'))
 
-@section('hero')
-    @php($heroSection = collect($homeSections ?? [])->firstWhere('type', 'hero'))
-
-    @if($heroSection)
-        @include($heroSection['view'], ['section' => $heroSection])
-    @endif
-@endsection
-
 @section('content')
     @if(session('verification_prompt') && auth()->check() && (int) auth()->user()->role_as === 0 && !auth()->user()->hasVerifiedEmail())
         <div class="container mt-3">
@@ -19,7 +11,7 @@
             </div>
         </div>
     @endif
-    @php($contentSections = collect($homeSections ?? [])->reject(fn ($section) => ($section['type'] ?? null) === 'hero')->values())
+    @php($contentSections = collect($homeSections ?? [])->values())
 
     @forelse($contentSections as $index => $section)
         @include($section['view'], ['section' => $section, 'sectionIndex' => $index])

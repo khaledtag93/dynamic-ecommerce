@@ -179,7 +179,7 @@ class StoreSettingsService
             'show_home_promo_banners' => '1',
             'show_home_promo_banner' => '1',
             'show_home_trust_blocks' => '1',
-            'homepage_sections_order' => 'hero,promo_banners,featured_categories,manual_featured_products,featured_products,best_sellers,latest_products,on_sale_products,trust_blocks,categories',
+            'homepage_sections_order' => implode(',', \App\Support\HomepageSectionBuilder::DEFAULT_ORDER),
 
             'home_promo_banners_title' => 'Featured offers',
             'home_promo_banners_title_ar' => 'عروض مميزة',

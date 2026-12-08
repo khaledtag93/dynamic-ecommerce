@@ -655,7 +655,7 @@
     @include('layouts.inc.storefront-discovery-styles')
     @stack('styles')
 </head>
-<body @if(request()->routeIs('frontend.home', 'frontend.search', 'category.products')) class="flowra-browse-shell" @endif>
+<body @if(request()->routeIs('frontend.home', 'frontend.search', 'category.products')) class="flowra-browse-shell{{ request()->routeIs('frontend.search') ? ' flowra-search-shell' : '' }}" @endif>
 <a class="lc-skip-link" href="#storefrontMainContent">{{ __('Skip to main content') }}</a>
 <header class="retail-header sticky-top">
     <div class="retail-topbar">
@@ -689,11 +689,13 @@
                     </span>
                 </a>
 
+                @unless(request()->routeIs('frontend.search'))
                 <form class="retail-search d-none d-xl-flex" action="{{ route('frontend.search') }}" method="GET" role="search">
                     <i class="bi bi-search"></i>
                     <input type="search" name="q" maxlength="100" value="{{ request('q') }}" placeholder="{{ __('Search products, categories, and offers') }}" aria-label="{{ __('Search products, categories, and offers') }}" data-storefront-search>
                     <button type="submit">{{ __('Search') }}</button>
                 </form>
+                @endunless
 
                 <div class="retail-actions">
                     @auth
@@ -738,11 +740,13 @@
                 </div>
             </div>
 
+            @unless(request()->routeIs('frontend.search'))
             <form class="retail-search retail-search--mobile d-xl-none" action="{{ route('frontend.search') }}" method="GET" role="search">
                     <i class="bi bi-search"></i>
                     <input type="search" name="q" maxlength="100" value="{{ request('q') }}" placeholder="{{ __('Search products') }}" aria-label="{{ __('Search products') }}" data-storefront-search>
                     <button type="submit">{{ __('Search') }}</button>
             </form>
+            @endunless
 
             <div class="collapse retail-nav-collapse" id="retailNav">
                 <div class="retail-nav-row">

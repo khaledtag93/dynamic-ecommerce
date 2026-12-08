@@ -22,6 +22,7 @@
 .retail-mega-menu{border:1px solid var(--lc-border);border-radius:var(--lc-card-radius);box-shadow:0 12px 28px rgba(15,23,42,.10);background:var(--lc-surface)}
 .retail-mega-category{min-width:0}.retail-mega-category span:last-child{min-width:0;overflow-wrap:anywhere}
 .flowra-mobile-nav{display:none}
+.flowra-search-shell .retail-navbar__grid{grid-template-columns:minmax(0,1fr) auto}
 @media(max-width:1199.98px){
  .retail-navbar__grid{grid-template-columns:minmax(0,1fr) auto}
  .retail-search--mobile{margin:0 0 .65rem}

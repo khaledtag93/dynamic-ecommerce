@@ -558,18 +558,7 @@ class SettingController extends Controller
 
     private function homepageSectionKeys(): array
     {
-        return [
-            'hero',
-            'promo_banners',
-            'featured_categories',
-            'manual_featured_products',
-            'featured_products',
-            'best_sellers',
-            'latest_products',
-            'on_sale_products',
-            'trust_blocks',
-            'categories',
-        ];
+        return \App\Support\HomepageSectionBuilder::DEFAULT_ORDER;
     }
 
     private function booleanFields(): array

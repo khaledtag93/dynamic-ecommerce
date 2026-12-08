@@ -1,12 +1,9 @@
 <div data-live-results aria-busy="false">
 <div class="storefront-search-summary mb-4">
     <div>
-        <span class="lc-section-kicker mb-2">{{ __('Catalog results') }}</span>
         <h2 class="h3 fw-bold mb-1">{{ __('Products found: :count', ['count' => number_format($products->total())]) }}</h2>
         @if($filters['q'])
             <div class="text-muted">{{ __('Matching “:query” across the visible catalog.', ['query' => $filters['q']]) }}</div>
-        @else
-            <div class="text-muted">{{ __('Showing products currently available in the storefront catalog.') }}</div>
         @endif
     </div>
 
@@ -19,7 +16,7 @@
 
 <div class="row g-4">
     @forelse($products as $product)
-        <div class="col-sm-6 col-xl-4 col-xxl-3 d-flex">
+        <div class="col-sm-6 col-xl-4 col-xxl-3 d-flex flowra-search-product">
             @include('frontend.sections.partials.product-card', ['product' => $product])
         </div>
     @empty

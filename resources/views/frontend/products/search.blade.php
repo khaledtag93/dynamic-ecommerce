@@ -7,9 +7,7 @@
     <div class="container">
         <header class="storefront-search-heading">
             <div class="storefront-search-heading__copy">
-                <span class="lc-section-kicker">{{ __('Product search') }}</span>
                 <h1>{{ __('Browse products') }}</h1>
-                <p>{{ __('Search the full catalog, then narrow results by availability, offers, or price order.') }}</p>
             </div>
             <a href="{{ route('frontend.home') }}" class="storefront-search-home">
                 <i class="bi bi-arrow-left" aria-hidden="true"></i>
@@ -28,7 +26,7 @@
                             type="search"
                             name="q"
                             maxlength="100"
-                            data-live-search
+                            data-live-search data-storefront-search
                             autocomplete="off"
                             value="{{ $filters['q'] }}"
                             class="form-control lc-form-control storefront-search-input"
@@ -37,6 +35,9 @@
                     </div>
                 </div>
 
+                <details class="storefront-search-options" @if($filters['availability'] !== 'all' || $filters['offer'] !== 'all' || $filters['sort'] !== 'latest') open @endif>
+                    <summary>{{ __('Filters') }} / {{ __('Sort by') }}</summary>
+                    <div class="storefront-search-options__grid">
                 <div class="storefront-search-field">
                     <label class="form-label" for="catalogAvailability">{{ __('Availability') }}</label>
                     <select id="catalogAvailability" name="availability" class="form-select lc-form-select" data-live-filter-control>
@@ -63,6 +64,8 @@
                     </select>
                 </div>
 
+                    </div>
+                </details>
                 <div class="storefront-search-submit">
                     <button type="submit" class="btn lc-btn-primary" aria-label="{{ __('Apply search filters') }}"><i class="bi bi-search" aria-hidden="true"></i><span>{{ __('Search products') }}</span></button>
                 </div>
@@ -83,7 +86,7 @@
 <style>
 /* Page-specific styling; shared product markup and live-list contracts stay unchanged. */
 .storefront-search-page {
-    padding-block:clamp(1.5rem,3.2vw,3.5rem);
+    padding-block:clamp(.7rem,1.5vw,1.5rem);
     background:linear-gradient(180deg,color-mix(in srgb,var(--lc-soft) 38%,var(--lc-surface)),var(--lc-surface) 27rem);
 }
 .storefront-search-page .storefront-search-heading {
@@ -91,7 +94,7 @@
 }
 .storefront-search-page .storefront-search-heading__copy {min-width:0;max-width:65ch}
 .storefront-search-page .storefront-search-heading h1 {
-    font-size:clamp(2rem,3.4vw,3.2rem);line-height:1.12;font-weight:800;color:var(--lc-text);
+    font-size:clamp(1.4rem,2.4vw,2rem);line-height:1.12;font-weight:800;color:var(--lc-text);
     margin:.45rem 0 .65rem;overflow-wrap:anywhere;
 }
 .storefront-search-page .storefront-search-heading p {margin:0;color:var(--lc-muted);line-height:1.65}
@@ -103,14 +106,18 @@
 .storefront-search-page .storefront-search-home:hover {text-decoration:underline}
 .storefront-search-page .storefront-search-filters {
     background:var(--lc-surface);border:1px solid var(--lc-border);border-radius:20px;
-    padding:clamp(1rem,2vw,1.5rem);margin-block-end:2rem;
+    padding:clamp(.7rem,1.5vw,1rem);margin-block-end:1rem;
     box-shadow:0 8px 28px color-mix(in srgb,var(--lc-secondary) 6%,transparent);
 }
 .storefront-search-page .storefront-search-form {
-    display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(10rem,auto);gap:1rem;align-items:end;
+    display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.6rem;align-items:end;
 }
 .storefront-search-page .storefront-search-field {min-width:0}
-.storefront-search-page .storefront-search-field--query {grid-column:1/-1}
+.storefront-search-page .storefront-search-field--query {grid-column:1;grid-row:1}
+.storefront-search-page .storefront-search-submit {grid-column:2;grid-row:1}
+.storefront-search-page .storefront-search-options{grid-column:1/-1;min-width:0;border-top:1px solid var(--lc-border)}
+.storefront-search-page .storefront-search-options summary{min-height:44px;align-content:center;font-weight:700;cursor:pointer;color:var(--lc-text);overflow-wrap:anywhere}
+.storefront-search-page .storefront-search-options__grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem;padding-block:.25rem .65rem}
 .storefront-search-page .storefront-search-form .form-label {
     display:block;color:var(--lc-text);font-size:.86rem;font-weight:700;margin-block-end:.45rem;
 }
@@ -151,12 +158,21 @@
     background:var(--lc-primary-dark);color:var(--lc-btn-text);border-color:var(--lc-primary-dark);
 }
 @media(max-width:767.98px) {
-    .storefront-search-page .storefront-search-heading {align-items:flex-start;flex-direction:column;gap:.5rem;margin-block-end:1rem}
-    .storefront-search-page .storefront-search-form {grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}
-    .storefront-search-page .storefront-search-field--sort,
-    .storefront-search-page .storefront-search-submit {grid-column:1/-1}
-    .storefront-search-page .storefront-search-filters {margin-block-end:1.5rem}
-    .storefront-search-page .storefront-search-summary {align-items:flex-start;flex-direction:column}
+    .storefront-search-page .storefront-search-heading {align-items:center;gap:.5rem;margin-block-end:.65rem}
+    .storefront-search-page .storefront-search-home {font-size:.8rem}
+    .storefront-search-page .storefront-search-form {grid-template-columns:minmax(0,1fr) auto;gap:.5rem}
+    .storefront-search-page .storefront-search-options__grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+    .storefront-search-page .storefront-search-field--sort {grid-column:1/-1}
+    .storefront-search-page .storefront-search-filters {padding:.65rem;margin-block-end:.65rem}
+    .storefront-search-page .storefront-search-summary {gap:.4rem;padding-block-end:.6rem}
+    .storefront-search-page .storefront-search-submit .btn{padding:.5rem;font-size:.75rem}
+    .storefront-search-page .storefront-search-form .storefront-search-input{min-height:48px;padding-inline-start:1.8rem}
+    .storefront-search-page .storefront-search-icon{inset-inline-start:.55rem}
+    .storefront-search-page [data-live-results] > .row{--bs-gutter-x:.6rem;--bs-gutter-y:.75rem}
+    .storefront-search-page .storefront-search-heading h1{margin:.25rem 0}
+}
+@media(min-width:360px) and (max-width:575.98px){
+    .storefront-search-page .flowra-search-product{width:50%}
 }
 @media(prefers-reduced-motion:reduce) {
     .storefront-search-page .commerce-product-card-v4,
