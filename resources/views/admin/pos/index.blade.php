@@ -16,7 +16,7 @@
     @container (min-width: 920px) { .pos-shell { grid-template-columns:minmax(0,1.45fr) minmax(320px,.85fr); } .pos-checkout-sticky { position:sticky; top:1rem; } }
     @container (max-width: 919px) { .pos-checkout-sticky { position:static; } }
     @container (max-width: 1100px) { .pos-cart-line { grid-template-columns:repeat(2,minmax(0,1fr)) !important; } .pos-cart-line__item { grid-column:1/-1; } .pos-discount-form { grid-template-columns:1fr !important; } }
-    @media (max-width: 575.98px) { .pos-task-total { flex-basis:100%; margin-inline-start:0; } .pos-taskbar .btn { flex:1 1 auto; } }
+    @media (max-width: 575.98px) { .pos-taskbar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:.5rem; gap:.35rem; } .pos-task-total { grid-column:1/-1; margin-inline-start:0; text-align:end; } .pos-taskbar .btn { min-width:0; justify-content:center; white-space:normal; font-size:.85rem; padding:.4rem; } .pos-shift-panel > summary { padding:.6rem .75rem; } }
     .pos-checkout-sticky { align-self:start; }
     .pos-scan-field { min-height: 3.35rem; font-size: 1.05rem; }
     .pos-cart-line { display: grid; grid-template-columns: minmax(0, 1.5fr) 110px 120px 105px 44px; gap: .8rem; align-items: center; padding: 1rem 0; border-bottom: 1px solid var(--admin-border); }
@@ -638,7 +638,14 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const shiftPanel = document.querySelector('[data-pos-shift-panel]');
     document.querySelector('[data-pos-shift-link]')?.addEventListener('click', () => { if (shiftPanel) shiftPanel.open = true; });
-    document.querySelector('[data-pos-scan-link]')?.addEventListener('click', () => { barcodeInput?.focus({preventScroll:true}); barcodeInput?.select(); });
+    document.querySelector('[data-pos-scan-link]')?.addEventListener('click', (event) => {
+        if (!barcodeInput) return;
+        // The anchor's default fragment navigation can override the input focus.
+        event.preventDefault();
+        document.getElementById('pos-scan')?.scrollIntoView({block:'start'});
+        barcodeInput.focus({preventScroll:true});
+        barcodeInput.select();
+    });
     // Keep HID scanning ready on desktop without opening mobile keyboards or scrolling past errors.
     if (barcodeInput && window.matchMedia('(pointer:fine)').matches && !document.querySelector('.is-invalid, .alert-danger, .alert-warning')) {
         barcodeInput.focus({preventScroll:true});
