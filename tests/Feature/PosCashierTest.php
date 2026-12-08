@@ -2024,6 +2024,46 @@ class PosCashierTest extends TestCase
         $this->get(route('admin.pos.index'))->assertForbidden();
     }
 
+    public function test_integrated_sales_channel_order_ledger_and_authorized_pos_linkage(): void
+    {
+        $admin = $this->createSuperAdmin();
+        $product = $this->product('Synthetic Linked Item', '6224000000880', 5, false, 20, 8);
+        $cart = app(PosService::class)->cartFor($admin);
+        $this->actingAs($admin)->withSession(['locale'=>'en']);
+        $this->post(route('admin.pos.scan',$cart),['barcode'=>$product->barcode])->assertSessionHas('success');
+        $this->post(route('admin.pos.checkout',$cart),['payment_method'=>Order::PAYMENT_METHOD_POS_CARD])->assertSessionHas('success');
+        $pos = Order::where('sales_channel',Order::SALES_CHANNEL_POS)->firstOrFail();
+        $online = Order::query()->create([
+            'sales_channel'=>Order::SALES_CHANNEL_STOREFRONT,'order_number'=>'SYNTHETIC-WEB-LEDGER',
+            'status'=>Order::STATUS_PENDING,'payment_status'=>Order::PAYMENT_STATUS_UNPAID,
+            'payment_method'=>Order::PAYMENT_METHOD_COD,'grand_total'=>25,'currency'=>'EGP',
+            'customer_name'=>'Synthetic web customer','placed_at'=>now(),
+        ]);
+        $ledger = route('admin.orders.index',['sales_channel'=>'pos']);
+        $this->get($ledger)->assertOk()->assertSee($pos->order_number)->assertDontSee($online->order_number)
+            ->assertSee('data-order-sales-channel="pos"',false)->assertSee('data-order-global-metrics',false);
+        $this->get(route('admin.orders.index',['sales_channel'=>'storefront']))->assertOk()
+            ->assertSee($online->order_number)->assertDontSee($pos->order_number);
+        $this->get(route('admin.orders.index',['sales_channel'=>'invalid']))->assertOk()
+            ->assertSee($online->order_number)->assertSee($pos->order_number);
+        $this->withHeader('X-Live-List','1')->get($ledger)->assertOk()->assertSee($pos->order_number)
+            ->assertDontSee($online->order_number)->assertSee('sales_channel=pos',false);
+        $this->flushHeaders();
+        $this->get(route('admin.orders.show',$pos))->assertOk()->assertSee('data-order-pos-record',false);
+        $this->get(route('admin.orders.show',$online))->assertOk()->assertDontSee('data-order-pos-record',false);
+        $this->get(route('admin.pos.index'))->assertOk()->assertSee('data-pos-orders-ledger',false);
+        $this->assertSame(4,(int)$product->fresh()->quantity);
+        $this->assertSame('20.00',$pos->fresh()->grand_total);
+
+        app(AuthorizationService::class)->syncDefaults();
+        $role=Role::query()->create(['name'=>'Synthetic Ledger Reader','slug'=>'synthetic-ledger-reader','is_system'=>false]);
+        $role->permissions()->sync(\App\Models\Permission::where('slug','orders.view')->pluck('id'));
+        $reader=User::factory()->create(['role_as'=>1]);
+        $reader->roles()->attach($role->id);
+        $this->actingAs($reader)->get(route('admin.orders.show',$pos))->assertOk()->assertDontSee('data-order-pos-record',false);
+        $this->get(route('admin.pos.sales.show',$pos))->assertForbidden();
+    }
+
     private function product(
         string $name,
         string $barcode,
