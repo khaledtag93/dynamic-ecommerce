@@ -38,6 +38,7 @@ class OrderController extends Controller
             'status' => (string) $request->string('status'),
             'payment_status' => (string) $request->string('payment_status'),
             'payment_method' => (string) $request->string('payment_method'),
+            'sales_channel' => in_array((string) $request->string('sales_channel'), [Order::SALES_CHANNEL_POS, Order::SALES_CHANNEL_STOREFRONT], true) ? (string) $request->string('sales_channel') : '',
             'queue' => (string) $request->string('queue'),
             'per_page' => max(12, min(100, (int) $request->integer('per_page', 12))),
             'sort' => (string) $request->string('sort', 'created_at'),
@@ -78,6 +79,7 @@ class OrderController extends Controller
             ->when($filters['status'], fn ($query, $status) => $query->where('status', $status))
             ->when($filters['payment_status'], fn ($query, $paymentStatus) => $query->where('payment_status', $paymentStatus))
             ->when($filters['payment_method'], fn ($query, $paymentMethod) => $query->where('payment_method', $paymentMethod))
+            ->when($filters['sales_channel'], fn ($query, $channel) => $query->where('sales_channel', $channel))
             ->when($filters['queue'] === 'action', fn ($query) => $query->whereIn('status', [Order::STATUS_PENDING, Order::STATUS_PROCESSING]))
             ->when($filters['queue'] === 'unpaid', fn ($query) => $query->whereNotIn('payment_status', [Order::PAYMENT_STATUS_PAID, Order::PAYMENT_STATUS_REFUNDED, Order::PAYMENT_STATUS_PARTIALLY_REFUNDED]))
             ->when($filters['queue'] === 'refunds', fn ($query) => $query->where('refund_total', '>', 0))
