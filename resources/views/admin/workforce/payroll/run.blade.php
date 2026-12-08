@@ -20,6 +20,11 @@
         <a href="{{ route('admin.workforce.payroll.index') }}" class="btn btn-light border btn-text-icon"><i class="mdi mdi-arrow-left"></i><span>{{ __('Back to payroll') }}</span></a>
 
         @if(auth()->user()?->hasPermission('workforce.payroll.manage') && $payrollRun->isDraft())
+            <form method="POST" action="{{ route('admin.workforce.payroll.runs.refresh', $payrollRun) }}" data-confirm-message="{{ __('Refresh payroll inputs? Compatible adjustments will be preserved.') }}" data-submit-loading>
+                @csrf
+                @method('PATCH')
+                <button class="btn btn-outline-primary btn-text-icon"><i class="mdi mdi-refresh"></i><span>{{ __('Refresh draft') }}</span></button>
+            </form>
             <form method="POST" action="{{ route('admin.workforce.payroll.runs.approve', $payrollRun) }}" data-confirm-message="{{ __('Approve this payroll run? Entries and adjustments will become immutable.') }}" data-submit-loading>
                 @csrf
                 @method('PATCH')
