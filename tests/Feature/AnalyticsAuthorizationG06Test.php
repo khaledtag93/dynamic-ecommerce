@@ -135,7 +135,7 @@ class AnalyticsAuthorizationG06Test extends TestCase
         }
     }
 
-    public function test_denied_requests_do_not_build_reports_and_revocation_blocks_warm_cache(): void
+    public function test_denied_requests_do_not_build_reports(): void
     {
         app(AuthorizationService::class)->syncDefaults();
         $product = $this->product();
@@ -150,17 +150,32 @@ class AnalyticsAuthorizationG06Test extends TestCase
         Cache::forget($offerKey);
         Cache::forget($productKey);
         $cashier = $this->staff('cashier');
-        $dashboard = app(AnalyticsDashboardService::class);
-        $growth = app(GrowthAutomationService::class);
         $this->mock(AnalyticsDashboardService::class, function ($mock) {
-            $mock->shouldNotReceive('buildSnapshot');
-            $mock->shouldNotReceive('buildProductDrilldown');
+            $mock->shouldNotReceive('buildSnapshot')->andThrow(new \LogicException('Denied report attempted to build'));
+            $mock->shouldNotReceive('buildProductDrilldown')->andThrow(new \LogicException('Denied product report attempted to build'));
         });
-        $this->mock(GrowthAutomationService::class, fn ($mock) => $mock->shouldNotReceive('buildSnapshot'));
+        $this->mock(GrowthAutomationService::class, fn ($mock) => $mock->shouldNotReceive('buildSnapshot')->andThrow(new \LogicException('Denied growth report attempted to build')));
         foreach ($urls as $url) $this->actingAs($cashier)->get($url)->assertForbidden();
         foreach ([$key, $growthKey, $offerKey, $productKey] as $cacheKey) $this->assertFalse(Cache::has($cacheKey));
-        $this->app->instance(AnalyticsDashboardService::class, $dashboard);
-        $this->app->instance(GrowthAutomationService::class, $growth);
+    }
+
+    public function test_real_report_cache_isolated_and_revocation_blocks_warm_cache(): void
+    {
+        app(AuthorizationService::class)->syncDefaults();
+        $product = $this->product();
+        $urls = $this->urls($product);
+        $date = now()->format('Ymd');
+        $key = "admin.analytics.v2.revenue.snapshot.today.$date.$date";
+        $growthKey = "admin.analytics.v2.growth.snapshot.today.$date.$date";
+        $offerKey = "admin.analytics.v2.revenue.offers.today.$date.$date";
+        $productKey = "admin.analytics.v2.revenue.product.today.{$product->id}.$date.$date";
+        Cache::forget($key);
+        Cache::forget($growthKey);
+        Cache::forget($offerKey);
+        Cache::forget($productKey);
+        // This test uses only real services in a fresh application lifecycle.
+        // Never rebind service mocks after Laravel has cached route controllers.
+        $cashier = $this->staff('cashier');
         $viewer = $this->customStaff(['analytics.revenue.view']);
         Cache::put("admin.analytics.snapshot.today.$date.$date", ['obsolete_marker' => 'G06-OLD'], 300);
         $revenueResponse = $this->actingAs($viewer)->get($urls[0])->assertOk()->assertDontSee('G06-OLD');
