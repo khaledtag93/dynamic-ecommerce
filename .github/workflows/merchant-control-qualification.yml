@@ -1,0 +1,221 @@
+name: Combined protected historical recovery and sanitized upgrade
+
+on:
+  push:
+    branches:
+      - qa/combined-recovery-upgrade-f2de5dc
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: dynamic_test
+          MYSQL_ROOT_PASSWORD: g08-disposable-test
+          MYSQL_ROOT_HOST: "%"
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pg08-disposable-test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact source and runner prerequisites
+        run: |
+          test "$(git rev-parse HEAD^)" = 'f2de5dc4b45d42309152cb09fa755eb71021f07b'
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/merchant-control-qualification.yml'
+          git diff --check HEAD^ HEAD
+          command -v mysql
+          command -v mysqldump
+          git archive HEAD^ > /tmp/candidate-source.tar
+          sha256sum /tmp/candidate-source.tar
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: mbstring, dom, xml, xmlwriter, pdo_mysql, bcmath, intl, curl, zip
+          coverage: none
+          tools: composer:v2
+      - name: Prepare locked dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress --no-scripts --no-plugins
+      - uses: actions/checkout@v4
+        with:
+          ref: '461eb103aca28ff12e3f2a7f9c7093fad49ece84'
+          path: historical-baseline
+          persist-credentials: false
+      - name: Upgrade synthetic historical application data in isolated MySQL
+        env:
+          DB_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          set -euo pipefail
+          test ! -e .env
+          test ! -e bootstrap/cache/config.php
+          DB_IP="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$DB_CONTAINER")"
+          [[ "$DB_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(git -C historical-baseline rev-parse HEAD)" = '${baseline}'
+          cmp composer.lock historical-baseline/composer.lock
+          cmp package-lock.json historical-baseline/package-lock.json
+          git -C historical-baseline archive HEAD > /tmp/recovery-source.tar
+          sudo useradd --system --create-home --shell /bin/bash flowrarestore
+          uid="$(id -u flowrarestore)"
+          sudo iptables -I OUTPUT 1 -m owner --uid-owner "$uid" -j REJECT
+          sudo iptables -I OUTPUT 1 -m owner --uid-owner "$uid" -p tcp -d "$DB_IP" --dport 3306 -j ACCEPT
+          sudo iptables -I OUTPUT 1 -m owner --uid-owner "$uid" -o lo -j ACCEPT
+          sudo ip6tables -I OUTPUT 1 -m owner --uid-owner "$uid" -j REJECT
+          if sudo -u flowrarestore timeout 3 bash -c 'exec 3<>/dev/tcp/192.0.2.1/443'; then exit 1; fi
+          echo RESTORE_NETWORK_GUARD=PASS
+          app=/tmp/flowra-restore-app
+          sudo install -d -o flowrarestore -g flowrarestore "$app"
+          sudo install -d -m 700 -o flowrarestore -g flowrarestore /tmp/flowra-restore-private
+          test "$(stat -c %a /tmp/flowra-restore-private)" = 700
+          echo PRIVATE_RECOVERY_PARENT_MODE=700
+          docker exec -e MYSQL_PWD=g08-disposable-test "$DB_CONTAINER" mysql -uroot -e 'CREATE DATABASE dynamic_restore_test CHARACTER SET utf8mb4'
+          sudo rsync -a --exclude=.git --exclude=historical-baseline --chown=flowrarestore:flowrarestore ./ "$app/"
+          old=/tmp/flowra-restore-baseline
+          sudo install -d -o flowrarestore -g flowrarestore "$old"
+          sudo rsync -a --exclude=.git --chown=flowrarestore:flowrarestore historical-baseline/ "$old/"
+          sudo rsync -a --chown=flowrarestore:flowrarestore vendor/ "$old/vendor/"
+          sudo install -d -o flowrarestore -g flowrarestore "$old/ops/qa"
+          sudo install -o flowrarestore -g flowrarestore -m 0600 ops/qa/RecoverySchema.php "$old/ops/qa/RecoverySchema.php"
+          sudo install -o flowrarestore -g flowrarestore -m 0600 /tmp/recovery-source.tar /tmp/flowra-restore-private/recovery-source.tar
+          cat > /tmp/restore-fixture.php <<'PHP'
+          <?php
+          use App\Models\User;
+          use App\Models\Role;
+          use App\Models\EmployeeProfile;
+          use App\Models\EmployeeCompensation;
+          use App\Models\EmployeeAttendanceSession;
+          use App\Models\PayrollRun;
+          use App\Models\ImportJob;
+          use App\Services\Auth\AuthorizationService;
+          use App\Services\Workforce\PayrollService;
+          require __DIR__.'/vendor/autoload.php';
+          $app=require __DIR__.'/bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          $expected=$argv[1]??'';
+          if(!in_array($expected,['dynamic_test','dynamic_restore_test'],true)||app()->environment()!=='testing'||DB::selectOne('SELECT DATABASE() AS db')->db!==$expected)throw new RuntimeException('Wrong isolated DB');
+          if(($argv[2]??'')==='seed'){
+              if($expected!=='dynamic_test')throw new RuntimeException('Wrong seed target');
+              config(['workforce.timezone'=>'UTC']);
+              app(AuthorizationService::class)->syncDefaults();
+              $finance=User::factory()->create(['role_as'=>1,'email'=>'restore-finance@example.test']);
+              $finance->roles()->attach(Role::where('slug','finance_manager')->firstOrFail()->id);
+              $worker=User::factory()->create(['role_as'=>1,'email'=>'restore-worker@example.test']);
+              $worker->roles()->attach(Role::where('slug','cashier')->firstOrFail()->id);
+              $emp=EmployeeProfile::create(['user_id'=>$worker->id,'employee_code'=>'SYNTH-RESTORE','employment_type'=>'full_time','status'=>'active','hire_date'=>'2026-01-01']);
+              EmployeeCompensation::create(['employee_profile_id'=>$emp->id,'pay_basis'=>'hourly','base_rate'=>60,'currency'=>'EGP','effective_from'=>'2026-01-01']);
+              EmployeeAttendanceSession::create(['employee_profile_id'=>$emp->id,'clock_in_at'=>'2026-10-20 09:00:00','clock_out_at'=>'2026-10-20 10:30:00','source'=>'admin']);
+              $service=app(PayrollService::class);
+              $period=$service->createPeriod(['name'=>'Synthetic restore period','starts_on'=>'2026-10-20','ends_on'=>'2026-10-21'],$finance);
+              $run=$service->generateRun($period,$finance);
+              $service->approveRun($run,$finance);
+              $service->markPaid($run->fresh(),$finance);
+              ImportJob::create(['type'=>'products','file_name'=>'synthetic.csv','status'=>'draft','column_mapping'=>['name'=>'Product Name'],'meta'=>['future_ready'=>true]]);
+          }
+          $run=PayrollRun::query()->sole();
+          $entry=$run->entries()->sole();
+          $draft=ImportJob::query()->sole();
+          if($run->status!=='paid'||$entry->net_pay!=='90.00'||$entry->net_work_minutes!==90||$draft->status!=='draft'||(int)$draft->rows_processed!==0)throw new RuntimeException('Business reconciliation mismatch');
+          require __DIR__.'/ops/qa/RecoverySchema.php';
+          DB::statement('SET SESSION information_schema_stats_expiry=0');
+          $catalog=RecoverySchema::capture(DB::connection());
+          $tables=DB::select('SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE="BASE TABLE" ORDER BY TABLE_NAME');
+          $manifest=[];
+          foreach($tables as $t){
+              $name=$t->name;
+              if(!preg_match('/^[a-zA-Z0-9_]+$/',$name))throw new RuntimeException('Unsafe table name');
+              $ddl=(array)DB::selectOne('SHOW CREATE TABLE `'.$name.'`');
+              $rows=DB::table($name)->get()->map(fn($row)=>json_encode((array)$row,JSON_THROW_ON_ERROR|JSON_PRESERVE_ZERO_FRACTION))->all();
+              sort($rows,SORT_STRING);
+              $raw=array_values($ddl)[1];
+              $cols=array_values(array_filter($catalog['columns'],fn($c)=>$c['TABLE_NAME']===$name));
+              $manifest[$name]=['schema'=>hash('sha256',$raw),'canonical'=>hash('sha256',RecoverySchema::canonicalDdl($raw,$cols)),'ddl'=>$raw,'rows'=>count($rows),'data'=>hash('sha256',json_encode($rows,JSON_THROW_ON_ERROR))];
+          }
+          if(count($manifest)<80)throw new RuntimeException('Incomplete schema');
+          echo json_encode(['catalog'=>$catalog,'tables'=>$manifest,'payroll_net'=>$entry->net_pay,'minutes'=>$entry->net_work_minutes,'draft_processed'=>(int)$draft->rows_processed],JSON_THROW_ON_ERROR)."\n";
+          PHP
+          sudo install -o flowrarestore -g flowrarestore -m 0600 /tmp/restore-fixture.php "$app/restore-fixture.php"
+          sudo install -o flowrarestore -g flowrarestore -m 0600 /tmp/restore-fixture.php "$old/restore-fixture.php"
+          sudo -u flowrarestore sh -c 'printf "APP_ENV=testing\n" > /tmp/flowra-restore-app/.env; printf "APP_ENV=testing\n" > /tmp/flowra-restore-baseline/.env'
+          key="$(php -r 'echo "base64:".base64_encode(random_bytes(32));')"
+          sudo -u flowrarestore env -i PATH="$PATH" HOME=/home/flowrarestore \
+            APP_ENV=testing APP_DEBUG=false APP_URL=http://127.0.0.1:8000 FORCE_HTTPS=false APP_KEY="$key" \
+            DB_CONNECTION=mysql DB_HOST="$DB_IP" DB_PORT=3306 DB_DATABASE=dynamic_test \
+            DB_USERNAME=root DB_PASSWORD=g08-disposable-test CACHE_DRIVER=array CACHE_STORE=array SESSION_DRIVER=file \
+            QUEUE_CONNECTION=sync MAIL_MAILER=array FILESYSTEM_DISK=local LOCAL_SAFE_BOOT=false \
+            ALLOW_DEPLOY_CENTER=false OUTBOUND_LIVE_EMAIL_ENABLED=false OUTBOUND_LIVE_WHATSAPP_ENABLED=false \
+            QAS_MAILTRAP_ENABLED=false PAYMOB_API_KEY= PAYMOB_HMAC_SECRET= PAYMOB_INTEGRATION_ID= PAYMOB_IFRAME_ID= \
+            bash -c '
+            set -euo pipefail
+            umask 077
+            private=/tmp/flowra-restore-private
+            started=$(date +%s)
+            cd /tmp/flowra-restore-baseline
+            php artisan package:discover --ansi
+            php artisan migrate:fresh --force
+            php restore-fixture.php dynamic_test seed > "$private/baseline.json"
+            php restore-fixture.php dynamic_test > "$private/baseline-before.json"
+            cmp "$private/baseline.json" "$private/baseline-before.json"
+            echo HISTORICAL_BOOT_AND_SEED=PASS
+            cd /tmp/flowra-restore-app
+            php artisan package:discover --ansi
+            mkdir -m 700 "$private/bundle" "$private/bundle/code" "$private/bundle/config" "$private/bundle/media"
+            install -m 600 "$private/recovery-source.tar" "$private/bundle/code/source.tar"
+            install -m 600 /tmp/flowra-restore-baseline/.env "$private/bundle/config/.env"
+            printf "synthetic historical media" > "$private/bundle/media/item.bin"
+            php artisan database:snapshot "$private/bundle/database.sql"
+            python3 ops/recovery_bundle.py seal "$private/bundle" 461eb103aca28ff12e3f2a7f9c7093fad49ece84
+            python3 ops/recovery_bundle.py restore "$private/bundle" 461eb103aca28ff12e3f2a7f9c7093fad49ece84 --target "$private/recovered"
+            cmp "$private/recovered/code/source.tar" "$private/recovery-source.tar"
+            echo EXACT_RECOVERY_SOURCE_ARCHIVE=PASS
+            php artisan migrate --force
+            php artisan view:cache
+            php artisan view:clear
+            php restore-fixture.php dynamic_test > "$private/candidate.json"
+            cmp "$private/baseline-before.json" "$private/candidate.json"
+            php -r '"'"'$m=json_decode(file_get_contents("/tmp/flowra-restore-private/candidate.json"),true,512,JSON_THROW_ON_ERROR);echo "UPGRADE_RECONCILIATION=PASS tables=".count($m["tables"])." payroll_net=".$m["payroll_net"]." minutes=".$m["minutes"]." draft_processed=".$m["draft_processed"]."\n";'"'"'
+            echo SANITIZED_UPGRADE_QUALIFICATION=PASS
+            cp "$private/baseline-before.json" "$private/source.json"
+            cp "$private/candidate.json" "$private/source-after.json"
+            export MYSQL_PWD="$DB_PASSWORD"
+            test "$(mysql --protocol=TCP --host="$DB_HOST" --port="$DB_PORT" --user=root --database=dynamic_restore_test -N -e "SELECT DATABASE()")" = dynamic_restore_test
+            test "$(mysql --protocol=TCP --host="$DB_HOST" --port="$DB_PORT" --user=root --database=dynamic_restore_test -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()")" = 0
+            mysql --protocol=TCP --host="$DB_HOST" --port="$DB_PORT" --user=root --database=dynamic_restore_test < "$private/recovered/database.sql"
+            DB_DATABASE=dynamic_restore_test php restore-fixture.php dynamic_restore_test > "$private/restored.json"
+            php -r '"'"'
+            $root="/tmp/flowra-restore-private/";
+            $a=json_decode(file_get_contents($root."source.json"),true,512,JSON_THROW_ON_ERROR);
+            $b=json_decode(file_get_contents($root."restored.json"),true,512,JSON_THROW_ON_ERROR);
+            $c=json_decode(file_get_contents($root."source-after.json"),true,512,JSON_THROW_ON_ERROR);
+            $raw=$schema=$rows=$missing=$catalog=0;
+            foreach(array_unique(array_merge(array_keys($a["tables"]),array_keys($b["tables"]))) as $t){
+                $x=$a["tables"][$t]??null;$y=$b["tables"][$t]??null;
+                if(!$x||!$y){$missing++;echo "MISSING_TABLE ".$t."\n";continue;}
+                if($x["rows"]!==$y["rows"]||$x["data"]!==$y["data"]){$rows++;echo "ROW_MISMATCH ".$t."\n";}
+                if($x["schema"]!==$y["schema"])$raw++;
+                if($x["canonical"]!==$y["canonical"]){$schema++;echo "CANONICAL_DDL_MISMATCH ".$t."\n";foreach(array_diff(explode("\n",$x["ddl"]),explode("\n",$y["ddl"])) as $v)echo "SOURCE_ONLY ".$v."\n";foreach(array_diff(explode("\n",$y["ddl"]),explode("\n",$x["ddl"])) as $v)echo "RESTORE_ONLY ".$v."\n";}
+            }
+            foreach($a["catalog"] as $k=>$v){if($v!==($b["catalog"][$k]??null)){$catalog++;echo "CATALOG_MISMATCH ".$k."\n";$left=array_map("json_encode",$v);$right=array_map("json_encode",$b["catalog"][$k]??[]);foreach(array_slice(array_diff($left,$right),0,4) as $line)echo "SOURCE_CATALOG_ONLY ".$line."\n";foreach(array_slice(array_diff($right,$left),0,4) as $line)echo "RESTORED_CATALOG_ONLY ".$line."\n";}}
+            $unchanged=$a===$c;
+            echo "RESTORE_SEMANTIC tables=".count($a["tables"])." raw_ddl_diff=".$raw." canonical_ddl_diff=".$schema." catalog_diff=".$catalog." row_diff=".$rows." missing=".$missing." source_unchanged=".($unchanged?"yes":"no")."\n";
+            if($schema||$catalog||$rows||$missing||!$unchanged||$a["payroll_net"]!==$b["payroll_net"]||$a["minutes"]!==$b["minutes"]||$a["draft_processed"]!==$b["draft_processed"])exit(1);
+            '"'"'
+            php -r '"'"'$m=json_decode(file_get_contents("/tmp/flowra-restore-private/restored.json"),true,512,JSON_THROW_ON_ERROR);echo "RESTORE_RECONCILIATION=PASS tables=".count($m["tables"])." payroll_net=".$m["payroll_net"]." minutes=".$m["minutes"]." draft_processed=".$m["draft_processed"]."\n";'"'"'
+            echo "SYNTHETIC_RECOVERY_ELAPSED_SECONDS=$(( $(date +%s)-started ))"
+            # Actual negative control on the separate disposable restore DB only.
+            mysql --protocol=TCP --host="$DB_HOST" --port="$DB_PORT" --user=root --database=dynamic_restore_test -e "ALTER TABLE import_jobs MODIFY file_name VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL; CREATE INDEX qa_restore_probe ON import_jobs(type); UPDATE import_jobs SET file_name=CONCAT(file_name, CHAR(120))"
+            DB_DATABASE=dynamic_restore_test php restore-fixture.php dynamic_restore_test > "$private/negative.json"
+            php -r '"'"'$a=json_decode(file_get_contents("/tmp/flowra-restore-private/restored.json"),true);$b=json_decode(file_get_contents("/tmp/flowra-restore-private/negative.json"),true);if($a["catalog"]["columns"]===$b["catalog"]["columns"]||$a["catalog"]["indexes"]===$b["catalog"]["indexes"]||$a["tables"]["import_jobs"]["canonical"]===$b["tables"]["import_jobs"]["canonical"]||$a["tables"]["import_jobs"]["data"]===$b["tables"]["import_jobs"]["data"])exit(1);echo "RESTORE_NEGATIVE_CONTROL=PASS collation,index,row\n";'"'"'
+            rm -f "$private/bundle/database.sql" "$private/recovered/database.sql"
+            echo RESTORE_SOURCE_UNCHANGED=PASS
+            echo RESTORE_QUALIFICATION=PASS
+          '
+
