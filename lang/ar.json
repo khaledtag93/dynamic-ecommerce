@@ -6323,5 +6323,7 @@
     "Recent heartbeat": "إشارة تشغيل حديثة",
     "Missing or invalid heartbeat": "إشارة التشغيل مفقودة أو غير صالحة",
     "Queue configuration and heartbeat evidence do not prove that a provider delivered a message.": "إعداد الطابور وإشارات التشغيل لا يثبتان وصول الرسالة من المزود.",
-    "No delivery evidence": "لا توجد أدلة إرسال"
+    "No delivery evidence": "لا توجد أدلة إرسال",
+    "More filters": "المزيد من عوامل التصفية",
+    "Support cases": "حالات الدعم"
 }

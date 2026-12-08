@@ -1,6 +1,6 @@
 <div data-live-results>
     <div class="admin-card">
-        <div class="table-responsive admin-table-wrap">
+        <div class="table-responsive admin-table-wrap" role="region" tabindex="0" aria-label="{{ __('Support cases') }}">
             <table class="table admin-table align-middle mb-0">
                 <thead>
                     <tr>
