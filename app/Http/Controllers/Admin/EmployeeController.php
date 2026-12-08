@@ -33,6 +33,7 @@ class EmployeeController extends Controller
             'status' => array_key_exists($status, EmployeeProfile::statusOptions()) ? $status : '',
             'employment_type' => array_key_exists($employmentType, EmployeeProfile::employmentTypeOptions()) ? $employmentType : '',
             'department' => trim((string) $request->string('department')),
+            'attendance' => in_array((string) $request->string('attendance'), ['in','out'], true) ? (string) $request->string('attendance') : '',
             'per_page' => max(15, min(100, (int) $request->integer('per_page', 15))),
         ];
 
@@ -53,6 +54,8 @@ class EmployeeController extends Controller
             ->when($filters['status'], fn ($query, $value) => $query->where('status', $value))
             ->when($filters['employment_type'], fn ($query, $value) => $query->where('employment_type', $value))
             ->when($filters['department'], fn ($query, $value) => $query->where('department', $value))
+            ->when($filters['attendance'] === 'in', fn ($query) => $query->whereHas('openAttendanceSession'))
+            ->when($filters['attendance'] === 'out', fn ($query) => $query->whereDoesntHave('openAttendanceSession'))
             ->orderByRaw("CASE WHEN status = 'active' THEN 0 WHEN status = 'on_leave' THEN 1 ELSE 2 END")
             ->orderBy('employee_code')
             ->paginate($filters['per_page'])
