@@ -33,7 +33,13 @@ class OrderController extends Controller
         $escapedSearch = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search);
         $like = '%' . $escapedSearch . '%';
 
+        if ($request->filled('customer_id')) {
+            abort_unless($request->user()->hasPermission('customers.manage'), 403);
+            $request->validate(['customer_id' => ['required', 'integer', 'min:1']]);
+        }
+
         $filters = [
+            'customer_id' => $request->filled('customer_id') ? $request->integer('customer_id') : null,
             'search' => $search,
             'status' => (string) $request->string('status'),
             'payment_status' => (string) $request->string('payment_status'),
@@ -79,6 +85,7 @@ class OrderController extends Controller
             ->when($filters['status'], fn ($query, $status) => $query->where('status', $status))
             ->when($filters['payment_status'], fn ($query, $paymentStatus) => $query->where('payment_status', $paymentStatus))
             ->when($filters['payment_method'], fn ($query, $paymentMethod) => $query->where('payment_method', $paymentMethod))
+            ->when($filters['customer_id'], fn ($query, $customerId) => $query->where('user_id', $customerId))
             ->when($filters['sales_channel'], fn ($query, $channel) => $query->where('sales_channel', $channel))
             ->when($filters['queue'] === 'action', fn ($query) => $query->whereIn('status', [Order::STATUS_PENDING, Order::STATUS_PROCESSING]))
             ->when($filters['queue'] === 'unpaid', fn ($query) => $query->whereNotIn('payment_status', [Order::PAYMENT_STATUS_PAID, Order::PAYMENT_STATUS_REFUNDED, Order::PAYMENT_STATUS_PARTIALLY_REFUNDED]))
