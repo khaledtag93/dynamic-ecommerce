@@ -1944,6 +1944,49 @@ class PosCashierTest extends TestCase
         $this->assertSame(1, (int) $product->fresh()->quantity);
     }
 
+    public function test_task_first_workspace_integrated_counter_lifecycle(): void
+    {
+        $admin = $this->createSuperAdmin();
+        $product = $this->product('Synthetic Counter Item', '6224000000876', 5, false, 20, 8);
+        $this->actingAs($admin)->withSession(['locale'=>'en']);
+        $cart = app(PosService::class)->cartFor($admin);
+
+        $this->get(route('admin.pos.index'))->assertOk()
+            ->assertSee('data-pos-taskbar', false)
+            ->assertSee('id="pos-shift"', false)
+            ->assertSee('data-pos-scan-link', false)
+            ->assertSee('href="#pos-checkout"', false);
+        $this->post(route('admin.pos.shifts.open'), ['opening_cash'=>100])->assertSessionHas('success');
+        $this->post(route('admin.pos.scan', $cart), ['barcode'=>$product->barcode])->assertSessionHas('success');
+        $this->post(route('admin.pos.catalog.add', [$cart, $product]))->assertSessionHas('success');
+        $this->patch(route('admin.pos.discount.update', $cart), [
+            'discount_type'=>PosService::DISCOUNT_TYPE_FIXED,'discount_value'=>10,'discount_reason'=>'Synthetic counter test',
+        ])->assertSessionHas('success');
+        $this->post(route('admin.pos.hold', $cart), ['hold_label'=>'Synthetic pause'])->assertSessionHas('success');
+        $this->get(route('admin.pos.index'))->assertOk()->assertSeeInOrder(['id="pos-checkout"', 'id="pos-held"'], false);
+        $this->assertSame(5, (int) $product->fresh()->quantity);
+        $this->post(route('admin.pos.resume', $cart))->assertSessionHas('success');
+        $this->get(route('admin.pos.index'))->assertOk()->assertSee('data-pos-server-total>EGP 30.00', false);
+        $this->post(route('admin.pos.checkout', $cart), [
+            'payment_method'=>Order::PAYMENT_METHOD_POS_CASH,'cash_received'=>40,
+        ])->assertSessionHas('success');
+        $order = Order::where('sales_channel', Order::SALES_CHANNEL_POS)->firstOrFail();
+        $this->assertSame('30.00', $order->grand_total);
+        $this->assertSame(10.0, (float) data_get($order->meta,'pos.change_due'));
+        $this->assertSame(3, (int) $product->fresh()->quantity);
+        $this->get(route('admin.pos.sales.show', $order))->assertOk();
+        $this->get(route('admin.pos.index'))->assertOk()->assertSeeInOrder(['id="pos-checkout"', 'id="pos-recent"'], false);
+        $this->post(route('admin.pos.sales.return', $order), [
+            'items'=>[$order->items()->firstOrFail()->id=>1],
+            'reason'=>'Synthetic counter return','pos_return_idempotency_key'=>(string) Str::uuid(),
+        ])->assertSessionHas('success');
+        $this->assertSame(4, (int) $product->fresh()->quantity);
+        $this->assertDatabaseHas('order_refunds', ['order_id'=>$order->id,'amount'=>15]);
+        $shift = PosCashShift::where('cashier_user_id',$admin->id)->whereNull('closed_at')->firstOrFail();
+        $this->post(route('admin.pos.shifts.close',$shift), ['closing_cash_counted'=>115])->assertSessionHas('success');
+        $this->assertSame(0.0, (float) $shift->fresh()->cash_variance);
+    }
+
     private function product(
         string $name,
         string $barcode,
