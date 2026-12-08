@@ -5568,5 +5568,6 @@
     "Operational module access": "Operational module access",
     "These are existing entry points allowed by your role. Access does not establish commercial entitlement, activation or provider readiness.": "These are existing entry points allowed by your role. Access does not establish commercial entitlement, activation or provider readiness.",
     "Sales channel": "Sales channel",
-    "Delivery operations exclude completed counter sales. Storefront pickup remains included.": "Delivery operations exclude completed counter sales. Storefront pickup remains included."
+    "Delivery operations exclude completed counter sales. Storefront pickup remains included.": "Delivery operations exclude completed counter sales. Storefront pickup remains included.",
+    "Attendance and cash shifts are separate records. Closing one does not close the other.": "Attendance and cash shifts are separate records. Closing one does not close the other."
 }
