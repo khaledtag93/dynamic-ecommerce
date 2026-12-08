@@ -109,6 +109,10 @@
                     <option value="pos" @selected(($filters['sales_channel'] ?? '') === 'pos')>{{ __('Point of Sale') }}</option>
                 </select>
             </div>
+            @if(!empty($filters['customer_id']))
+                <input type="hidden" name="customer_id" value="{{ $filters['customer_id'] }}">
+                <div class="admin-chip" data-customer-order-scope>{{ __('Customer') }} #{{ $filters['customer_id'] }}</div>
+            @endif
             <input type="hidden" name="queue" value="{{ $filters['queue'] }}">
             <div>
                 <label class="form-label fw-semibold" for="orderPerPage">{{ __('Per page') }}</label>
