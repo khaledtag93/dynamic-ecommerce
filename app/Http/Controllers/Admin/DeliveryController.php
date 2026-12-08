@@ -33,7 +33,12 @@ class DeliveryController extends Controller
             'per_page' => max(15, min(100, (int) $request->integer('per_page', 15))),
         ];
 
-        $orders = Order::query()
+        // Counter sales are already handed over at checkout, not delivery work.
+        // Preserve storefront pickup and historical records with an unset channel.
+        $deliveryOrders = Order::query()->where(fn ($query) => $query
+            ->whereNull('sales_channel')->orWhere('sales_channel', '!=', Order::SALES_CHANNEL_POS));
+
+        $orders = (clone $deliveryOrders)
             ->with('user')
             ->when($filters['search'], function ($query) use ($like) {
                 $query->where(function ($inner) use ($like) {
@@ -53,9 +58,9 @@ class DeliveryController extends Controller
             ->withQueryString();
 
         $queueStats = [
-            'action' => Order::whereIn('delivery_status', [Order::DELIVERY_STATUS_PENDING, Order::DELIVERY_STATUS_PREPARING])->count(),
-            'transit' => Order::whereIn('delivery_status', [Order::DELIVERY_STATUS_SHIPPED, Order::DELIVERY_STATUS_OUT_FOR_DELIVERY])->count(),
-            'exceptions' => Order::whereIn('delivery_status', [Order::DELIVERY_STATUS_RETURNED, Order::DELIVERY_STATUS_CANCELLED])->count(),
+            'action' => (clone $deliveryOrders)->whereIn('delivery_status', [Order::DELIVERY_STATUS_PENDING, Order::DELIVERY_STATUS_PREPARING])->count(),
+            'transit' => (clone $deliveryOrders)->whereIn('delivery_status', [Order::DELIVERY_STATUS_SHIPPED, Order::DELIVERY_STATUS_OUT_FOR_DELIVERY])->count(),
+            'exceptions' => (clone $deliveryOrders)->whereIn('delivery_status', [Order::DELIVERY_STATUS_RETURNED, Order::DELIVERY_STATUS_CANCELLED])->count(),
         ];
 
         if ($request->header('X-Live-List') === '1') {
@@ -67,8 +72,8 @@ class DeliveryController extends Controller
         }
 
         $stats = $queueStats + [
-            'total' => Order::count(),
-            'delivered' => Order::where('delivery_status', Order::DELIVERY_STATUS_DELIVERED)->count(),
+            'total' => (clone $deliveryOrders)->count(),
+            'delivered' => (clone $deliveryOrders)->where('delivery_status', Order::DELIVERY_STATUS_DELIVERED)->count(),
         ];
 
         return view('admin.deliveries.index', [
