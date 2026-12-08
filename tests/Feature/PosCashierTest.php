@@ -2064,6 +2064,67 @@ class PosCashierTest extends TestCase
         $this->get(route('admin.pos.sales.show',$pos))->assertForbidden();
     }
 
+    public function test_integrated_counter_finance_customer_stock_and_delivery_scope(): void
+    {
+        $admin = $this->createSuperAdmin();
+        $customer = User::factory()->create(['role_as'=>0,'name'=>'Synthetic linked customer']);
+        $product = $this->product('Synthetic Reconciliation Item','6224000000881',5,false,20,8);
+        $cart = app(PosService::class)->cartFor($admin);
+        $this->actingAs($admin)->withSession(['locale'=>'en']);
+        $this->post(route('admin.pos.shifts.open'),['opening_cash'=>100])->assertSessionHas('success');
+        $this->post(route('admin.pos.customer.attach',[$cart,$customer]))->assertSessionHas('success');
+        $this->post(route('admin.pos.scan',$cart),['barcode'=>$product->barcode])->assertSessionHas('success');
+        $this->post(route('admin.pos.scan',$cart),['barcode'=>$product->barcode])->assertSessionHas('success');
+        $this->post(route('admin.pos.checkout',$cart),['payment_method'=>Order::PAYMENT_METHOD_POS_CASH,'cash_received'=>50])->assertSessionHas('success');
+        $pos = Order::where('sales_channel',Order::SALES_CHANNEL_POS)->firstOrFail();
+        $payment = $pos->payments()->firstOrFail();
+        $online = Order::query()->create([
+            'sales_channel'=>Order::SALES_CHANNEL_STOREFRONT,'order_number'=>'SYNTHETIC-WEB-PICKUP',
+            'status'=>Order::STATUS_PENDING,'payment_status'=>Order::PAYMENT_STATUS_UNPAID,
+            'payment_method'=>Order::PAYMENT_METHOD_COD,'grand_total'=>25,'currency'=>'EGP',
+            'delivery_method'=>Order::DELIVERY_METHOD_PICKUP,'delivery_status'=>Order::DELIVERY_STATUS_PENDING,
+            'customer_name'=>'Synthetic pickup customer','placed_at'=>now(),
+        ]);
+        $online->payments()->create(['method'=>Order::PAYMENT_METHOD_COD,'status'=>Payment::STATUS_PENDING,'amount'=>25,'currency'=>'EGP']);
+        $this->post(route('admin.pos.sales.return',$pos),[
+            'items'=>[$pos->items()->firstOrFail()->id=>1],'reason'=>'Synthetic reconciliation return',
+            'pos_return_idempotency_key'=>(string) Str::uuid(),
+        ])->assertSessionHas('success');
+
+        $this->get(route('admin.payments.index',['sales_channel'=>'pos']))->assertOk()
+            ->assertSee($pos->order_number)->assertDontSee($online->order_number)
+            ->assertSee('data-payment-sales-channel="pos"',false)
+            ->assertViewHas('stats',fn($stats)=>$stats['total']===2 && $stats['captured_by_currency']->firstWhere('currency','EGP')['amount']==='40.00');
+        $this->withHeader('X-Live-List','1')->get(route('admin.payments.index',['sales_channel'=>'storefront']))
+            ->assertOk()->assertSee($online->order_number)->assertDontSee($pos->order_number);
+        $this->flushHeaders();
+        $this->get(route('admin.deliveries.index'))->assertOk()
+            ->assertSee($online->order_number)->assertDontSee($pos->order_number)
+            ->assertViewHas('stats',fn($stats)=>$stats['total']===1 && $stats['delivered']===0 && $stats['action']===1);
+        $this->withHeader('X-Live-List','1')->get(route('admin.deliveries.index',['queue'=>'action']))
+            ->assertOk()->assertSee($online->order_number)->assertDontSee($pos->order_number);
+        $this->flushHeaders();
+        $this->get(route('admin.customers.show',$customer))->assertOk()
+            ->assertViewHas('summary',fn($summary)=>$summary['spend_by_currency']->firstWhere('currency','EGP')['net_total']==='20.00');
+        $this->assertSame($customer->id,(int)$pos->fresh()->user_id);
+        $this->assertSame($admin->id,(int)data_get($pos->meta,'cashier_user_id'));
+        $this->assertSame(4,(int)$product->fresh()->quantity);
+        $this->assertSame('40.00',$pos->fresh()->grand_total);
+        $this->assertSame('20.00',$pos->fresh()->refund_total);
+        $this->assertSame('40.00',$payment->fresh()->amount);
+        $shift=PosCashShift::where('cashier_user_id',$admin->id)->whereNull('closed_at')->firstOrFail();
+        $this->assertSame(120.0,(float)app(PosCashShiftService::class)->summary($shift)['expected_cash']);
+
+        app(AuthorizationService::class)->syncDefaults();
+        $role=Role::query()->create(['name'=>'Synthetic Finance Reader','slug'=>'synthetic-finance-reader','is_system'=>false]);
+        $role->permissions()->sync(\App\Models\Permission::where('slug','payments.view')->pluck('id'));
+        $reader=User::factory()->create(['role_as'=>1]);
+        $reader->roles()->attach($role->id);
+        $this->actingAs($reader)->get(route('admin.payments.index',['sales_channel'=>'pos']))->assertOk()->assertDontSee('data-payment-order-link',false);
+        $this->get(route('admin.payments.show',$payment))->assertOk()->assertDontSee('data-payment-order-link',false);
+        $this->get(route('admin.orders.show',$pos))->assertForbidden();
+    }
+
     private function product(
         string $name,
         string $barcode,
