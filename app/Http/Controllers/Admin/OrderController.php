@@ -35,6 +35,7 @@ class OrderController extends Controller
 
         $filters = [
             'search' => $search,
+            'customer_id' => max(0, (int) $request->integer('customer_id')),
             'status' => (string) $request->string('status'),
             'payment_status' => (string) $request->string('payment_status'),
             'payment_method' => (string) $request->string('payment_method'),
@@ -76,6 +77,7 @@ class OrderController extends Controller
                         ->orWhere('coupon_code', 'like', $like);
                 });
             })
+            ->when($filters['customer_id'], fn ($query, $id) => $query->where('user_id', $id))
             ->when($filters['status'], fn ($query, $status) => $query->where('status', $status))
             ->when($filters['payment_status'], fn ($query, $paymentStatus) => $query->where('payment_status', $paymentStatus))
             ->when($filters['payment_method'], fn ($query, $paymentMethod) => $query->where('payment_method', $paymentMethod))
