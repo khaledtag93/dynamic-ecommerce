@@ -2125,6 +2125,70 @@ class PosCashierTest extends TestCase
         $this->get(route('admin.orders.show',$pos))->assertForbidden();
     }
 
+    public function test_integrated_customer_identity_counter_handover_and_independent_attendance(): void
+    {
+        $admin = $this->createSuperAdmin();
+        app(AuthorizationService::class)->syncDefaults();
+        $cashier = User::factory()->create(['role_as'=>1]);
+        $cashier->roles()->sync([Role::where('slug','cashier')->firstOrFail()->id]);
+        $employee = \App\Models\EmployeeProfile::create([
+            'user_id'=>$cashier->id,'employee_code'=>'QA-COUNTER-01',
+            'employment_type'=>'full_time','status'=>'active','hire_date'=>now()->toDateString(),
+        ]);
+        $customer = User::factory()->create(['role_as'=>0,'email'=>'old-counter@example.test']);
+        $product = $this->product('Synthetic Linked Counter','6224000000882',5,false,20,8);
+        $this->actingAs($cashier)->withSession(['locale'=>'en']);
+        $this->get(route('admin.workforce.time-clock'))->assertOk()->assertSee('data-own-register-state="closed"',false);
+        $this->post(route('admin.workforce.clock-in'))->assertSessionHas('success');
+        $this->post(route('admin.pos.shifts.open'),['opening_cash'=>100])->assertSessionHas('success');
+        $shift = PosCashShift::where('cashier_user_id',$cashier->id)->whereNull('closed_at')->firstOrFail();
+        $this->get(route('admin.pos.index'))->assertOk()->assertSee('data-pos-attendance-state="clocked_in"',false);
+        $this->get(route('admin.workforce.time-clock'))->assertOk()->assertSee('data-own-register-state="open"',false);
+        $cart = app(PosService::class)->cartFor($cashier);
+        $this->post(route('admin.pos.customer.attach',[$cart,$customer]))->assertSessionHas('success');
+        $this->post(route('admin.pos.scan',$cart),['barcode'=>$product->barcode])->assertSessionHas('success');
+        $this->post(route('admin.pos.checkout',$cart),['payment_method'=>Order::PAYMENT_METHOD_POS_CARD])->assertSessionHas('success');
+        $pos = Order::where('sales_channel',Order::SALES_CHANNEL_POS)->firstOrFail();
+        $this->post(route('admin.workforce.clock-out'))->assertSessionHas('success');
+        $this->assertNull($shift->fresh()->closed_at);
+        $this->get(route('admin.pos.index'))->assertOk()->assertSee('data-pos-attendance-state="clocked_out"',false);
+        $this->post(route('admin.workforce.clock-in'))->assertSessionHas('success');
+        $this->post(route('admin.pos.shifts.close',$shift),['closing_cash_counted'=>100])->assertSessionHas('success');
+        $this->assertNotNull($employee->fresh()->openAttendanceSession);
+        $this->get(route('admin.workforce.time-clock'))->assertOk()->assertSee('data-own-register-state="closed"',false);
+        $this->get(route('admin.workforce.payroll.index'))->assertForbidden();
+
+        $customer->update(['email'=>'new-counter@example.test']);
+        $online = Order::create([
+            'sales_channel'=>Order::SALES_CHANNEL_STOREFRONT,'order_number'=>'SYNTHETIC-GUEST-SAME-EMAIL',
+            'status'=>Order::STATUS_PENDING,'payment_status'=>Order::PAYMENT_STATUS_UNPAID,
+            'payment_method'=>Order::PAYMENT_METHOD_COD,'grand_total'=>25,'currency'=>'EGP',
+            'delivery_method'=>Order::DELIVERY_METHOD_PICKUP,'delivery_status'=>Order::DELIVERY_STATUS_PENDING,
+            'customer_name'=>'Guest pickup','customer_email'=>$customer->email,'placed_at'=>now(),
+        ]);
+        $this->actingAs($admin);
+        $ledger = route('admin.orders.index',['customer_id'=>$customer->id]);
+        $this->get(route('admin.customers.show',$customer))->assertOk()->assertSee('data-customer-order-ledger',false)
+            ->assertSee('customer_id='.$customer->id,false);
+        $this->get($ledger)->assertOk()->assertSee($pos->order_number)->assertDontSee($online->order_number)->assertSee('data-order-customer-scope',false);
+        $this->withHeader('X-Live-List','1')->get($ledger.'&sort=order_number')->assertOk()
+            ->assertSee($pos->order_number)->assertDontSee($online->order_number)->assertSee('customer_id='.$customer->id,false);
+        $this->flushHeaders();
+        $this->get(route('admin.orders.show',$pos))->assertOk()->assertSee('data-counter-handover',false)->assertDontSee('data-delivery-form',false);
+        $this->patch(route('admin.deliveries.update',$pos),['delivery_status'=>Order::DELIVERY_STATUS_DELIVERED,'tracking_number'=>'UNAUTHORIZED-COUNTER'])->assertSessionHasErrors('delivery_status');
+        $this->assertNull($pos->fresh()->tracking_number);
+        $this->patch(route('admin.deliveries.update',$online),['delivery_status'=>Order::DELIVERY_STATUS_PENDING,'tracking_number'=>'QA-PICKUP'])->assertSessionHas('success');
+        $this->assertSame('QA-PICKUP',$online->fresh()->tracking_number);
+        $this->assertSame(4,(int)$product->fresh()->quantity);
+        $this->assertSame($cashier->id,(int)data_get($pos->meta,'cashier_user_id'));
+
+        $role=Role::create(['name'=>'Synthetic Orders Reader','slug'=>'qa-orders-reader','is_system'=>false]);
+        $role->permissions()->sync(\App\Models\Permission::where('slug','orders.view')->pluck('id'));
+        $reader=User::factory()->create(['role_as'=>1]);
+        $reader->roles()->attach($role->id);
+        $this->actingAs($reader)->get($ledger)->assertForbidden();
+    }
+
     private function product(
         string $name,
         string $barcode,
