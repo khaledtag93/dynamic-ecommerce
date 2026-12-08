@@ -78,6 +78,7 @@ class PayrollService
     public function generateRun(PayrollPeriod $period, User $actor): PayrollRun
     {
         return DB::transaction(function () use ($period, $actor) {
+            $this->lockWorkforceInputs();
             $lockedPeriod = PayrollPeriod::query()->whereKey($period->id)->lockForUpdate()->firstOrFail();
 
             if (! $lockedPeriod->isOpen()) {
@@ -232,6 +233,15 @@ class PayrollService
         });
     }
 
+    /** Lock the employee roster in deterministic order before reading payroll inputs.
+     * Attendance, leave, shift and compensation writers use the same employee row.
+     * The organization-wide lock also covers employees newly eligible for this run.
+     */
+    private function lockWorkforceInputs(): void
+    {
+        EmployeeProfile::query()->orderBy('id')->lockForUpdate()->pluck('id');
+    }
+
     private function resolveCompensations(PayrollPeriod $period): Collection
     {
         $compensations = EmployeeCompensation::query()
@@ -296,6 +306,7 @@ class PayrollService
     public function refreshDraft(PayrollRun $run, User $actor): PayrollRun
     {
         return DB::transaction(function () use ($run, $actor) {
+            $this->lockWorkforceInputs();
             $lockedRun = PayrollRun::query()->whereKey($run->id)->lockForUpdate()->firstOrFail();
             if (! $lockedRun->isDraft()) {
                 throw ValidationException::withMessages(['payroll' => __('Only Draft payroll runs can be refreshed.')]);
@@ -304,6 +315,7 @@ class PayrollService
             $compensations = $this->resolveCompensations($period)->keyBy('employee_profile_id');
             $this->guardStableInputs($period, $compensations->keys()->all());
             $entries = $lockedRun->entries()->lockForUpdate()->get()->keyBy('employee_profile_id');
+            $previousEmployeeIds = $entries->keys();
             foreach ($entries as $id => $entry) {
                 if (! $compensations->has($id)) {
                     if ($entry->adjustments()->exists()) {
@@ -329,7 +341,12 @@ class PayrollService
                 $entry->save();
                 $this->recalculateEntry($entry);
             }
-            $this->activityLogService->log('workforce', 'payroll_draft_refreshed', __('Payroll draft refreshed.'), $actor->id, $lockedRun, ['payroll_period_id' => $period->id]);
+            $this->activityLogService->log('workforce', 'payroll_draft_refreshed', __('Payroll draft refreshed.'), $actor->id, $lockedRun, [
+                'payroll_period_id' => $period->id,
+                'added_employee_ids' => $compensations->keys()->diff($previousEmployeeIds)->values()->all(),
+                'removed_employee_ids' => $previousEmployeeIds->diff($compensations->keys())->values()->all(),
+                'retained_employee_ids' => $previousEmployeeIds->intersect($compensations->keys())->values()->all(),
+            ]);
             return $lockedRun->fresh();
         });
     }
@@ -337,6 +354,7 @@ class PayrollService
     public function approveRun(PayrollRun $run, User $actor): PayrollRun
     {
         return DB::transaction(function () use ($run, $actor) {
+            $this->lockWorkforceInputs();
             $lockedRun = PayrollRun::query()->whereKey($run->id)->lockForUpdate()->firstOrFail();
 
             if (! $lockedRun->isDraft()) {

@@ -1014,6 +1014,44 @@ class WorkforcePayrollTest extends TestCase
         $this->assertValidationError(fn () => $service->refreshDraft($run, $finance), 'payroll');
     }
 
+    public function test_late_attendance_correction_records_finance_review_without_mutating_paid_payroll(): void
+    {
+        config(['workforce.timezone' => 'UTC']);
+        Carbon::setTestNow(Carbon::parse('2026-10-25 12:00:00', 'UTC'));
+        app(AuthorizationService::class)->syncDefaults();
+        $finance = $this->staffWithRole('finance_manager');
+        $manager = $this->staffWithRole('operations_manager');
+        $worker = $this->staffWithRole('cashier');
+        $employee = $this->employeeFor($worker, 'EMP-LATE-PAY');
+        $managerProfile = $this->employeeFor($manager, 'EMP-LATE-MGR');
+        $employee->update(['manager_employee_profile_id' => $managerProfile->id]);
+        $this->compensation($employee, EmployeeCompensation::BASIS_HOURLY, 60, 'EGP');
+        $session = EmployeeAttendanceSession::query()->create([
+            'employee_profile_id' => $employee->id, 'source' => 'admin',
+            'clock_in_at' => '2026-10-20 09:00:00', 'clock_out_at' => '2026-10-20 10:00:00',
+        ]);
+        $payroll = app(PayrollService::class);
+        $period = $payroll->createPeriod(['name' => 'Late correction', 'starts_on' => '2026-10-20', 'ends_on' => '2026-10-21'], $finance);
+        $run = $payroll->generateRun($period, $finance);
+        $entry = $run->entries()->firstOrFail();
+        $payroll->approveRun($run, $finance);
+        $payroll->markPaid($run->fresh(), $finance);
+        $corrections = app(\App\Services\Workforce\AttendanceCorrectionService::class);
+        $this->assertValidationError(fn () => $corrections->request($worker, $session, '2026-10-20 11:00:00', null, 'Invalid fallback'), 'requested_clock_out_at');
+        $correction = $corrections->request($worker, $session, '2026-10-20 08:30:00', '2026-10-20 10:00:00', 'Late correction');
+        $corrections->approve($correction, $manager);
+        $this->assertSame('60.00', $entry->fresh()->net_pay);
+        $this->assertSame(PayrollRun::STATUS_PAID, $run->fresh()->status);
+        $event = \App\Models\AdminActivityLog::query()->where('action', 'payroll_attendance_review_required')->sole();
+        $this->assertSame($run->id, (int) $event->subject_id);
+        $this->assertSame($correction->id, (int) $event->meta['correction_id']);
+        $this->actingAs($finance)->get(route('admin.workforce.payroll.runs.show', $run))->assertOk()
+            ->assertSee('Attendance changed after payroll approval. Financial review is required.');
+        $this->actingAs($manager)->get(route('admin.workforce.payroll.runs.show', $run))->assertForbidden();
+        $this->actingAs($worker)->get(route('admin.workforce.payroll.my-payslip', $entry))->assertOk()
+            ->assertDontSee('Attendance changed after payroll approval. Financial review is required.');
+    }
+
     private function assertValidationError(callable $callback, string $field): void
     {
         try {

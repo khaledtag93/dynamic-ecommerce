@@ -61,10 +61,17 @@ class WorkShiftService
     public function update(EmployeeWorkShift $shift, array $data, User $actor): EmployeeWorkShift
     {
         return DB::transaction(function () use ($shift, $data, $actor) {
+            $originalEmployeeId = (int) $shift->employee_profile_id;
+            $employeeId = (int) ($data['employee_profile_id'] ?? $originalEmployeeId);
+            $employees = EmployeeProfile::query()->whereIn('id', [$originalEmployeeId, $employeeId])
+                ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $lockedShift = EmployeeWorkShift::query()->whereKey($shift->id)->lockForUpdate()->firstOrFail();
-            $this->access->assertManage($actor, (int) $lockedShift->employee_profile_id);
-            $employeeId = (int) ($data['employee_profile_id'] ?? $lockedShift->employee_profile_id);
-            $employee = EmployeeProfile::query()->whereKey($employeeId)->lockForUpdate()->firstOrFail();
+            if ((int) $lockedShift->employee_profile_id !== $originalEmployeeId) {
+                throw ValidationException::withMessages(['shift' => __('The shift assignment changed. Reload before editing.')]);
+            }
+            $this->access->assertManage($actor, $originalEmployeeId);
+            $employee = $employees->get($employeeId);
+            abort_unless($employee, 404);
             $this->access->assertManage($actor, $employee);
 
             if ($lockedShift->isCancelled()) {
@@ -118,8 +125,12 @@ class WorkShiftService
     public function cancel(EmployeeWorkShift $shift, User $actor): EmployeeWorkShift
     {
         return DB::transaction(function () use ($shift, $actor) {
+            $employee = EmployeeProfile::query()->whereKey($shift->employee_profile_id)->lockForUpdate()->firstOrFail();
             $lockedShift = EmployeeWorkShift::query()->whereKey($shift->id)->lockForUpdate()->firstOrFail();
-            $this->access->assertManage($actor, (int) $lockedShift->employee_profile_id);
+            if ((int) $lockedShift->employee_profile_id !== (int) $employee->id) {
+                throw ValidationException::withMessages(['shift' => __('The shift assignment changed. Reload before editing.')]);
+            }
+            $this->access->assertManage($actor, $employee);
 
             if ($lockedShift->isCancelled()) {
                 return $lockedShift;

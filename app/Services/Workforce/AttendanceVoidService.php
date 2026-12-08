@@ -3,6 +3,7 @@
 namespace App\Services\Workforce;
 
 use App\Models\EmployeeAttendanceSession;
+use App\Models\EmployeeProfile;
 use App\Models\PayrollRun;
 use App\Models\User;
 use App\Services\Commerce\AdminActivityLogService;
@@ -12,15 +13,22 @@ use Illuminate\Validation\ValidationException;
 
 class AttendanceVoidService
 {
-    public function __construct(private AdminActivityLogService $activityLogService)
+    public function __construct(private AdminActivityLogService $activityLogService, private WorkforceAccessService $access)
     {
     }
 
     public function void(EmployeeAttendanceSession $session, User $actor, string $reason): EmployeeAttendanceSession
     {
         return DB::transaction(function () use ($session, $actor, $reason) {
+            $employee = EmployeeProfile::query()->whereKey($session->employee_profile_id)->lockForUpdate()->firstOrFail();
+            $this->access->assertReviewer($actor, $employee);
             $locked = EmployeeAttendanceSession::query()
                 ->whereKey($session->getKey())->lockForUpdate()->firstOrFail();
+
+            abort_unless((int) $locked->employee_profile_id === (int) $employee->id, 403);
+            if (mb_strlen(trim($reason)) < 10 || mb_strlen(trim($reason)) > 2000) {
+                throw ValidationException::withMessages(['void_reason' => __('Provide a reason between 10 and 2000 characters.')]);
+            }
 
             if ($locked->isVoided()) {
                 throw ValidationException::withMessages(['void_reason' => __('This session is already voided.')]);

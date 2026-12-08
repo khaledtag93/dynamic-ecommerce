@@ -81,6 +81,22 @@
         </div>
     </div>
 
+    @if($attendanceReviewEvents->total())
+        <div class="alert alert-warning border-0 rounded-4">
+            <h5>{{ __('Attendance changed after payroll approval. Financial review is required.') }}</h5>
+            <p>{{ __('The original payroll remains unchanged. Review these recorded corrections before deciding on any separate adjustment.') }}</p>
+            @foreach($attendanceReviewEvents as $event)
+                <div class="border-top py-2">
+                    {{ __('Employee') }} #{{ data_get($event->meta, 'employee_profile_id') }} ·
+                    {{ __('Correction') }} #{{ data_get($event->meta, 'correction_id') }}
+                    <div class="small">{{ data_get($event->meta, 'previous_start') }} → {{ data_get($event->meta, 'previous_end') }}</div>
+                    <div class="small">{{ data_get($event->meta, 'corrected_start') }} → {{ data_get($event->meta, 'corrected_end') }}</div>
+                </div>
+            @endforeach
+            {{ $attendanceReviewEvents->links() }}
+        </div>
+    @endif
+
     <div class="row g-3 mb-4">
         @foreach($totalsByCurrency as $summary)
             <div class="col-xl-4 col-lg-6">

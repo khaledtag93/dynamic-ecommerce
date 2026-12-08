@@ -73,7 +73,12 @@ class PayrollController extends Controller
 
         $totalsByCurrency = $this->payrollService->totalsByCurrency($payrollRun);
 
-        return view('admin.workforce.payroll.run', compact('payrollRun', 'totalsByCurrency'));
+        $attendanceReviewEvents = \App\Models\AdminActivityLog::query()
+            ->where('type', 'workforce')->where('action', 'payroll_attendance_review_required')
+            ->where('subject_type', $payrollRun->getMorphClass())->where('subject_id', $payrollRun->id)
+            ->latest('id')->paginate(20, ['*'], 'attendance_review_page');
+
+        return view('admin.workforce.payroll.run', compact('payrollRun', 'totalsByCurrency', 'attendanceReviewEvents'));
     }
 
     public function addAdjustment(Request $request, PayrollEntry $payrollEntry)

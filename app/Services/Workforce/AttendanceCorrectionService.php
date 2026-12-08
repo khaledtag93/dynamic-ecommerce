@@ -5,6 +5,8 @@ namespace App\Services\Workforce;
 use App\Models\EmployeeAttendanceCorrection;
 use App\Models\EmployeeAttendanceSession;
 use App\Models\EmployeeProfile;
+use App\Models\PayrollRun;
+use App\Support\WorkforceClock;
 use App\Models\User;
 use App\Services\Commerce\AdminActivityLogService;
 use Carbon\Carbon;
@@ -71,7 +73,8 @@ class AttendanceCorrectionService
                 ? ($requestedClockOutAt instanceof CarbonInterface ? $requestedClockOutAt : Carbon::parse($requestedClockOutAt))
                 : null;
 
-            if ($requestedClockOutAt && $requestedClockOutAt->lte($requestedClockInAt)) {
+            $effectiveEnd = $requestedClockOutAt ?? $lockedSession->clock_out_at;
+            if (! $effectiveEnd || $effectiveEnd->lte($requestedClockInAt)) {
                 throw ValidationException::withMessages([
                     'requested_clock_out_at' => __('Corrected clock-out must be after corrected clock-in.'),
                 ]);
@@ -146,6 +149,17 @@ class AttendanceCorrectionService
                 throw ValidationException::withMessages(['correction' => __('Voided attendance cannot be corrected.')]);
             }
 
+            abort_unless((int) $locked->employee_profile_id === (int) $employee->id
+                && (int) $session->employee_profile_id === (int) $employee->id, 403);
+            $previousStart = $session->effectiveClockInAt();
+            $previousEnd = $session->effectiveClockOutAt();
+            $nextStart = $locked->requested_clock_in_at;
+            $nextEnd = $locked->requested_clock_out_at ?? $session->clock_out_at;
+            if ($status === EmployeeAttendanceCorrection::STATUS_APPROVED
+                && (! $nextEnd || $nextEnd->lte($nextStart))) {
+                throw ValidationException::withMessages(['correction' => __('Corrected clock-out must be after corrected clock-in.')]);
+            }
+
             $locked->update([
                 'status' => $status,
                 'review_notes' => $this->nullableTrim($notes),
@@ -173,8 +187,44 @@ class AttendanceCorrectionService
                 ]
             );
 
+            if ($status === EmployeeAttendanceCorrection::STATUS_APPROVED
+                && ($previousStart->ne($nextStart) || $previousEnd->ne($nextEnd))) {
+                $this->recordFinalizedPayrollImpact($locked, $reviewer, $previousStart, $previousEnd, $nextStart, $nextEnd);
+            }
+
             return $locked->fresh();
         });
+    }
+
+    /** Record potential financial impact without recalculating or mutating a finalized run. */
+    private function recordFinalizedPayrollImpact(EmployeeAttendanceCorrection $correction, User $actor,
+        CarbonInterface $previousStart, CarbonInterface $previousEnd, CarbonInterface $nextStart, CarbonInterface $nextEnd): void
+    {
+        $ranges = [[$previousStart, $previousEnd], [$nextStart, $nextEnd]];
+        $runs = PayrollRun::query()
+            ->whereIn('status', [PayrollRun::STATUS_APPROVED, PayrollRun::STATUS_PAID])
+            ->whereHas('entries', fn ($q) => $q->where('employee_profile_id', $correction->employee_profile_id))
+            ->whereHas('period', function ($q) use ($ranges) {
+                $q->where(function ($overlap) use ($ranges) {
+                    foreach ($ranges as [$start, $end]) {
+                        $overlap->orWhere(function ($range) use ($start, $end) {
+                            $range->where('starts_on', '<=', WorkforceClock::local($end->copy()->subMicrosecond(), 'Y-m-d'))
+                                ->where('ends_on', '>=', WorkforceClock::local($start, 'Y-m-d'));
+                        });
+                    }
+                });
+            })->get();
+        foreach ($runs as $run) {
+            $this->activityLogService->log('workforce', 'payroll_attendance_review_required',
+                __('Attendance changed after payroll approval. Financial review is required.'), $actor->id, $run, [
+                    'employee_profile_id' => $correction->employee_profile_id,
+                    'correction_id' => $correction->id,
+                    'previous_start' => $previousStart->toIso8601String(),
+                    'previous_end' => $previousEnd->toIso8601String(),
+                    'corrected_start' => $nextStart->toIso8601String(),
+                    'corrected_end' => $nextEnd->toIso8601String(),
+                ]);
+        }
     }
 
     private function nullableTrim(?string $value): ?string
