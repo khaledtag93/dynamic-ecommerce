@@ -8,7 +8,7 @@
 <div class="admin-page-shell settings-page">
 <div class="admin-card">
     <div class="admin-card-body">
-        <form class="admin-form-shell" method="POST" action="{{ route('admin.settings.content.update') }}" data-admin-section-tabs="store-content" data-admin-error-fields="{{ json_encode($errors->keys()) }}">
+        <form class="admin-form-shell" method="POST" action="{{ route('admin.settings.content.update') }}" data-admin-section-tabs="store-content" data-admin-section-history="true" data-admin-error-fields="{{ json_encode($errors->keys()) }}">
             @csrf
             @method('PUT')
 

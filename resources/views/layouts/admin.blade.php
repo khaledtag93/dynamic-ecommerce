@@ -3366,6 +3366,7 @@ select option {
                     </div>
 
                     @hasSection('content')
+                        @include('layouts.inc.admin.merchant-control-nav')
                         @yield('content')
                     @else
                         {{ $slot ?? '' }}

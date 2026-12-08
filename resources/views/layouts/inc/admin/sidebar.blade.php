@@ -15,7 +15,7 @@
     $operationsOpen = $isRoute('admin.pos.*', 'admin.orders.*', 'admin.returns.*', 'admin.customers.*', 'admin.support.*', 'admin.deliveries.*', 'admin.payments.*');
     $inventoryOpen = $isRoute('admin.purchases.*', 'admin.inventory.*', 'admin.suppliers.*', 'admin.cost-calculator.*');
     $marketingOpen = $isRoute('admin.coupons.*', 'admin.promotions.*');
-    $channelsOpen = $isRoute('admin.settings.branding', 'admin.settings.content*', 'admin.settings.whatsapp*', 'admin.settings.notifications*', 'admin.settings.payments*', 'admin.settings.deploy-center*', 'admin.imports.*');
+    $channelsOpen = $isRoute('admin.settings.control', 'admin.settings.shipping.*', 'admin.settings.branding', 'admin.settings.content*', 'admin.settings.whatsapp*', 'admin.settings.notifications*', 'admin.settings.payments*', 'admin.settings.deploy-center*', 'admin.imports.*');
     $teamOpen = $isRoute('admin.workforce.*', 'admin.notifications.*', 'admin.permissions.*');
 
   @endphp
@@ -224,7 +224,7 @@
     </details>
     @endif
 
-    @if($can('settings.manage') || $can('deploy.manage') || $can('payments.settings') || $can('imports.manage'))
+    @if($can('settings.manage') || $can('deploy.manage') || $can('payments.settings') || $can('imports.manage') || $can('permissions.manage'))
     <details class="sidebar-group" data-admin-sidebar-group {{ $channelsOpen ? 'open' : '' }}>
         <summary class="sidebar-group-summary" aria-expanded="{{ $channelsOpen ? 'true' : 'false' }}" aria-label="{{ __('Channels & setup') }}" title="{{ __('Channels & setup') }}">
             <span class="sidebar-group-title-wrap">
@@ -237,6 +237,9 @@
         </summary>
         <div class="sidebar-group-body">
             <ul class="nav flex-column">
+                <li class="nav-item {{ $isRoute('admin.settings.control') ? 'sidebar-current active' : '' }}">
+                    <a class="nav-link" aria-current="{{ $isRoute('admin.settings.control') ? 'page' : 'false' }}" href="{{ route('admin.settings.control') }}"><i class="mdi mdi-tune-variant menu-icon"></i><span class="menu-title">{{ __('Merchant Control Center') }}</span></a>
+                </li>
                 @if($can('settings.manage'))
                 <li class="nav-item {{ $isRoute('admin.settings.branding') ? 'sidebar-current active' : '' }}">
                     <a class="nav-link" aria-current="{{ $isRoute('admin.settings.branding') ? 'page' : 'false' }}" href="{{ route('admin.settings.branding') }}"><i class="mdi mdi-palette-outline menu-icon"></i><span class="menu-title">{{ __('Brand & Identity') }}</span></a>

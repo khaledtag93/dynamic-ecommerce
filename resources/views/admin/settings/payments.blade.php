@@ -8,7 +8,7 @@
 <div class="admin-page-shell settings-page">
 <div class="admin-card">
     <div class="admin-card-body">
-        <form class="admin-form-shell" method="POST" action="{{ route('admin.settings.payments.update') }}" data-admin-section-tabs="payment-settings">
+        <form class="admin-form-shell" method="POST" action="{{ route('admin.settings.payments.update') }}" data-admin-section-tabs="payment-settings" data-admin-section-history="true">
             @csrf
             @method('PUT')
 

@@ -33,7 +33,7 @@
 <x-admin.page-header :kicker="__('Settings')" :title="__('Branding & Appearance')" :description="__('Control brand identity, colors, and storefront visuals with a cleaner bilingual settings experience.')" />
 
 <div class="admin-page-shell settings-page">
-<form class="admin-form-shell" method="POST" action="{{ route('admin.settings.branding.update') }}" enctype="multipart/form-data" data-submit-loading data-admin-section-tabs="branding" data-admin-error-fields="{{ json_encode($errors->keys()) }}">
+<form class="admin-form-shell" method="POST" action="{{ route('admin.settings.branding.update') }}" enctype="multipart/form-data" data-submit-loading data-admin-section-tabs="branding" data-admin-section-history="true" data-admin-error-fields="{{ json_encode($errors->keys()) }}">
     @csrf
     @method('PUT')
 

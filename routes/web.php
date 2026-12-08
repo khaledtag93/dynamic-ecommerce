@@ -34,6 +34,7 @@ use App\Http\Controllers\Admin\PosController;
 use App\Http\Controllers\Admin\PromotionController;
 use App\Http\Controllers\Admin\PurchaseController;
 use App\Http\Controllers\Admin\SettingController;
+use App\Http\Controllers\Admin\MerchantControlCenterController;
 use App\Http\Controllers\Admin\ShippingSettingsController;
 use App\Http\Controllers\Admin\SupplierController;
 use App\Http\Controllers\Admin\WhatsAppSettingsController;
@@ -462,6 +463,10 @@ Route::prefix('admin')
                 Route::delete('/coupons/{coupon}', 'destroy')->name('coupons.destroy');
             });
         });
+
+        Route::get('/settings/control', MerchantControlCenterController::class)
+            ->middleware('permission:settings.manage,payments.settings,permissions.manage,deploy.manage,imports.manage')
+            ->name('settings.control');
 
         Route::middleware('permission:settings.manage')->group(function () {
             Route::get('/branding', [SettingController::class, 'edit'])->name('settings.branding');
