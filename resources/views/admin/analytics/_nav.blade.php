@@ -5,6 +5,7 @@
 
     $analyticsNavItems = [
         [
+            'permission' => 'analytics.revenue.view',
             'label' => __('Overview'),
             'icon' => 'mdi-chart-areaspline',
             'hint' => __('Core revenue view'),
@@ -16,6 +17,7 @@
             'active' => request()->routeIs('admin.analytics.index'),
         ],
         [
+            'permission' => 'analytics.growth.view',
             'label' => __('Growth'),
             'icon' => 'mdi-rocket-launch-outline',
             'hint' => __('Demand and retention'),
@@ -27,6 +29,7 @@
             'active' => request()->routeIs('admin.analytics.growth'),
         ],
         [
+            'permission' => 'analytics.revenue.view',
             'label' => __('Offers'),
             'icon' => 'mdi-ticket-percent-outline',
             'hint' => __('Discount quality'),
@@ -38,6 +41,7 @@
             'active' => request()->routeIs('admin.analytics.offers'),
         ],
     ];
+    $analyticsNavItems = array_filter($analyticsNavItems, fn ($item) => auth()->user()?->hasPermission($item['permission']) ?? false);
 @endphp
 
 <style>

@@ -97,11 +97,11 @@
         <div class="gm-section"><div><h4>{{ __('Predictive and adaptive signals') }}</h4><div class="gm-mini">{{ __('Focus on the strongest risk and learning signals first.') }}</div></div></div>
         <div class="gm-stack">
             <div class="gm-box"><strong>{{ __('High churn-risk customers') }}</strong>
-                @if($predictiveRows->isEmpty())
-                    <div class="gm-help mt-2">{{ __('No predictive rows yet.') }}</div>
-                @else
-                    <div class="gm-stack mt-2">@foreach($predictiveRows->take(5) as $row)<div class="d-flex justify-content-between gap-3"><span>{{ $row['name'] ?? $row['customer_name'] ?? __('Customer') }}</span><strong>{{ number_format((float) ($row['churn_risk'] ?? $row['score'] ?? 0), 2) }}</strong></div>@endforeach</div>
-                @endif
+                <div class="gm-stack mt-2">
+                    <div class="d-flex justify-content-between gap-3"><span>{{ __('At-risk customers') }}</span><strong>{{ (int) ($predictiveSummary['at_risk_customers'] ?? 0) }}</strong></div>
+                    <div class="d-flex justify-content-between gap-3"><span>{{ __('Customers ready for win-back') }}</span><strong>{{ (int) ($predictiveSummary['winback_ready'] ?? 0) }}</strong></div>
+                    <div class="d-flex justify-content-between gap-3"><span>{{ __('Customers scored') }}</span><strong>{{ (int) ($predictiveSummary['customers_scored'] ?? 0) }}</strong></div>
+                </div>
             </div>
             <div class="gm-box"><strong>{{ __('Adaptive learning rows') }}</strong>
                 @if($adaptiveLearningRows->isEmpty())

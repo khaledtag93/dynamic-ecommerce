@@ -12,6 +12,7 @@ use App\Services\Analytics\AnalyticsRevenueService;
 use App\Services\Analytics\GrowthAutomationService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -30,7 +31,7 @@ class AnalyticsController extends Controller
         [$range, $from, $to] = $this->resolveRangeFromRequest($request);
 
         $cacheKey = sprintf(
-            'admin.analytics.snapshot.%s.%s.%s',
+            'admin.analytics.v2.revenue.snapshot.%s.%s.%s',
             $range,
             $from->format('Ymd'),
             $to->format('Ymd')
@@ -53,7 +54,7 @@ class AnalyticsController extends Controller
         [$range, $from, $to] = $this->resolveRangeFromRequest($request);
 
         $cacheKey = sprintf(
-            'admin.analytics.growth.%s.%s.%s',
+            'admin.analytics.v2.growth.snapshot.%s.%s.%s',
             $range,
             $from->format('Ymd'),
             $to->format('Ymd')
@@ -76,7 +77,7 @@ class AnalyticsController extends Controller
         [$range, $from, $to] = $this->resolveRangeFromRequest($request);
 
         $cacheKey = sprintf(
-            'admin.analytics.product.%s.%d.%s.%s',
+            'admin.analytics.v2.revenue.product.%s.%d.%s.%s',
             $range,
             $product->id,
             $from->format('Ymd'),
@@ -107,7 +108,7 @@ class AnalyticsController extends Controller
         [$range, $from, $to] = $this->resolveRangeFromRequest($request);
 
         $cacheKey = sprintf(
-            'admin.analytics.offers.%s.%s.%s',
+            'admin.analytics.v2.revenue.offers.%s.%s.%s',
             $range,
             $from->format('Ymd'),
             $to->format('Ymd')
@@ -257,7 +258,6 @@ class AnalyticsController extends Controller
         return [
             'empty' => ! $hasData,
             'show_drilldowns' => $hasData,
-            'show_watchlist' => collect(data_get($current, 'user_insights.top_sessions', []))->isNotEmpty(),
         ];
     }
 
@@ -347,24 +347,23 @@ class AnalyticsController extends Controller
 
     protected function resolveRangeFromRequest(Request $request): array
     {
-        $range = (string) $request->input('range', '7d');
+        $range = $request->query()['range'] ?? '7d';
         $allowedRanges = ['today', '7d', '30d', '90d', 'custom'];
-        $range = in_array($range, $allowedRanges, true) ? $range : '7d';
+        if (! is_string($range) || ! in_array($range, $allowedRanges, true)) {
+            $this->invalidRange($request);
+        }
 
         if ($range === 'custom') {
-            $from = $request->filled('from_date')
-                ? Carbon::parse((string) $request->input('from_date'))->startOfDay()
-                : now()->subDays(29)->startOfDay();
+            // Calendar dates only; both endpoints required for a custom report.
+            $from = $this->parseReportDate($request, 'from_date');
+            $to = $this->parseReportDate($request, 'to_date');
 
-            $to = $request->filled('to_date')
-                ? Carbon::parse((string) $request->input('to_date'))->endOfDay()
-                : now()->endOfDay();
-
-            if ($from->gt($to)) {
-                [$from, $to] = [$to->copy()->startOfDay(), $from->copy()->endOfDay()];
+            if ($from->gt($to) || $to->gt(now()->startOfDay())
+                || $from->diffInDays($to) >= 90) {
+                $this->invalidRange($request);
             }
 
-            return [$range, $from, $to];
+            return [$range, $from->startOfDay(), $to->endOfDay()];
         }
 
         $to = now()->endOfDay();
@@ -376,5 +375,27 @@ class AnalyticsController extends Controller
         };
 
         return [$range, $from, $to];
+    }
+
+    private function parseReportDate(Request $request, string $field): Carbon
+    {
+        $value = $request->query()[$field] ?? null;
+        if (! is_string($value) || ! preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/D', $value)) {
+            $this->invalidRange($request);
+        }
+
+        [$year, $month, $day] = array_map('intval', explode('-', $value));
+        if ($year < 1000 || ! checkdate($month, $day, $year)) {
+            $this->invalidRange($request);
+        }
+
+        return Carbon::create($year, $month, $day, 0, 0, 0, config('app.timezone'));
+    }
+
+    private function invalidRange(Request $request): never
+    {
+        throw new HttpResponseException(response()->view('admin.analytics.invalid-range', [
+            'retryUrl' => route($request->route()->getName(), $request->route()->parameters()),
+        ], 422)->header('Cache-Control', 'private, no-store'));
     }
 }

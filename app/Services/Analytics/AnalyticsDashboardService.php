@@ -8,7 +8,6 @@ use App\Models\AnalyticsProductDailyStat;
 use App\Models\Category;
 use App\Models\Order;
 use App\Models\Product;
-use App\Models\User;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Carbon\Carbon;
@@ -724,19 +723,6 @@ class AnalyticsDashboardService
             ->commerciallyRealized()
             ->whereBetween(DB::raw('DATE(COALESCE(placed_at, created_at))'), [$from->toDateString(), $to->toDateString()]);
 
-        $orderUsers = (clone $orderScope)
-            ->whereNotNull('user_id')
-            ->select('user_id', DB::raw('COUNT(*) as orders_count'), DB::raw('SUM(grand_total - COALESCE(commercial_refund_total, refund_total)) as revenue_gross'))
-            ->groupBy('user_id')
-            ->orderByDesc('revenue_gross')
-            ->limit(5)
-            ->get();
-
-        $users = User::query()
-            ->whereIn('id', $orderUsers->pluck('user_id'))
-            ->get()
-            ->keyBy('id');
-
         $repeatUsersCount = (clone $orderScope)
             ->whereNotNull('user_id')
             ->select('user_id')
@@ -756,14 +742,6 @@ class AnalyticsDashboardService
 
         $eventScope = AnalyticsEvent::query()->whereBetween('occurred_at', [$from, $to]);
 
-        $topSessions = (clone $eventScope)
-            ->select('session_id', DB::raw('COUNT(*) as events_count'))
-            ->whereNotNull('session_id')
-            ->groupBy('session_id')
-            ->orderByDesc('events_count')
-            ->limit(5)
-            ->get();
-
         $trackedSessions = (clone $eventScope)
             ->whereNotNull('session_id')
             ->distinct('session_id')
@@ -777,13 +755,6 @@ class AnalyticsDashboardService
             'new_users_count' => (int) $newUsersCount,
             'repeat_users_count' => (int) $repeatUsersCount,
             'tracked_sessions' => (int) $trackedSessions,
-            'top_buyers' => $orderUsers->map(function ($row) use ($users) {
-                $user = $users->get((int) $row->user_id);
-                $row->user_name = $user?->name ?? __('User #:id', ['id' => $row->user_id]);
-                $row->user_email = $user?->email;
-                return $row;
-            }),
-            'top_sessions' => $topSessions,
             'average_events_per_session' => $averageEventsPerSession,
         ];
     }

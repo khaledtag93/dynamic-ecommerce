@@ -38,7 +38,7 @@
         </div>
     @endif
 
-    @if($can('dashboard.view') || $can('growth.view'))
+    @if($can('dashboard.view') || $can('analytics.revenue.view') || $can('analytics.growth.view') || $can('growth.view'))
     <details class="sidebar-group" data-admin-sidebar-group {{ $overviewOpen ? 'open' : '' }}>
         <summary class="sidebar-group-summary" aria-expanded="{{ $overviewOpen ? 'true' : 'false' }}" aria-label="{{ __('Overview') }}" title="{{ __('Overview') }}">
             <span class="sidebar-group-title-wrap">
@@ -55,8 +55,10 @@
                 <li class="nav-item {{ $isRoute('admin.dashboard') ? 'sidebar-current active' : '' }}">
                     <a class="nav-link" aria-current="{{ $isRoute('admin.dashboard') ? 'page' : 'false' }}" href="{{ route('admin.dashboard') }}"><i class="mdi mdi-view-dashboard-outline menu-icon"></i><span class="menu-title">{{ __('Dashboard') }}</span></a>
                 </li>
+                @endif
+                @if($can('analytics.revenue.view') || $can('analytics.growth.view'))
                 <li class="nav-item {{ $isRoute('admin.analytics.*') ? 'sidebar-current active' : '' }}">
-                    <a class="nav-link" aria-current="{{ $isRoute('admin.analytics.*') ? 'page' : 'false' }}" href="{{ route('admin.analytics.index') }}"><i class="mdi mdi-chart-areaspline menu-icon"></i><span class="menu-title">{{ __('Analytics & Insights') }}</span></a>
+                    <a class="nav-link" aria-current="{{ $isRoute('admin.analytics.*') ? 'page' : 'false' }}" href="{{ route($can('analytics.revenue.view') ? 'admin.analytics.index' : 'admin.analytics.growth') }}"><i class="mdi mdi-chart-areaspline menu-icon"></i><span class="menu-title">{{ __('Analytics & Insights') }}</span></a>
                 </li>
                 @endif
                 @if($can('growth.view'))

@@ -73,7 +73,9 @@ html[dir="rtl"] .gm-setting-row{text-align:right}
     <header class="gm-hero">
         <nav class="admin-breadcrumbs mb-2" aria-label="{{ __('Breadcrumb') }}">
             <ol class="admin-breadcrumb-list">
+                @if(auth()->user()?->hasPermission('dashboard.view'))
                 <li class="admin-breadcrumb-item"><a href="{{ route('admin.dashboard') }}">{{ __('Dashboard') }}</a></li>
+                @endif
                 <li class="admin-breadcrumb-item is-current"><span>{{ __('Growth') }}</span></li>
             </ol>
         </nav>
@@ -106,7 +108,9 @@ html[dir="rtl"] .gm-setting-row{text-align:right}
         <a href="{{ $quickLinks['overview'] }}" class="{{ ($pageMeta['key'] ?? 'overview') === 'overview' ? 'active' : '' }}" @if(($pageMeta['key'] ?? 'overview') === 'overview') aria-current="page" @endif><i class="mdi mdi-view-dashboard-outline"></i>{{ __('Overview') }}</a>
         <a href="{{ $quickLinks['content'] }}" class="{{ ($pageMeta['key'] ?? 'overview') === 'content' ? 'active' : '' }}" @if(($pageMeta['key'] ?? 'overview') === 'content') aria-current="page" @endif><i class="mdi mdi-source-branch"></i>{{ __('Content & Journeys') }}</a>
         <a href="{{ $quickLinks['operations'] }}" class="{{ ($pageMeta['key'] ?? 'overview') === 'operations' ? 'active' : '' }}" @if(($pageMeta['key'] ?? 'overview') === 'operations') aria-current="page" @endif><i class="mdi mdi-cog-sync-outline"></i>{{ __('Operations') }}</a>
+        @if($canViewAnalytics)
         <a href="{{ $quickLinks['insights'] }}" class="{{ ($pageMeta['key'] ?? 'overview') === 'insights' ? 'active' : '' }}" @if(($pageMeta['key'] ?? 'overview') === 'insights') aria-current="page" @endif><i class="mdi mdi-chart-box-outline"></i>{{ __('Insights') }}</a>
+        @endif
     </nav>
 
     <div

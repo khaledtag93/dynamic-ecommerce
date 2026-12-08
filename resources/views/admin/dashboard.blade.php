@@ -34,7 +34,9 @@
     <section id="home-overview" aria-labelledby="home-overview-title" class="mb-4">
         <div class="admin-home-section-heading">
             <div><div class="admin-kicker">{{ __('Last 30 days') }}</div><h2 id="home-overview-title">{{ __('At a glance') }}</h2></div>
-            <a href="{{ route('admin.analytics.index') }}" class="btn btn-light border btn-sm btn-text-icon"><span>{{ __('Explore analytics') }}</span><i class="mdi mdi-arrow-top-right"></i></a>
+            @if($can('analytics.revenue.view') || $can('analytics.growth.view'))
+            <a href="{{ route($can('analytics.revenue.view') ? 'admin.analytics.index' : 'admin.analytics.growth') }}" class="btn btn-light border btn-sm btn-text-icon"><span>{{ __('Explore analytics') }}</span><i class="mdi mdi-arrow-top-right"></i></a>
+            @endif
         </div>
         <div class="row g-3">
             @foreach($kpiCards as $kpi)

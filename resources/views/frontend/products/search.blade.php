@@ -36,7 +36,7 @@
                 </div>
 
                 <details class="storefront-search-options" @if($filters['availability'] !== 'all' || $filters['offer'] !== 'all' || $filters['sort'] !== 'latest') open @endif>
-                    <summary>{{ __('Filters') }} / {{ __('Sort by') }}</summary>
+                    <summary>{{ __('Filter') }} / {{ __('Sort by') }}</summary>
                     <div class="storefront-search-options__grid">
                 <div class="storefront-search-field">
                     <label class="form-label" for="catalogAvailability">{{ __('Availability') }}</label>
