@@ -4,6 +4,7 @@ namespace App\Services\Workforce;
 
 use App\Models\EmployeeAttendanceCorrection;
 use App\Models\EmployeeAttendanceSession;
+use App\Models\EmployeeProfile;
 use App\Models\User;
 use App\Services\Commerce\AdminActivityLogService;
 use Carbon\Carbon;
@@ -13,7 +14,7 @@ use Illuminate\Validation\ValidationException;
 
 class AttendanceCorrectionService
 {
-    public function __construct(protected AdminActivityLogService $activityLogService)
+    public function __construct(protected AdminActivityLogService $activityLogService, protected WorkforceAccessService $access)
     {
     }
 
@@ -127,6 +128,8 @@ class AttendanceCorrectionService
         ?string $notes,
     ): EmployeeAttendanceCorrection {
         return DB::transaction(function () use ($correction, $reviewer, $status, $notes) {
+            $employee = EmployeeProfile::query()->whereKey($correction->employee_profile_id)->lockForUpdate()->firstOrFail();
+            $this->access->assertReviewer($reviewer, $employee);
             $locked = EmployeeAttendanceCorrection::query()
                 ->whereKey($correction->id)
                 ->lockForUpdate()
