@@ -28,6 +28,7 @@ class PaymentController extends Controller
             'search' => $search,
             'status' => (string) $request->string('status'),
             'method' => (string) $request->string('method'),
+            'sales_channel' => in_array((string) $request->string('sales_channel'), [\App\Models\Order::SALES_CHANNEL_POS, \App\Models\Order::SALES_CHANNEL_STOREFRONT], true) ? (string) $request->string('sales_channel') : '',
             'queue' => (string) $request->string('queue'),
             'per_page' => max(20, min(100, (int) $request->integer('per_page', 20))),
         ];
@@ -51,6 +52,7 @@ class PaymentController extends Controller
             ->when($filters['status'], fn ($query, $status) => $status === Payment::STATUS_FAILED
                 ? $query->genuineFailures() : $query->where('status', $status))
             ->when($filters['method'], fn ($query, $method) => $query->where('method', $method))
+            ->when($filters['sales_channel'], fn ($query, $channel) => $query->whereHas('order', fn ($orders) => $orders->where('sales_channel', $channel)))
             ->when($filters['queue'] === 'attention', fn ($query) => $query->where($attentionFilter))
             ->when($filters['queue'] === 'failed', fn ($query) => $query->genuineFailures())
             ->latest('id')
