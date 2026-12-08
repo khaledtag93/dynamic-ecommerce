@@ -11,7 +11,7 @@
     @endif
 </x-admin.page-header>
 
-<div class="admin-page-shell">
+<div class="admin-page-shell" data-pos-sale-record>
     <div class="row g-3">
         <div class="col-md-4">
             <div class="admin-card admin-stat-card h-100">
@@ -30,7 +30,7 @@
             <div class="admin-card admin-stat-card h-100">
                 <div class="admin-stat-label">{{ __('Payment') }}</div>
                 <div class="admin-stat-value fs-5">{{ $order->payment_method_label }}</div>
-                <div class="text-muted small mt-2">{{ __('Paid at counter') }}</div>
+                <div class="text-muted small mt-2"><span class="badge admin-status-badge {{ $order->payment_status_badge_class }}" data-pos-payment-status="{{ $order->payment_status }}">{{ $order->payment_status_label }}</span></div>
             </div>
         </div>
         <div class="col-md-4">
@@ -49,7 +49,7 @@
                     <h4 class="mb-1">{{ __('Sold items') }}</h4>
                     <div class="text-muted small">{{ optional($order->placed_at)->format('M d, Y H:i') }} · {{ __('Cashier') }} #{{ data_get($order->meta, 'cashier_user_id') }}</div>
                 </div>
-                <span class="badge admin-status-badge badge-soft-success">{{ __('Paid') }}</span>
+                <span class="badge admin-status-badge {{ $order->payment_status_badge_class }}">{{ $order->payment_status_label }}</span>
             </div>
 
             <div class="table-responsive">
@@ -120,6 +120,13 @@
         </div>
     </div>
 
+    @if((float) $order->refund_total > 0)
+        <div class="alert alert-light border" data-pos-refund-total>
+            <div class="fw-semibold">{{ __('Return status') }}</div>
+            <div class="small">{{ __('Refunded so far') }}: <strong>EGP {{ number_format((float) $order->refund_total, 2) }}</strong></div>
+        </div>
+    @endif
+
     @if($canReturn)
         <div class="admin-card">
             <div class="admin-card-body">
@@ -131,7 +138,7 @@
                     <span class="badge badge-soft-warning">{{ __('Controlled action') }}</span>
                 </div>
 
-                <form method="POST" action="{{ route('admin.pos.sales.return', $order) }}" data-submit-loading data-confirm-title="{{ __('Confirm POS return?') }}" data-confirm-message="{{ __('Returned quantities will be restocked and a linked refund will be recorded. This action cannot be casually undone.') }}" data-confirm-ok="{{ __('Process return') }}">
+                <form data-pos-return-form method="POST" action="{{ route('admin.pos.sales.return', $order) }}" data-submit-loading data-confirm-title="{{ __('Confirm POS return?') }}" data-confirm-message="{{ __('Returned quantities will be restocked and a linked refund will be recorded. This action cannot be casually undone.') }}" data-confirm-ok="{{ __('Process return') }}">
                     @csrf
                     <input type="hidden" name="pos_return_idempotency_key" value="{{ old('pos_return_idempotency_key', (string) \Illuminate\Support\Str::uuid()) }}">
                     <div class="table-responsive mb-3">
@@ -190,11 +197,6 @@
                     </div>
                 </form>
             </div>
-        </div>
-    @elseif((float) $order->refund_total > 0)
-        <div class="alert alert-light border">
-            <div class="fw-semibold">{{ __('Return status') }}</div>
-            <div class="small text-muted">{{ __('Refunded so far') }}: EGP {{ number_format((float) $order->refund_total, 2) }}</div>
         </div>
     @endif
 
