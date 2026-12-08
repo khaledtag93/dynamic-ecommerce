@@ -98,7 +98,11 @@ class AttendanceController extends Controller
                 ->get()
             : collect();
 
-        return view('admin.workforce.time-clock', compact('employee', 'recentSessions'));
+        $canUsePos = $request->user()->hasPermission('pos.manage');
+        $hasOpenCashShift = $canUsePos && \App\Models\PosCashShift::query()
+            ->where('cashier_user_id', $request->user()->id)->whereNull('closed_at')->exists();
+
+        return view('admin.workforce.time-clock', compact('employee', 'recentSessions', 'canUsePos', 'hasOpenCashShift'));
     }
 
     public function clockIn(Request $request)
