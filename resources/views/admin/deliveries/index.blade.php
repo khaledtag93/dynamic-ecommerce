@@ -5,6 +5,7 @@
 @section('content')
 <div class="admin-page-shell" data-live-list>
 <x-admin.page-header :kicker="__('Operations')" :title="__('Deliveries')" :description="__('Delivery tracking foundation with status, courier, ETA, and tracking number support.')" />
+<p class="text-muted small" data-delivery-scope>{{ __('Delivery operations exclude completed counter sales. Storefront pickup remains included.') }}</p>
 
 <div class="row g-3 mb-4">
     @foreach([
