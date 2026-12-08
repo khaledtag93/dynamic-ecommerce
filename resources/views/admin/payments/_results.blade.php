@@ -3,7 +3,7 @@
     <div class="admin-card-body">
         <div class="d-flex flex-column flex-xl-row justify-content-between align-items-xl-center gap-3">
             <div>
-                <h4 class="mb-1">{{ __('Payment operations') }}</h4>
+                <h4 class="mb-1">{{ __('Payment operations') }} · {{ __('All channels') }}</h4>
                 <p class="text-muted small mb-0">{{ __('Review payment exceptions, pending records, and successful collections from one finance workspace.') }}</p>
             </div>
             <div class="d-flex gap-2 flex-wrap">
@@ -22,11 +22,11 @@
                 <div class="text-muted small">{{ __('Showing :count payment record(s) on this page.', ['count' => $payments->count()]) }}</div>
             </div>
             <div class="admin-table-toolbar-actions">
-                @if($filters['search'] || $filters['status'] || $filters['method'] || $filters['queue'])
+                @if($filters['search'] || $filters['status'] || $filters['method'] || $filters['queue'] || ($filters['sales_channel'] ?? ''))
                     <span class="admin-chip">{{ __('Filtered results') }}</span>
                 @endif
                 @if(auth()->user()?->hasPermission('orders.view'))
-                    <a href="{{ route('admin.orders.index') }}" class="btn btn-light border btn-sm btn-text-icon"><i class="mdi mdi-receipt-text-outline"></i><span>{{ __('Orders') }}</span></a>
+                    <a href="{{ route('admin.orders.index', array_filter(['sales_channel'=>$filters['sales_channel'] ?? ''])) }}" class="btn btn-light border btn-sm btn-text-icon"><i class="mdi mdi-receipt-text-outline"></i><span>{{ __('Orders') }}</span></a>
                 @endif
                 @if(auth()->user()?->hasPermission('payments.settings'))
                     <a href="{{ route('admin.settings.payments') }}" class="btn btn-light border btn-sm btn-text-icon"><i class="mdi mdi-cog-outline"></i><span>{{ __('Settings') }}</span></a>
@@ -52,7 +52,14 @@
                         <tr>
                             <td>
                                 @if($payment->order)
-                                    <a href="{{ route('admin.orders.show', $payment->order) }}" class="fw-semibold">{{ $payment->order->order_number }}</a>
+                                    @if(auth()->user()?->hasPermission('orders.view'))
+                                        <a href="{{ route('admin.orders.show', $payment->order) }}" class="fw-semibold" data-payment-order-link>{{ $payment->order->order_number }}</a>
+                                    @else
+                                        <div class="fw-semibold">{{ $payment->order->order_number }}</div>
+                                    @endif
+                                    @if(in_array($payment->order->sales_channel, [\App\Models\Order::SALES_CHANNEL_POS, \App\Models\Order::SALES_CHANNEL_STOREFRONT], true))
+                                        <div class="text-muted small" data-payment-sales-channel="{{ $payment->order->sales_channel }}">{{ $payment->order->sales_channel === \App\Models\Order::SALES_CHANNEL_POS ? __('Point of Sale') : __('Storefront') }}</div>
+                                    @endif
                                     <div class="text-muted small">{{ $payment->order->customer_name }}</div>
                                 @else
                                     <div class="fw-semibold">{{ __('Missing order') }}</div>
