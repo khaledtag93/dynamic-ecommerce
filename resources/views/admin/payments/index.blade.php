@@ -15,6 +15,7 @@
         ->map(fn (array $row) => $row['currency'].' '.number_format((float) $row['amount'], 2))
         ->implode(' · ');
 @endphp
+<h4 class="mb-3" data-payment-global-metrics>{{ __('All channels') }}</h4>
 <div class="row g-3 mb-4">
     <div class="col-md-6 col-xl"><x-admin.stat-card :label="__('Total records')" :value="number_format($stats['total'])" icon="mdi-cash-multiple" class="h-100" /></div>
     <div class="col-md-6 col-xl"><x-admin.stat-card :label="__('Pending')" :value="number_format($stats['pending'])" icon="mdi-progress-clock" tone="warning" class="h-100" /></div>
@@ -59,6 +60,14 @@
                     @foreach([20,40,80] as $size)
                         <option value="{{ $size }}" @selected((int)$filters['per_page'] === $size)>{{ $size }}</option>
                     @endforeach
+                </select>
+            </div>
+            <div>
+                <label class="form-label fw-semibold" for="paymentSalesChannel">{{ __('Sales channel') }}</label>
+                <select id="paymentSalesChannel" name="sales_channel" class="form-select" data-live-filter-control>
+                    <option value="">{{ __('All channels') }}</option>
+                    <option value="storefront" @selected(($filters['sales_channel'] ?? '') === 'storefront')>{{ __('Storefront') }}</option>
+                    <option value="pos" @selected(($filters['sales_channel'] ?? '') === 'pos')>{{ __('Point of Sale') }}</option>
                 </select>
             </div>
             <input type="hidden" name="queue" value="{{ $filters['queue'] }}">
