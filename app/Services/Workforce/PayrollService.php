@@ -375,6 +375,9 @@ class PayrollService
                     }
                 }
 
+                if ($entry->calculation_snapshot != $current->calculation_snapshot) {
+                    throw ValidationException::withMessages(['payroll' => __('Payroll inputs changed after generation. Review the draft before approval.')]);
+                }
                 $this->recalculateEntry($entry);
             }
 
@@ -498,7 +501,8 @@ class PayrollService
                     ->whereIn('employee_profile_id', $employeeIds)
                     ->where(function ($session) use ($start) {
                     $session->whereNull('clock_out_at')
-                        ->orWhere('clock_out_at', '>=', $start);
+                        ->orWhere('clock_out_at', '>=', $start)
+                        ->orWhereHas('approvedCorrection', fn ($correction) => $correction->where('requested_clock_out_at', '>', $start));
                 });
             })
             ->exists();
@@ -575,7 +579,7 @@ class PayrollService
                         });
                 });
             })
-            ->orderBy('clock_in_at')
+            ->orderBy('clock_in_at')->orderBy('id')
             ->get();
 
         $netMinutes = 0;
@@ -598,7 +602,7 @@ class PayrollService
             ->where('status', EmployeeLeaveRequest::STATUS_APPROVED)
             ->where('starts_on', '<=', $period->ends_on)
             ->where('ends_on', '>=', $period->starts_on)
-            ->orderBy('starts_on')
+            ->orderBy('starts_on')->orderBy('id')
             ->get();
 
         $paidLeaveDays = 0.0;
