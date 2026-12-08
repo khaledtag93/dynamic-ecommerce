@@ -6286,5 +6286,12 @@
     "Operational module access": "الوصول إلى الوحدات التشغيلية",
     "These are existing entry points allowed by your role. Access does not establish commercial entitlement, activation or provider readiness.": "هذه نقاط الدخول المتاحة حسب صلاحياتك. الوصول لا يثبت الاستحقاق التجاري أو التفعيل أو جاهزية مزود الخدمة.",
     "Sales channel": "قناة البيع",
-    "Delivery operations exclude completed counter sales. Storefront pickup remains included.": "عمليات التوصيل لا تشمل مبيعات الكاشير المكتملة. ويظل الاستلام من المتجر للطلبات الإلكترونية ضمنها."
+    "Delivery operations exclude completed counter sales. Storefront pickup remains included.": "عمليات التوصيل لا تشمل مبيعات الكاشير المكتملة. ويظل الاستلام من المتجر للطلبات الإلكترونية ضمنها.",
+    "Only Draft payroll runs can be refreshed.": "يمكن تحديث مسودات الرواتب فقط.",
+    "Remove or review adjustments for ineligible employees before refreshing payroll.": "راجع أو أزل تسويات الموظفين غير المستحقين قبل تحديث الرواتب.",
+    "Review incompatible adjustments before refreshing payroll.": "راجع التسويات غير المتوافقة قبل تحديث الرواتب.",
+    "Payroll draft refreshed.": "تم تحديث مسودة الرواتب.",
+    "Payroll inputs changed after generation. Review the draft before approval.": "تغيرت بيانات الرواتب بعد إنشاء المسودة. راجع المسودة وحدّثها قبل الاعتماد.",
+    "Refresh payroll inputs? Compatible adjustments will be preserved.": "هل تريد تحديث بيانات الرواتب؟ سيتم الاحتفاظ بالتسويات المتوافقة.",
+    "Refresh draft": "تحديث المسودة"
 }
