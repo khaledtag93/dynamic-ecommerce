@@ -22,6 +22,30 @@ class ReturnManagementTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_return_live_work_queue_exposes_matching_action_and_current_counts(): void
+    {
+        $customer = User::factory()->create();
+        $manager = $this->createSuperAdmin();
+        [$order, $item] = $this->makePaidCompletedOrder($customer, 2);
+        $service = app(ReturnRequestService::class);
+        $payload = [[
+            'order_item_id' => $item->id,
+            'quantity' => 1,
+            'reason_code' => ReturnRequestItem::REASON_DEFECTIVE,
+            'requested_resolution' => ReturnRequestItem::RESOLUTION_REFUND,
+        ]];
+        $requested = $service->createForCustomer($order, $customer, $payload);
+        $approved = $service->createForCustomer($order, $customer, $payload);
+        $service->approve($approved, [$approved->items->first()->id => 1], null, $manager);
+        $url = route('admin.returns.index', ['status' => ReturnRequest::STATUS_APPROVED]);
+        $this->actingAs($manager)->withSession(['locale'=>'en'])->get($url)
+            ->assertOk()->assertSee($approved->reference)->assertDontSee($requested->reference)
+            ->assertSee('Receive items')->assertSee('Approved · 1')->assertSee('data-live-link', false);
+        $this->withHeader('X-Live-List', '1')->get($url)
+            ->assertOk()->assertSee($approved->reference)->assertDontSee($requested->reference)
+            ->assertSee('Requested · 1')->assertSee('Approved · 1')->assertDontSee('<html', false);
+    }
+
     public function test_customer_can_request_return_only_for_own_paid_completed_order(): void
     {
         $customer = User::factory()->create();
