@@ -6,8 +6,11 @@ import json,re,sys
 def assess(f):
     blockers=[]
     sha=f.get("candidate_sha")
-    if not isinstance(sha,str) or not re.fullmatch(r"[0-9a-f]{40}",sha) or any(f.get(k)!=sha for k in ("ci_sha","qas_sha","main_sha","bundle_sha")):
+    if not isinstance(sha,str) or not re.fullmatch(r"[0-9a-f]{40}",sha) or any(f.get(k)!=sha for k in ("ci_sha","qas_sha","main_sha")):
         blockers.append("exact_release_lineage")
+    recovery=f.get("recovery_sha")
+    if not isinstance(recovery,str) or not re.fullmatch(r"[0-9a-f]{40}",recovery) or any(f.get(k)!=recovery for k in ("current_runtime_sha","bundle_sha","tested_recovery_sha")):
+        blockers.append("exact_recovery_lineage")
     for k in ("clean_install","sanitized_upgrade","full_ci","qas_acceptance","license_clearance","scope_approved","protected_restore","rpo_rto_agreed","writers_quiesced","pinned_host_identity","worker_scheduler_health","incident_clear","owner_release_approval"):
         if f.get(k) is not True: blockers.append(k)
     if f.get("target")!="production" or f.get("branch")!="main": blockers.append("target_scope")

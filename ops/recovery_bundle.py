@@ -58,12 +58,14 @@ def verify(root,sha):
     if p.is_symlink() or not p.is_file() or p.stat().st_mode & 0o077 or p.stat().st_nlink!=1:
         raise ValueError("manifest absent or not private")
     m=json.loads(p.read_text(encoding="utf-8"))
-    if m.get("version")!=1 or not re.fullmatch(r"[0-9a-f]{40}",sha) or m.get("source_sha")!=sha or m.get("entries")!=inventory(root):
+    if not isinstance(m,dict) or m.get("version")!=1 or not re.fullmatch(r"[0-9a-f]{40}",sha) or m.get("source_sha")!=sha or m.get("entries")!=inventory(root):
         raise ValueError("bundle identity or inventory mismatch")
     return m
 def restore(root,target,sha):
     expected=verify(root,sha)
     private_root(target.parent)
+    if root.resolve()==target.resolve() or root.resolve() in target.resolve().parents or target.resolve() in root.resolve().parents:
+        raise ValueError("overlapping recovery paths")
     # Exclusive new directory, never overlay an existing/live path.
     target.mkdir(mode=0o700)
     for child in root.iterdir():
