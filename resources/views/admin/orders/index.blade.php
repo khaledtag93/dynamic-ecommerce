@@ -45,6 +45,7 @@
         ->map(fn (array $row) => $row['currency'].' '.number_format((float) $row['amount'], 2))
         ->implode(' · ');
 @endphp
+<h4 class="mb-3" data-order-global-metrics>{{ __('All channels') }}</h4>
 <div class="row g-3 mb-4">
     @foreach([
         ['label' => __('Pending'), 'value' => $stats['pending'], 'copy' => __('Orders waiting for processing.'), 'icon' => 'mdi-timer-sand'],
@@ -98,6 +99,14 @@
                     @foreach($paymentMethodOptions as $value => $label)
                         <option value="{{ $value }}" @selected($filters['payment_method'] === $value)>{{ $label }}</option>
                     @endforeach
+                </select>
+            </div>
+            <div>
+                <label class="form-label fw-semibold" for="orderSalesChannel">{{ __('Sales channel') }}</label>
+                <select id="orderSalesChannel" name="sales_channel" class="form-select" data-live-filter-control>
+                    <option value="">{{ __('All channels') }}</option>
+                    <option value="storefront" @selected(($filters['sales_channel'] ?? '') === 'storefront')>{{ __('Storefront') }}</option>
+                    <option value="pos" @selected(($filters['sales_channel'] ?? '') === 'pos')>{{ __('Point of Sale') }}</option>
                 </select>
             </div>
             <input type="hidden" name="queue" value="{{ $filters['queue'] }}">
