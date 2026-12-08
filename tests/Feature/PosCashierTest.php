@@ -1987,6 +1987,43 @@ class PosCashierTest extends TestCase
         $this->assertSame(0.0, (float) $shift->fresh()->cash_variance);
     }
 
+    public function test_task_first_sale_receipt_and_shift_review_reflect_recorded_state(): void
+    {
+        $admin = $this->createSuperAdmin();
+        $product = $this->product('Synthetic Receipt Item', '6224000000879', 4, false, 20, 8);
+        $cart = app(PosService::class)->cartFor($admin);
+        $this->actingAs($admin)->withSession(['locale'=>'en']);
+        $this->post(route('admin.pos.shifts.open'), ['opening_cash'=>100])->assertSessionHas('success');
+        $this->post(route('admin.pos.scan', $cart), ['barcode'=>$product->barcode])->assertSessionHas('success');
+        $this->post(route('admin.pos.scan', $cart), ['barcode'=>$product->barcode])->assertSessionHas('success');
+        $this->post(route('admin.pos.checkout', $cart), ['payment_method'=>Order::PAYMENT_METHOD_POS_CASH,'cash_received'=>40])->assertSessionHas('success');
+        $order = Order::where('sales_channel', Order::SALES_CHANNEL_POS)->firstOrFail();
+        $item = $order->items()->firstOrFail();
+        $url = route('admin.pos.sales.show', $order);
+        $this->get($url)->assertOk()->assertSee('data-pos-payment-status="paid"',false)->assertDontSee('data-pos-refund-total',false);
+        $this->post(route('admin.pos.sales.return',$order), ['items'=>[$item->id=>1],'reason'=>'Synthetic receipt return','pos_return_idempotency_key'=>(string) Str::uuid()])->assertSessionHas('success');
+        $this->get($url)->assertOk()->assertSee('data-pos-payment-status="partially_refunded"',false)->assertSee('data-pos-refund-total',false)->assertSee('data-pos-return-form',false);
+        foreach (['58','80','a4'] as $paper) {
+            $this->get(route('admin.pos.sales.show', ['order'=>$order,'receipt'=>1,'paper'=>$paper]))->assertOk()
+                ->assertSee('data-receipt-paper="'.$paper.'"',false)->assertSee('data-pos-receipt-payment-status="partially_refunded"',false)
+                ->assertSee('data-pos-receipt-refund-total',false);
+        }
+        $this->post(route('admin.pos.sales.return',$order), ['items'=>[$item->id=>1],'reason'=>'Synthetic final return','pos_return_idempotency_key'=>(string) Str::uuid()])->assertSessionHas('success');
+        $this->get($url)->assertOk()->assertSee('data-pos-payment-status="refunded"',false)->assertSee('data-pos-refund-total',false)->assertDontSee('data-pos-return-form',false);
+        $this->assertSame('40.00',$order->fresh()->grand_total);
+        $this->assertSame('40.00',$order->fresh()->refund_total);
+        $this->assertSame(4,(int)$product->fresh()->quantity);
+
+        app(AuthorizationService::class)->syncDefaults();
+        $role = Role::query()->create(['name'=>'Synthetic Shift Reviewer','slug'=>'synthetic-shift-reviewer','is_system'=>false]);
+        $role->permissions()->sync(\App\Models\Permission::where('slug','pos.shifts.review')->pluck('id'));
+        $reviewer = User::factory()->create(['role_as'=>1]);
+        $reviewer->roles()->attach($role->id);
+        $this->actingAs($reviewer)->get(route('admin.pos.shifts.index'))->assertOk()
+            ->assertSee('data-pos-all-shift-metrics',false)->assertDontSee('href="'.route('admin.pos.index').'"',false);
+        $this->get(route('admin.pos.index'))->assertForbidden();
+    }
+
     private function product(
         string $name,
         string $barcode,
