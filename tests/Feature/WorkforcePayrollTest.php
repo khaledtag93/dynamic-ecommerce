@@ -1004,6 +1004,14 @@ class WorkforcePayrollTest extends TestCase
         $this->assertValidationError(fn () => $service->approveRun($run, $finance), 'payroll');
         $this->assertSame(PayrollRun::STATUS_DRAFT, $run->fresh()->status);
         $this->assertSame('60.00', $entry->fresh()->base_pay);
+        $service->addAdjustment($entry, ['type' => PayrollAdjustment::TYPE_ALLOWANCE, 'label' => 'Review', 'amount' => '5.00', 'reason' => 'Synthetic'], $finance);
+        $this->actingAs($worker)->patch(route('admin.workforce.payroll.runs.refresh', $run))->assertForbidden();
+        $this->actingAs($finance)->patch(route('admin.workforce.payroll.runs.refresh', $run))->assertRedirect();
+        $this->assertSame('45.00', $entry->fresh()->base_pay);
+        $this->assertSame('50.00', $entry->fresh()->net_pay);
+        $this->assertSame(1, $entry->adjustments()->count());
+        $service->approveRun($run, $finance);
+        $this->assertValidationError(fn () => $service->refreshDraft($run, $finance), 'payroll');
     }
 
     private function assertValidationError(callable $callback, string $field): void
