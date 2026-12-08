@@ -60,8 +60,8 @@ class WorkShiftService
 
     public function update(EmployeeWorkShift $shift, array $data, User $actor): EmployeeWorkShift
     {
-        return DB::transaction(function () use ($shift, $data, $actor) {
-            $originalEmployeeId = (int) $shift->employee_profile_id;
+        $originalEmployeeId = (int) EmployeeWorkShift::query()->whereKey($shift->id)->firstOrFail()->employee_profile_id;
+        return DB::transaction(function () use ($shift, $data, $actor, $originalEmployeeId) {
             $employeeId = (int) ($data['employee_profile_id'] ?? $originalEmployeeId);
             $employees = EmployeeProfile::query()->whereIn('id', [$originalEmployeeId, $employeeId])
                 ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
@@ -124,8 +124,9 @@ class WorkShiftService
 
     public function cancel(EmployeeWorkShift $shift, User $actor): EmployeeWorkShift
     {
-        return DB::transaction(function () use ($shift, $actor) {
-            $employee = EmployeeProfile::query()->whereKey($shift->employee_profile_id)->lockForUpdate()->firstOrFail();
+        $originalEmployeeId = (int) EmployeeWorkShift::query()->whereKey($shift->id)->firstOrFail()->employee_profile_id;
+        return DB::transaction(function () use ($shift, $actor, $originalEmployeeId) {
+            $employee = EmployeeProfile::query()->whereKey($originalEmployeeId)->lockForUpdate()->firstOrFail();
             $lockedShift = EmployeeWorkShift::query()->whereKey($shift->id)->lockForUpdate()->firstOrFail();
             if ((int) $lockedShift->employee_profile_id !== (int) $employee->id) {
                 throw ValidationException::withMessages(['shift' => __('The shift assignment changed. Reload before editing.')]);

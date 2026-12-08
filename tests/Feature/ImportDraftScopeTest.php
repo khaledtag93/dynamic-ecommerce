@@ -14,6 +14,23 @@ class ImportDraftScopeTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_import_draft_metadata_rejects_invalid_mapping_and_accepts_omission(): void
+    {
+        app(AuthorizationService::class)->syncDefaults();
+        $this->actingAs($this->createSuperAdmin());
+        $this->post(route('admin.imports.store'), ['type' => 'products'])->assertRedirect()->assertSessionHasNoErrors();
+        $draft = ImportJob::query()->sole();
+        $this->assertSame('draft', $draft->status);
+        $this->assertNull($draft->column_mapping);
+        foreach (['{invalid', '[]', 'null', '{"name":4}', '{"name":""}', '{"name":{"nested":"x"}}'] as $mapping) {
+            $this->post(route('admin.imports.store'), ['type' => 'products', 'column_mapping' => $mapping])
+                ->assertSessionHasErrors('column_mapping');
+        }
+        $this->post(route('admin.imports.store'), ['type' => 'unknown'])->assertSessionHasErrors('type');
+        $this->assertDatabaseCount('import_jobs', 1);
+        $this->assertSame(0, (int) $draft->fresh()->rows_processed);
+    }
+
     public function test_import_draft_is_honestly_labeled_and_creates_no_commerce_data(): void
     {
         app(AuthorizationService::class)->syncDefaults();

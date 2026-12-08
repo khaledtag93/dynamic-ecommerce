@@ -112,6 +112,7 @@ class EmployeeController extends Controller
         unset($data['manager_employee_profile_id']);
 
         $employee = DB::transaction(function () use ($data, $managerId, $request) {
+            EmployeeProfile::query()->orderBy('id')->lockForUpdate()->pluck('id');
             $employee = EmployeeProfile::query()->create($data);
             if ($managerId !== null) {
                 $this->reportingHierarchy->assignManager($employee, (int) $managerId, $request->user());
@@ -148,18 +149,24 @@ class EmployeeController extends Controller
         $managerId = $data['manager_employee_profile_id'] ?? null;
         unset($data['manager_employee_profile_id']);
 
-        if (($data['status'] ?? EmployeeProfile::STATUS_ACTIVE) !== EmployeeProfile::STATUS_ACTIVE
-            && $employeeProfile->openAttendanceSession()->exists()) {
-            throw ValidationException::withMessages([
-                'status' => __('Clock out the employee before changing to a non-active employment status.'),
-            ]);
-        }
-
         DB::transaction(function () use ($employeeProfile, $data, $managerId, $request) {
-            $employeeProfile->update($data);
-            $this->reportingHierarchy->assignManager(
-                $employeeProfile, $managerId === null ? null : (int) $managerId, $request->user()
-            );
+            $roster = EmployeeProfile::query()->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $locked = $roster->get($employeeProfile->id);
+            abort_unless($locked, 404);
+            $this->access->assertManage($request->user(), $locked);
+            if (($data['status'] ?? EmployeeProfile::STATUS_ACTIVE) !== EmployeeProfile::STATUS_ACTIVE
+                && $locked->openAttendanceSession()->exists()) {
+                throw ValidationException::withMessages([
+                    'status' => __('Clock out the employee before changing to a non-active employment status.'),
+                ]);
+            }
+            $locked->update($data);
+            // Non-org managers can edit scoped employee data, not the reporting relationship.
+            if ($this->access->isOrganizationAdmin($request->user())) {
+                $this->reportingHierarchy->assignManager(
+                    $locked, $managerId === null ? null : (int) $managerId, $request->user()
+                );
+            }
         });
 
         return redirect()

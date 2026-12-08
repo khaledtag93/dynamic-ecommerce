@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\ImportJob;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ImportController extends Controller
 {
@@ -28,16 +30,31 @@ class ImportController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'type' => ['required', 'string', 'max:255'],
+            'type' => ['required', Rule::in(['products', 'customers', 'orders'])],
             'file_name' => ['nullable', 'string', 'max:255'],
-            'column_mapping' => ['nullable', 'string'],
+            'column_mapping' => ['nullable', 'string', 'max:16000'],
         ]);
+
+        $mapping = null;
+        if (filled($data['column_mapping'] ?? null)) {
+            $decoded = json_decode($data['column_mapping']);
+            if (! $decoded instanceof \stdClass || json_last_error() !== JSON_ERROR_NONE) {
+                throw ValidationException::withMessages(['column_mapping' => __('Enter a JSON object mapping fields to source column names.')]);
+            }
+            $mapping = (array) $decoded;
+            foreach ($mapping as $field => $column) {
+                if (trim((string) $field) === '' || ! is_string($column) || trim($column) === ''
+                    || mb_strlen((string) $field) > 255 || mb_strlen($column) > 255) {
+                    throw ValidationException::withMessages(['column_mapping' => __('Enter a JSON object mapping fields to source column names.')]);
+                }
+            }
+        }
 
         ImportJob::create([
             'type' => $data['type'],
             'file_name' => $data['file_name'] ?? null,
             'status' => 'draft',
-            'column_mapping' => $data['column_mapping'] ? json_decode($data['column_mapping'], true) : null,
+            'column_mapping' => $mapping,
             'meta' => ['future_ready' => true],
         ]);
 

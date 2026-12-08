@@ -18,7 +18,9 @@ final class ReportingHierarchyService
     public function assignManager(EmployeeProfile $employee, ?int $managerId, User $actor): EmployeeProfile
     {
         return DB::transaction(function () use ($employee, $managerId, $actor) {
-            $locked = EmployeeProfile::query()->whereKey($employee->getKey())->lockForUpdate()->firstOrFail();
+            $roster = EmployeeProfile::query()->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $locked = $roster->get($employee->getKey());
+            abort_unless($locked, 404);
             $previousId = $locked->manager_employee_profile_id === null
                 ? null : (int) $locked->manager_employee_profile_id;
 
@@ -33,7 +35,7 @@ final class ReportingHierarchyService
                     ]);
                 }
 
-                $manager = EmployeeProfile::query()->whereKey($managerId)->lockForUpdate()->first();
+                $manager = $roster->get($managerId);
                 if (!$manager || $manager->status !== EmployeeProfile::STATUS_ACTIVE
                     || !$manager->user || !$manager->user->hasPermission('workforce.manage')) {
                     throw ValidationException::withMessages([
@@ -58,7 +60,7 @@ final class ReportingHierarchyService
                         ]);
                     }
                     $cursor = $cursor->manager_employee_profile_id
-                        ? EmployeeProfile::query()->whereKey($cursor->manager_employee_profile_id)->lockForUpdate()->first()
+                        ? $roster->get($cursor->manager_employee_profile_id)
                         : null;
                 }
             }

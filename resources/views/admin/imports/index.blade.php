@@ -54,10 +54,11 @@
                         <label class="form-label">{{ __('Column mapping JSON') }}</label>
                         <textarea name="column_mapping" class="form-control @error('column_mapping') is-invalid @enderror" rows="6" placeholder='{"name":"Product Name","base_price":"Price"}'>{{ old('column_mapping') }}</textarea>
                         @error('column_mapping')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                        <div class="section-note">{{ __('Optional JSON object mapping target fields to source column names. No file is uploaded or processed.') }}</div>
                     </div>
 
                     <div class="admin-form-actions-compact">
-                        <button class="btn btn-primary btn-text-icon" data-loading-text="{{ __('Creating...') }}"><i class="mdi mdi-plus-circle-outline"></i><span>{{ __('Create job') }}</span></button>
+                        <button class="btn btn-primary btn-text-icon" data-loading-text="{{ __('Creating...') }}"><i class="mdi mdi-plus-circle-outline"></i><span>{{ __('Create import draft') }}</span></button>
                     </div>
                 </form>
             </div>
