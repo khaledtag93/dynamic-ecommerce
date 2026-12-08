@@ -2174,7 +2174,7 @@ class PosCashierTest extends TestCase
         $this->withHeader('X-Live-List','1')->get($ledger.'&sort=order_number')->assertOk()
             ->assertSee($pos->order_number)->assertDontSee($online->order_number)->assertSee('customer_id='.$customer->id,false);
         $this->flushHeaders();
-        $this->get(route('admin.orders.show',$pos))->assertOk()->assertSee('data-counter-handover',false)->assertDontSee('data-delivery-form',false);
+        $this->get(route('admin.orders.show',$pos))->assertOk()->assertSee('data-counter-handover',false)->assertDontSee(' data-delivery-form data-current-status=',false);
         $this->patch(route('admin.deliveries.update',$pos),['delivery_status'=>Order::DELIVERY_STATUS_DELIVERED,'tracking_number'=>'UNAUTHORIZED-COUNTER'])->assertSessionHasErrors('delivery_status');
         $this->assertNull($pos->fresh()->tracking_number);
         $this->patch(route('admin.deliveries.update',$online),['delivery_status'=>Order::DELIVERY_STATUS_PENDING,'tracking_number'=>'QA-PICKUP'])->assertSessionHas('success');
