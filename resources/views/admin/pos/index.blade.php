@@ -85,6 +85,13 @@
                         @endif
                     </div>
                     <p class="text-muted small mb-0 mt-1">{{ __('Track opening cash, cash sales, refunds, counted cash, and drawer variance for this cashier.') }}</p>
+                    @if($attendanceState !== null)
+                        <div class="small mt-2" data-pos-attendance-state="{{ $attendanceState }}">
+                            <strong>{{ __('My time clock') }}:</strong> {{ __(match($attendanceState) { 'clocked_in' => 'Clocked in', 'on_break' => 'On break', 'clocked_out' => 'Clocked out', default => 'Employee profile not configured' }) }}
+                            <a class="ms-1" href="{{ route('admin.workforce.time-clock') }}">{{ __('My time clock') }}</a>
+                            <div class="text-muted">{{ __('Attendance and cash shifts are separate records. Closing one does not close the other.') }}</div>
+                        </div>
+                    @endif
                 </div>
                 @if($cashShift)
                     <div class="text-end">
