@@ -23,7 +23,7 @@
     $previewProducts = $products->take(8);
 @endphp
 
-<section id="{{ $sectionKey }}" class="retail-products-v5 {{ $sectionTone }}">
+<section id="{{ $sectionKey }}" class="retail-products-v5 flowra-discovery-products {{ $sectionTone }}">
     <div class="container">
         <div class="retail-products-v5__panel">
             <div class="retail-products-v5__head">
@@ -39,7 +39,7 @@
                 @if(!empty($actionText) && !empty($actionLink))
                     <a class="retail-products-v5__action" href="{{ $actionLink }}">
                         <span>{{ $actionText }}</span>
-                        <i class="bi bi-arrow-up-right"></i>
+                        <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
                     </a>
                 @endif
             </div>
@@ -50,8 +50,8 @@
                         <span>{{ $campaignLabel }}</span>
                         <strong>{{ $sectionNote }}</strong>
                     </div>
-                    @if(!empty($actionLink))
-                        <a href="{{ $actionLink }}">{{ __('Explore') }} <i class="bi bi-arrow-up-right"></i></a>
+                    @if(!empty($actionLink) && empty($actionText))
+                        <a href="{{ $actionLink }}">{{ __('Explore') }} <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
                     @endif
                 </div>
 
@@ -74,12 +74,30 @@
 @once
     @push('styles')
     <style>
-    .retail-products-v5{position:relative;padding:clamp(3rem,5vw,5.6rem) 0;background:#fff}.retail-products-v5:nth-of-type(even){background:linear-gradient(180deg,#fff,#f8fafc,#fff)}
-    .retail-products-v5__panel{position:relative;overflow:hidden;border-radius:34px;background:linear-gradient(180deg,#fff,#f8fafc);border:1px solid rgba(226,232,240,.86);box-shadow:0 24px 80px rgba(15,23,42,.075);padding:clamp(1rem,2vw,1.45rem)}
-    .retail-products-v5__head{display:flex;align-items:flex-end;justify-content:space-between;gap:1.2rem;padding:.3rem .35rem 1.1rem}.retail-products-v5__copy{max-width:760px}.retail-products-v5__kicker{display:inline-flex;align-items:center;gap:.55rem;margin-bottom:.55rem;color:var(--lc-primary-dark);font-weight:950}.retail-products-v5__kicker i{width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;border-radius:13px;background:color-mix(in srgb,var(--lc-primary) 11%,#fff);border:1px solid color-mix(in srgb,var(--lc-primary) 20%,#fff)}.retail-products-v5 h2{margin:0;color:#0f172a;font-size:clamp(1.65rem,2.6vw,2.65rem);font-weight:950;line-height:1.08;letter-spacing:-.04em}.retail-products-v5__copy p{margin:.55rem 0 0;color:#64748b;line-height:1.75;font-weight:650}.retail-products-v5__action,.retail-products-v5__campaign a{display:inline-flex;align-items:center;gap:.45rem;border-radius:999px;font-weight:950;white-space:nowrap}.retail-products-v5__action{padding:.78rem 1rem;background:#0f172a;color:#fff;box-shadow:0 14px 32px rgba(15,23,42,.14)}.retail-products-v5__action:hover{color:#fff;background:linear-gradient(135deg,var(--lc-primary),var(--lc-secondary));transform:translateY(-1px)}
-    .retail-products-v5__campaign{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:1rem;padding:1rem 1.15rem;border-radius:26px;color:#fff;background:radial-gradient(circle at 18% 20%,color-mix(in srgb,var(--lc-primary) 45%,transparent),transparent 30%),linear-gradient(135deg,#0f172a,#111827);overflow:hidden;isolation:isolate}.retail-products-v5__campaign span{display:inline-flex;margin-bottom:.22rem;color:rgba(255,255,255,.72);font-weight:850;font-size:.85rem}.retail-products-v5__campaign strong{display:block;font-size:clamp(1rem,1.6vw,1.35rem);font-weight:950;line-height:1.35}.retail-products-v5__campaign a{padding:.65rem .85rem;background:#fff;color:#0f172a}.retail-products-v5__campaign a:hover{color:#0f172a;transform:translateY(-1px)}
-    .retail-products-v5__grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1rem}.retail-products-v5--deals .retail-products-v5__campaign{background:radial-gradient(circle at 18% 20%,rgba(251,146,60,.55),transparent 30%),linear-gradient(135deg,#7c2d12,#111827)}.retail-products-v5--hot .retail-products-v5__campaign{background:radial-gradient(circle at 18% 20%,rgba(248,113,113,.52),transparent 30%),linear-gradient(135deg,#450a0a,#111827)}.retail-products-v5--fresh .retail-products-v5__campaign{background:radial-gradient(circle at 18% 20%,rgba(96,165,250,.5),transparent 30%),linear-gradient(135deg,#172554,#111827)}
-    [dir="rtl"] .retail-products-v5__action i,[dir="rtl"] .retail-products-v5__campaign a i{transform:scaleX(-1)}@media(max-width:1199.98px){.retail-products-v5__grid{grid-template-columns:repeat(3,1fr)}}@media(max-width:991.98px){.retail-products-v5__head{align-items:flex-start;flex-direction:column}.retail-products-v5__grid{grid-template-columns:repeat(2,1fr)}}@media(max-width:575.98px){.retail-products-v5{padding:2.4rem 0}.retail-products-v5__panel{border-radius:24px}.retail-products-v5__campaign{align-items:flex-start;flex-direction:column}.retail-products-v5__grid{grid-template-columns:1fr}}
-    </style>
+.flowra-discovery-products{padding-block:clamp(1.75rem,3vw,3rem);background:var(--lc-surface)}
+.flowra-discovery-products:nth-of-type(even){background:color-mix(in srgb,var(--lc-soft) 28%,var(--lc-surface))}
+.flowra-discovery-products .retail-products-v5__panel{min-width:0}
+.flowra-discovery-products .retail-products-v5__head{display:flex;align-items:flex-end;justify-content:space-between;gap:1rem;margin-block-end:.9rem}
+.flowra-discovery-products .retail-products-v5__copy{min-width:0;max-width:70ch}
+.flowra-discovery-products .retail-products-v5__kicker{display:inline-flex;align-items:center;gap:.5rem;margin-block-end:.4rem;color:var(--lc-text);font-size:.82rem;font-weight:700}
+.flowra-discovery-products .retail-products-v5__kicker i{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--lc-soft);color:var(--lc-primary-dark)}
+.flowra-discovery-products h2{margin:0;color:var(--lc-text);font-size:clamp(1.5rem,2.6vw,2.2rem);line-height:1.25;font-weight:800;overflow-wrap:anywhere}
+.flowra-discovery-products .retail-products-v5__copy p{margin:.4rem 0 0;color:var(--lc-muted);line-height:1.65;overflow-wrap:anywhere}
+.flowra-discovery-products .retail-products-v5__action,.flowra-discovery-products .retail-products-v5__campaign a{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;min-height:44px;font-weight:700;text-decoration:none;flex:0 0 auto}
+.flowra-discovery-products .retail-products-v5__action{padding:.55rem .9rem;border:1px solid var(--lc-border);border-radius:var(--lc-control-radius);background:var(--lc-surface);color:var(--lc-text)}
+.flowra-discovery-products .retail-products-v5__action:hover{border-color:var(--lc-primary)}
+.flowra-discovery-products .retail-products-v5__campaign{display:flex;justify-content:space-between;align-items:center;gap:.75rem;margin-block-end:1rem;padding:.7rem .9rem;border-inline-start:3px solid var(--lc-primary);background:color-mix(in srgb,var(--lc-soft) 60%,var(--lc-surface));border-radius:8px}
+.flowra-discovery-products .retail-products-v5__campaign div{min-width:0}
+.flowra-discovery-products .retail-products-v5__campaign span{display:none}
+.flowra-discovery-products .retail-products-v5__campaign strong{font-size:.9rem;line-height:1.5;color:var(--lc-text);font-weight:600;overflow-wrap:anywhere}
+.flowra-discovery-products .retail-products-v5__campaign a{color:var(--lc-text)}
+.flowra-discovery-products .retail-products-v5__grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1rem}
+.flowra-discovery-products .commerce-product-card-v4{min-width:0;width:100%;box-shadow:0 5px 18px color-mix(in srgb,var(--lc-secondary) 7%,transparent)}
+.flowra-discovery-products :is(a,button):focus-visible{outline:2px solid var(--lc-primary);outline-offset:3px}
+[dir="rtl"] .flowra-discovery-products .retail-products-v5__action i,[dir="rtl"] .flowra-discovery-products .retail-products-v5__campaign a i{transform:scaleX(-1)}
+@media(max-width:1199.98px){.flowra-discovery-products .retail-products-v5__grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:991.98px){.flowra-discovery-products .retail-products-v5__grid{grid-template-columns:repeat(2,minmax(0,1fr))}.flowra-discovery-products .retail-products-v5__head{align-items:flex-start;flex-direction:column;gap:.65rem}}
+@media(max-width:575.98px){.flowra-discovery-products .retail-products-v5__grid{grid-template-columns:1fr;gap:.8rem}.flowra-discovery-products .retail-products-v5__campaign{align-items:flex-start;flex-wrap:wrap}.flowra-discovery-products .commerce-product-card-v4__media img{aspect-ratio:1.65/1}}
+</style>
     @endpush
 @endonce

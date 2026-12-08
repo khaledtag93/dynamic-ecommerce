@@ -14,12 +14,12 @@
     $categoryLink = \App\Support\StorefrontNavigation::links($storeSettings ?? [], false)['categories'];
 @endphp
 
-<section class="py-5" data-live-list>
+<section class="storefront-category-page" data-live-list>
     <div class="container">
         <div class="lc-card category-hero-card overflow-hidden mb-4">
             <div class="row g-0 align-items-center">
                 <div class="col-lg-7">
-                    <div class="p-4 p-lg-5">
+                    <div class="category-hero-copy">
                         <span class="lc-section-kicker mb-3">{{ __('Category collection') }}</span>
                         <h1 class="lc-section-title mb-3">{{ $category->name ?? __('Category Products') }}</h1>
                         <p class="text-muted mb-4">{{ $category->description ?: __('Explore available products, offers, and prices in this category.') }}</p>
@@ -59,7 +59,7 @@
 
         <div class="row g-4 align-items-start" id="category-grid">
             <div class="col-xl-3">
-                <div class="lc-card p-4 category-filter-card sticky-xl-top" style="top: 100px;">
+                <div class="lc-card category-filter-card sticky-xl-top" style="top: 100px;">
                     <div class="d-flex justify-content-between align-items-center mb-3">
                         <div>
                             <span class="lc-section-kicker mb-2">{{ __('Filter & sort') }}</span>
@@ -67,12 +67,12 @@
                         </div>
                     </div>
 
-                    <form method="GET" action="{{ route('category.products', $category->id) }}" class="d-grid gap-3" data-live-filter>
+                    <form method="GET" action="{{ route('category.products', $category->id) }}" class="category-discovery-filter-form" data-live-filter>
                         <div>
                             <label class="form-label fw-bold" for="categoryCatalogSearch">{{ __('Search inside this category') }}</label>
                             <div class="position-relative">
                                 <i class="bi bi-search category-filter-search-icon"></i>
-                                <input id="categoryCatalogSearch" type="search" name="q" maxlength="100" data-live-search autocomplete="off" value="{{ $filters['q'] }}" class="form-control lc-form-control ps-5" placeholder="{{ __('Product name or description') }}">
+                                <input id="categoryCatalogSearch" type="search" name="q" maxlength="100" data-live-search autocomplete="off" value="{{ $filters['q'] }}" class="form-control lc-form-control category-search-input" placeholder="{{ __('Product name or description') }}">
                             </div>
                         </div>
 
@@ -189,8 +189,52 @@ body[dir="rtl"] .category-filter-search-icon{left:auto;right:1rem}
 .category-empty-state .lc-empty-icon{width:80px;height:80px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--lc-soft) 82%, white);font-size:2rem;color:var(--lc-primary-dark);margin-bottom:1rem}
 .category-pagination-wrap nav{display:flex;justify-content:center}.category-pagination-wrap .pagination{gap:.45rem;flex-wrap:wrap}.category-pagination-wrap .page-link{border:none;border-radius:.9rem;padding:.72rem .95rem;color:var(--lc-primary-dark);background:color-mix(in srgb,var(--lc-soft) 72%, white);font-weight:800;box-shadow:none}.category-pagination-wrap .page-item.active .page-link{background:linear-gradient(135deg,var(--lc-primary),var(--lc-secondary));color:#fff}
 .quick-view-modal-content{border-radius:1.5rem;overflow:hidden}.quick-view-media-wrap{background:linear-gradient(180deg,color-mix(in srgb,var(--lc-soft) 78%, white),color-mix(in srgb,var(--lc-surface) 96%, transparent));min-height:100%}.quick-view-image{object-fit:contain;min-height:360px;padding:1.25rem}.quick-view-stock{display:inline-flex;align-items:center;gap:.45rem;padding:.55rem .85rem;border-radius:999px;background:color-mix(in srgb,var(--lc-primary) 10%,var(--lc-surface));border:1px solid color-mix(in srgb,var(--lc-primary) 18%,var(--lc-border));font-weight:800;color:var(--lc-primary-dark)}
-@media (max-width: 1199.98px){.sticky-xl-top{position:static!important;top:auto!important}}
+@media (max-width: 1199.98px){.storefront-category-page .sticky-xl-top{position:static!important;top:auto!important}}
 @media (max-width: 991.98px){.category-hero-card__image{min-height:240px}.category-results-bar{border-radius:1.2rem}}
+
+/* Compact category discovery. The actual form, modal, results and server contracts remain unchanged. */
+.storefront-category-page{padding-block:clamp(1.5rem,3vw,3rem)}
+.storefront-category-page .category-hero-card{border-radius:20px;box-shadow:0 5px 20px color-mix(in srgb,var(--lc-secondary) 7%,transparent)}
+.storefront-category-page .category-hero-copy{padding:clamp(1.1rem,3vw,2rem)}
+.storefront-category-page .category-hero-copy .lc-section-title{font-size:clamp(1.8rem,3vw,2.8rem);line-height:1.2;overflow-wrap:anywhere}
+.storefront-category-page .category-hero-card__media{min-height:0}
+.storefront-category-page .category-hero-card__image{min-height:0;height:clamp(180px,22vw,270px)!important;object-fit:cover}
+.storefront-category-page .category-hero-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.55rem}
+.storefront-category-page .category-hero-stat{min-width:0;padding:.7rem;border-radius:12px;box-shadow:none}
+.storefront-category-page .category-hero-stat strong{font-size:1.3rem}
+.storefront-category-page .category-hero-stat span{text-transform:none;letter-spacing:normal;line-height:1.35;font-size:.79rem;overflow-wrap:anywhere}
+.storefront-category-page .category-hero-copy .btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:.35rem}
+.storefront-category-page .category-filter-card{padding:1.15rem;border-radius:18px;background:var(--lc-surface);box-shadow:none}
+.storefront-category-page .category-discovery-filter-form{display:grid;gap:.9rem;grid-template-columns:minmax(0,1fr)}
+.storefront-category-page .category-discovery-filter-form > div{min-width:0}
+.storefront-category-page .category-discovery-filter-form .form-control,.storefront-category-page .category-discovery-filter-form .form-select{min-height:48px;width:100%;font-size:.95rem}
+.storefront-category-page .category-discovery-filter-form .category-search-input{padding-inline-start:3rem;padding-inline-end:.85rem}
+.storefront-category-page .category-filter-search-icon{left:auto;right:auto;inset-inline-start:1rem;pointer-events:none}
+body[dir="rtl"] .storefront-category-page .category-filter-search-icon{left:auto;right:auto;inset-inline-start:1rem}
+.storefront-category-page .category-discovery-filter-form .btn{min-height:44px}
+.storefront-category-page [data-live-results] .commerce-product-card-v4{width:100%;min-width:0;box-shadow:0 5px 18px color-mix(in srgb,var(--lc-secondary) 7%,transparent)}
+.storefront-category-page :is(a,button,input,select):focus-visible{outline:2px solid var(--lc-primary);outline-offset:3px}
+.storefront-category-page #category-grid{scroll-margin-top:14rem}
+@media(max-width:1199.98px){
+    .storefront-category-page .category-discovery-filter-form{grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}
+    .storefront-category-page .category-discovery-filter-form > :first-child,.storefront-category-page .category-discovery-filter-form > :last-child{grid-column:1/-1}
+}
+@media(max-width:767.98px){
+    .storefront-category-page .category-hero-card__image{height:clamp(105px,30vw,155px)!important}
+    .storefront-category-page .category-hero-copy{padding:1rem}
+    .storefront-category-page .category-hero-copy > p{margin-block-end:.9rem!important}
+    .storefront-category-page .category-hero-stats{margin-block-end:.9rem!important}
+    .storefront-category-page .category-hero-stat{padding:.55rem}
+    .storefront-category-page .category-hero-stat span{font-size:.72rem}
+    .storefront-category-page .category-hero-copy .d-flex{gap:.5rem!important}
+    .storefront-category-page .category-hero-copy .btn{flex:1 1 130px;font-size:.85rem;padding:.5rem .6rem}
+    .storefront-category-page .category-discovery-filter-form > :nth-child(4){grid-column:1/-1}
+    .storefront-category-page .category-discovery-filter-form > :last-child{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .storefront-category-page .category-discovery-filter-form > :last-child .btn{font-size:.85rem;padding:.5rem .6rem}
+    .storefront-category-page .category-grid-meta{gap:.35rem}
+    .storefront-category-page .category-grid-meta span{font-size:.75rem;padding:.35rem .55rem}
+    .storefront-category-page #category-grid{scroll-margin-top:11rem}
+}
 </style>
 @endpush
 
