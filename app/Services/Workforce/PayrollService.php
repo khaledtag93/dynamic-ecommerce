@@ -99,60 +99,7 @@ class PayrollService
                 ]);
             }
 
-            $compensations = EmployeeCompensation::query()
-                ->with('employee.user')
-                ->where('effective_from', '<=', $lockedPeriod->ends_on)
-                ->where(function ($query) use ($lockedPeriod) {
-                    $query->whereNull('effective_to')
-                        ->orWhere('effective_to', '>=', $lockedPeriod->starts_on);
-                })
-                ->whereHas('employee', function ($query) use ($lockedPeriod) {
-                    $query->where(function ($hire) use ($lockedPeriod) {
-                        $hire->whereNull('hire_date')
-                            ->orWhere('hire_date', '<=', $lockedPeriod->ends_on);
-                    })->where(function ($termination) use ($lockedPeriod) {
-                        $termination->whereNull('termination_date')
-                            ->orWhere('termination_date', '>=', $lockedPeriod->starts_on);
-                    });
-                })
-                ->orderBy('employee_profile_id')
-                ->lockForUpdate()
-                ->get();
-
-            if ($compensations->isEmpty()) {
-                throw ValidationException::withMessages([
-                    'payroll' => __('No employees with effective compensation were found for this payroll period.'),
-                ]);
-            }
-
-            $resolvedCompensations = collect();
-
-            foreach ($compensations->groupBy('employee_profile_id') as $employeeCompensations) {
-                $employee = $employeeCompensations->first()->employee;
-                $employmentStart = $lockedPeriod->starts_on->copy();
-                $employmentEnd = $lockedPeriod->ends_on->copy();
-
-                if ($employee->hire_date && $employee->hire_date->gt($employmentStart)) {
-                    $employmentStart = $employee->hire_date->copy();
-                }
-
-                if ($employee->termination_date && $employee->termination_date->lt($employmentEnd)) {
-                    $employmentEnd = $employee->termination_date->copy();
-                }
-
-                $coveringCompensations = $employeeCompensations->filter(
-                    fn (EmployeeCompensation $item) => $item->effective_from->lte($employmentStart)
-                        && (! $item->effective_to || $item->effective_to->gte($employmentEnd))
-                );
-
-                if ($coveringCompensations->count() !== 1) {
-                    throw ValidationException::withMessages([
-                        'payroll' => __('Each employee must have one compensation record covering their full employment span inside the payroll period. Split compensation periods require an explicit payroll proration policy before generation.'),
-                    ]);
-                }
-
-                $resolvedCompensations->push($coveringCompensations->first());
-            }
+            $resolvedCompensations = $this->resolveCompensations($lockedPeriod);
 
             $employeeIds = $resolvedCompensations->pluck('employee_profile_id')->unique()->values()->all();
             $this->guardStableInputs($lockedPeriod, $employeeIds);
@@ -285,6 +232,108 @@ class PayrollService
         });
     }
 
+    private function resolveCompensations(PayrollPeriod $period): Collection
+    {
+        $compensations = EmployeeCompensation::query()
+            ->with('employee.user')
+            ->where('effective_from', '<=', $period->ends_on)
+            ->where(function ($query) use ($period) {
+                $query->whereNull('effective_to')
+                    ->orWhere('effective_to', '>=', $period->starts_on);
+            })
+            ->whereHas('employee', function ($query) use ($period) {
+                $query->where(function ($hire) use ($period) {
+                    $hire->whereNull('hire_date')
+                        ->orWhere('hire_date', '<=', $period->ends_on);
+                })->where(function ($termination) use ($period) {
+                    $termination->whereNull('termination_date')
+                        ->orWhere('termination_date', '>=', $period->starts_on);
+                });
+            })
+            ->orderBy('employee_profile_id')
+            ->lockForUpdate()
+            ->get();
+
+        if ($compensations->isEmpty()) {
+            throw ValidationException::withMessages([
+                'payroll' => __('No employees with effective compensation were found for this payroll period.'),
+            ]);
+        }
+
+        $resolvedCompensations = collect();
+
+        foreach ($compensations->groupBy('employee_profile_id') as $employeeCompensations) {
+            $employee = $employeeCompensations->first()->employee;
+            $employmentStart = $period->starts_on->copy();
+            $employmentEnd = $period->ends_on->copy();
+
+            if ($employee->hire_date && $employee->hire_date->gt($employmentStart)) {
+                $employmentStart = $employee->hire_date->copy();
+            }
+
+            if ($employee->termination_date && $employee->termination_date->lt($employmentEnd)) {
+                $employmentEnd = $employee->termination_date->copy();
+            }
+
+            $coveringCompensations = $employeeCompensations->filter(
+                fn (EmployeeCompensation $item) => $item->effective_from->lte($employmentStart)
+                    && (! $item->effective_to || $item->effective_to->gte($employmentEnd))
+            );
+
+            if ($coveringCompensations->count() !== 1) {
+                throw ValidationException::withMessages([
+                    'payroll' => __('Each employee must have one compensation record covering their full employment span inside the payroll period. Split compensation periods require an explicit payroll proration policy before generation.'),
+                ]);
+            }
+
+            $resolvedCompensations->push($coveringCompensations->first());
+        }
+
+
+        return $resolvedCompensations;
+    }
+
+    public function refreshDraft(PayrollRun $run, User $actor): PayrollRun
+    {
+        return DB::transaction(function () use ($run, $actor) {
+            $lockedRun = PayrollRun::query()->whereKey($run->id)->lockForUpdate()->firstOrFail();
+            if (! $lockedRun->isDraft()) {
+                throw ValidationException::withMessages(['payroll' => __('Only Draft payroll runs can be refreshed.')]);
+            }
+            $period = PayrollPeriod::query()->whereKey($lockedRun->payroll_period_id)->lockForUpdate()->firstOrFail();
+            $compensations = $this->resolveCompensations($period)->keyBy('employee_profile_id');
+            $this->guardStableInputs($period, $compensations->keys()->all());
+            $entries = $lockedRun->entries()->lockForUpdate()->get()->keyBy('employee_profile_id');
+            foreach ($entries as $id => $entry) {
+                if (! $compensations->has($id)) {
+                    if ($entry->adjustments()->exists()) {
+                        throw ValidationException::withMessages(['payroll' => __('Remove or review adjustments for ineligible employees before refreshing payroll.')]);
+                    }
+                    $entry->delete();
+                }
+            }
+            foreach ($compensations as $id => $compensation) {
+                $current = $this->createEntrySnapshot($lockedRun, $period, $compensation);
+                $entry = $entries->get($id);
+                if (! $entry) {
+                    $current->save();
+                    continue;
+                }
+                if ($entry->adjustments()->exists() && ($entry->currency_snapshot !== $current->currency_snapshot
+                    || ($entry->adjustments()->where('type', PayrollAdjustment::TYPE_OVERTIME)->exists()
+                        && ! data_get($current->calculation_snapshot, 'compensation.overtime_eligible')))) {
+                    throw ValidationException::withMessages(['payroll' => __('Review incompatible adjustments before refreshing payroll.')]);
+                }
+                $entry->fill(collect($current->getAttributes())->except('calculation_snapshot')->all());
+                $entry->calculation_snapshot = $current->calculation_snapshot;
+                $entry->save();
+                $this->recalculateEntry($entry);
+            }
+            $this->activityLogService->log('workforce', 'payroll_draft_refreshed', __('Payroll draft refreshed.'), $actor->id, $lockedRun, ['payroll_period_id' => $period->id]);
+            return $lockedRun->fresh();
+        });
+    }
+
     public function approveRun(PayrollRun $run, User $actor): PayrollRun
     {
         return DB::transaction(function () use ($run, $actor) {
@@ -299,14 +348,14 @@ class PayrollService
             $period = PayrollPeriod::query()->whereKey($lockedRun->payroll_period_id)->lockForUpdate()->firstOrFail();
 
             $entries = $lockedRun->entries()->lockForUpdate()->get();
-            $this->guardStableInputs($period, $entries->pluck('employee_profile_id')->all());
+            $compensations = $this->resolveCompensations($period)->keyBy('employee_profile_id');
+            if ($entries->pluck('employee_profile_id')->sort()->values()->all() !== $compensations->keys()->sort()->values()->all()) {
+                throw ValidationException::withMessages(['payroll' => __('Payroll inputs changed after generation. Review the draft before approval.')]);
+            }
+            $this->guardStableInputs($period, $compensations->keys()->all());
 
             foreach ($entries as $entry) {
-                $compensation = EmployeeCompensation::query()
-                    ->with('employee.user')
-                    ->whereKey(data_get($entry->calculation_snapshot, 'compensation.id'))
-                    ->where('employee_profile_id', $entry->employee_profile_id)
-                    ->first();
+                $compensation = $compensations->get($entry->employee_profile_id);
 
                 if (! $compensation) {
                     throw ValidationException::withMessages([
