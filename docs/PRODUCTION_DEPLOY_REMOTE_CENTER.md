@@ -1,5 +1,7 @@
 # Phase 6.5 — Remote Deploy Center
 
+> **Superseded for production mutation:** see [Production recovery boundary](PRODUCTION_RECOVERY_BOUNDARY.md). The historical commands below are not approved execution instructions. Legacy mutation and remote execution are blocked in the source candidate until qualified operator recovery is available.
+
 This implementation is **remote-only**.
 
 ## How it works

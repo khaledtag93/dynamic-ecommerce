@@ -1,5 +1,7 @@
 # Deploy Flow
 
+> **Superseded for production mutation:** see [Production recovery boundary](docs/PRODUCTION_RECOVERY_BOUNDARY.md). The historical commands below are not approved execution instructions. Legacy mutation and remote execution are blocked in the source candidate until qualified operator recovery is available.
+
 ## Source-control workflow
 
 `main` is the canonical production branch.

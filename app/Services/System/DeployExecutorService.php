@@ -367,6 +367,11 @@ class DeployExecutorService
             $this->isEnabled() ? __('Deploy Center is enabled in configuration.') : __('ALLOW_DEPLOY_CENTER is disabled, so live deploy actions are blocked.')
         );
 
+        if (app()->environment('production')) {
+            $this->pushReadinessCheck($checks, 'operator_release_contract', 'blocker',
+                __('Deploy script'), __('Production changes require the reviewed operator release and recovery contract.'));
+        }
+
         $workspaceExists = File::isDirectory($workspace);
         $this->pushReadinessCheck(
             $checks,

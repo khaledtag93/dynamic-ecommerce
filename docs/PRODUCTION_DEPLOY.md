@@ -1,5 +1,7 @@
 # Production Deploy Guide (V2)
 
+> **Superseded for production mutation:** see [Production recovery boundary](PRODUCTION_RECOVERY_BOUNDARY.md). The historical commands below are not approved execution instructions. Legacy mutation and remote execution are blocked in the source candidate until qualified operator recovery is available.
+
 This project uses a safe one-click deploy flow for Hostinger.
 
 ## Server Structure
