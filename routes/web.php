@@ -638,6 +638,7 @@ Route::prefix('admin')
             Route::post('/workforce/payroll/periods/{payrollPeriod}/generate', [PayrollController::class, 'generate'])->name('workforce.payroll.periods.generate');
             Route::post('/workforce/payroll/entries/{payrollEntry}/adjustments', [PayrollController::class, 'addAdjustment'])->name('workforce.payroll.adjustments.store');
             Route::delete('/workforce/payroll/adjustments/{payrollAdjustment}', [PayrollController::class, 'removeAdjustment'])->name('workforce.payroll.adjustments.destroy');
+            Route::patch('/workforce/payroll/runs/{payrollRun}/refresh', [PayrollController::class, 'refresh'])->name('workforce.payroll.runs.refresh');
             Route::patch('/workforce/payroll/runs/{payrollRun}/approve', [PayrollController::class, 'approve'])->name('workforce.payroll.runs.approve');
             Route::patch('/workforce/payroll/runs/{payrollRun}/paid', [PayrollController::class, 'markPaid'])->name('workforce.payroll.runs.paid');
 
