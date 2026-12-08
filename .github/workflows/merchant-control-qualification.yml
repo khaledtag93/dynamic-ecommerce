@@ -1,0 +1,245 @@
+name: Integrated order ledger and POS linkage qualification
+
+on:
+  push:
+    branches:
+      - qa/operations-linkage-f3e995ec
+
+permissions:
+  contents: read
+
+jobs:
+  g08:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: dynamic_test
+          MYSQL_ROOT_PASSWORD: g08-disposable-test
+          MYSQL_ROOT_HOST: "%"
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pg08-disposable-test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Confirm exact candidate
+        run: |
+          test "$(git rev-parse HEAD^)" = 'f3e995ecd12e57cefb1668ed11465b30b71f3648'
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/merchant-control-qualification.yml'
+          git diff --check HEAD^ HEAD
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: mbstring, dom, xml, xmlwriter, pdo_mysql, bcmath, intl, curl, zip
+          coverage: none
+          tools: composer:v2
+      - name: Prepare locked dependencies and existing CDN assets
+        run: |
+          composer install --no-interaction --prefer-dist --no-progress --no-scripts --no-plugins
+          command -v google-chrome
+          node -e 'if(typeof WebSocket!=="function")process.exit(1)'
+          mkdir -p /tmp/g08-assets
+          curl -fsSL --max-time 30 https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css -o /tmp/g08-assets/bootstrap.css
+          curl -fsSL --max-time 30 https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js -o /tmp/g08-assets/bootstrap.js
+          curl -fsSL --max-time 30 https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css -o /tmp/g08-assets/icons.css
+          curl -fsSL --max-time 30 https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/fonts/bootstrap-icons.woff2 -o /tmp/g08-assets/icons.woff2
+          curl -fsSL --max-time 30 https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/fonts/bootstrap-icons.woff -o /tmp/g08-assets/icons.woff
+      - name: Isolated actual Laravel qualification
+        env:
+          DB_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          set -euo pipefail
+          test ! -e .env
+          test ! -e bootstrap/cache/config.php
+          DB_IP="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$DB_CONTAINER")"
+          [[ "$DB_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sudo useradd --system --create-home --shell /bin/bash flowrag08
+          uid="$(id -u flowrag08)"
+          sudo iptables -I OUTPUT 1 -m owner --uid-owner "$uid" -j REJECT
+          sudo iptables -I OUTPUT 1 -m owner --uid-owner "$uid" -p tcp -d "$DB_IP" --dport 3306 -j ACCEPT
+          sudo iptables -I OUTPUT 1 -m owner --uid-owner "$uid" -o lo -j ACCEPT
+          sudo ip6tables -I OUTPUT 1 -m owner --uid-owner "$uid" -j REJECT
+          if sudo -u flowrag08 timeout 3 bash -c 'exec 3<>/dev/tcp/192.0.2.1/443'; then exit 1; fi
+          echo G08_NETWORK_GUARD=PASS
+          app=/tmp/flowra-g08-app
+          sudo install -d -o flowrag08 -g flowrag08 "$app" /tmp/g08-evidence
+          sudo rsync -a --exclude=.git --chown=flowrag08:flowrag08 ./ "$app/"
+          cat > /tmp/g08-seed.php <<'PHP'
+          <?php
+          use App\Models\User;
+          use App\Models\Role;
+          use App\Models\Permission;
+          use App\Models\WebsiteSetting;
+          use App\Services\Auth\AuthorizationService;
+          require __DIR__.'/vendor/autoload.php';
+          $app=require __DIR__.'/bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          if(app()->environment()!=='testing'||DB::connection()->getDatabaseName()!=='dynamic_test')exit(1);
+          app(AuthorizationService::class)->syncDefaults();
+          $admin=User::factory()->create(['name'=>'Synthetic Merchant','email'=>'merchant@example.test','role_as'=>1]);
+          $admin->roles()->attach(Role::where('slug','super_admin')->firstOrFail()->id);
+          $role=Role::create(['name'=>'Synthetic Payments','slug'=>'mcc-browser-payments','is_system'=>false]);
+          $role->permissions()->sync(Permission::whereIn('slug',['payments.settings','dashboard.view'])->pluck('id'));
+          $restricted=User::factory()->create(['name'=>'Synthetic Finance','email'=>'finance@example.test','role_as'=>1]);
+          $restricted->roles()->attach($role->id);
+          foreach(['store_name'=>'Flowra QA','store_name_en'=>'Flowra QA','store_name_ar'=>'فلورا للاختبار','show_home_hero'=>'1','footer_show_social'=>'1','store_social_facebook'=>'https://example.test/synthetic-merchant','payment_gateway_mode'=>'sandbox','whatsapp_enabled'=>'0'] as $key=>$value)WebsiteSetting::setValue($key,$value,'branding');
+          $category=\App\Models\Category::create(['name'=>'Synthetic POS','slug'=>'synthetic-pos','description'=>'QA','meta_title'=>'QA','meta_keyword'=>'QA','meta_description'=>'QA','status'=>false]);
+          foreach([['Synthetic Counter A Unavailable','6224000000877',0],['Synthetic Counter B Available','6224000000878',5]] as [$name,$barcode,$stock]) {
+              \App\Models\Product::create(['name'=>$name,'slug'=>strtolower(str_replace(' ','-',$name)),'sku'=>'QA-'.$barcode,'barcode'=>$barcode,'category_id'=>$category->id,'base_price'=>20,'cost_price'=>8,'quantity'=>$stock,'has_variants'=>false,'stock_status'=>$stock?'in_stock':'out_of_stock','status'=>true]);
+          }
+          \App\Models\Order::create(['sales_channel'=>\App\Models\Order::SALES_CHANNEL_STOREFRONT,'order_number'=>'SYNTHETIC-WEB-LEDGER','status'=>\App\Models\Order::STATUS_PENDING,'payment_status'=>\App\Models\Order::PAYMENT_STATUS_UNPAID,'payment_method'=>\App\Models\Order::PAYMENT_METHOD_COD,'grand_total'=>25,'currency'=>'EGP','customer_name'=>'Synthetic web customer','placed_at'=>now()]);
+          echo "SYNTHETIC_MERCHANT_READY\n";
+
+          PHP
+          cat > /tmp/g08-browser.mjs <<'JS'
+          import fs from 'node:fs';
+          import {spawn} from 'node:child_process';
+          const root='http://127.0.0.1:8000';
+          const out='/tmp/g08-evidence';
+          fs.mkdirSync(out,{recursive:true});
+          const chrome=spawn('google-chrome',['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-sync','--no-first-run','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--user-data-dir=/tmp/g08-chrome','about:blank'],{stdio:['ignore','ignore','pipe']});
+          let chromeLog=''; chrome.stderr.on('data',chunk=>{chromeLog=(chromeLog+chunk.toString()).slice(-8000)}); let chromeExit=null; chrome.on('exit',(code,signal)=>{chromeExit={code,signal}}); chrome.on('error',e=>{chromeLog+=String(e)}); const wait=ms=>new Promise(r=>setTimeout(r,ms));
+          const assets={
+           'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css':['bootstrap.css','text/css'],
+           'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js':['bootstrap.js','application/javascript'],
+           'https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css':['icons.css','text/css']
+          };
+          const checks=[], errors=[], blocked=new Set();
+          const previous={en:{1280:2070,390:2408,320:2619},ar:{1280:2053,390:2245,320:2567}};
+          function record(name,pass,detail){checks.push({name,pass:!!pass,detail});console.log('BROWSER_CHECK '+name+' '+(pass?'PASS':'FAIL')+' '+JSON.stringify(detail??null));}
+          try{
+           let targets;
+           for(let i=0;i<60;i++){if(chromeExit)break;try{const port=Number(fs.readFileSync('/tmp/g08-chrome/DevToolsActivePort','utf8').split('\n')[0]);if(!Number.isInteger(port)||port<1||port>65535)throw Error('invalid devtools port');targets=await (await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.timeout(1000)})).json();break;}catch{await wait(500)}}
+           if(!targets)throw Error('Chrome unavailable: '+JSON.stringify(chromeExit)+' '+chromeLog);
+           const ws=new WebSocket(targets.find(t=>t.type==='page').webSocketDebuggerUrl);
+           await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j});
+           let id=0; const pending=new Map();
+           const call=(method,params={})=>new Promise((resolve,reject)=>{let n=++id;pending.set(n,{resolve,reject});ws.send(JSON.stringify({id:n,method,params}));});
+           ws.onmessage=async e=>{
+            const m=JSON.parse(e.data);
+            if(m.id){const p=pending.get(m.id);if(p){pending.delete(m.id);m.error?p.reject(Error(JSON.stringify(m.error))):p.resolve(m.result)}return}
+            if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.text+' '+(m.params.exceptionDetails.exception?.description||''));
+            if(m.method==='Fetch.requestPaused'){
+             const p=m.params,u=p.request.url,a=assets[u]||(u.startsWith('https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/fonts/bootstrap-icons.woff2')?['icons.woff2','font/woff2']:u.startsWith('https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/fonts/bootstrap-icons.woff')?['icons.woff','font/woff']:null);
+             try{
+              if(a)await call('Fetch.fulfillRequest',{requestId:p.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:a[1]},{name:'Access-Control-Allow-Origin',value:'*'}],body:fs.readFileSync('/tmp/g08-assets/'+a[0]).toString('base64')});
+              else if(u.startsWith(root+'/')||u.startsWith('data:'))await call('Fetch.continueRequest',{requestId:p.requestId});
+              else{blocked.add(u.split('?')[0]);await call('Fetch.failRequest',{requestId:p.requestId,errorReason:'BlockedByClient'})}
+             }catch(err){errors.push(String(err))}
+            }
+           };
+           await call('Page.enable');await call('Runtime.enable');await call('Fetch.enable',{patterns:[{urlPattern:'*'}]});
+           const ev=async expression=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.text);return r.result.value;};
+           async function navigate(path){
+            await call('Page.navigate',{url:root+path});
+            for(let i=0;i<60;i++){await wait(250);const ready=await ev("document.readyState==='complete' && location.href.startsWith('"+root+"')");if(ready){await wait(250);return;}}
+            throw Error('page not ready '+path)
+           }
+           async function shot(name){const r=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(out+'/'+name+'.png',Buffer.from(r.data,'base64'))}
+           async function awaitPage(selector){
+            for(let k=0;k<60;k++){await wait(250);if(await ev("document.readyState==='complete' && !!document.querySelector("+JSON.stringify(selector)+")"))return;}
+            throw Error('missing page '+selector+' '+await ev('location.pathname'));
+           }
+           async function login(email){
+            await navigate('/login');await awaitPage('form input[name=email]');
+            await ev("(()=>{const e=document.querySelector('input[name=email]');e.value="+JSON.stringify(email)+";document.querySelector('input[name=password]').value='password';e.form.requestSubmit()})()");
+            for(let k=0;k<60;k++){await wait(250);if(await ev("location.pathname.startsWith('/admin') && document.readyState==='complete'"))return;}
+            throw Error('synthetic login did not reach admin');
+           }
+           const pos='/admin/pos', ledger='/admin/orders';
+           async function until(expression){for(let k=0;k<80;k++){await wait(250);try{if(await ev(expression))return;}catch{}}throw Error('condition not met '+expression);}
+           await login('merchant@example.test');await navigate('/locale/en');await navigate(pos);await awaitPage('[data-pos-workspace]');
+           await ev("(()=>{const x=document.querySelector('#posBarcodeInput');x.value='6224000000878';x.form.requestSubmit()})()");
+           await until("document.readyState==='complete' && document.querySelector('[data-pos-server-total]')?.textContent.includes('20.00')");
+           await ev("(()=>{const x=document.querySelector('#posPaymentMethod');x.value='pos_card_terminal';x.dispatchEvent(new Event('change',{bubbles:true}));x.form.requestSubmit()})()");
+           await until("document.querySelector('#adminConfirmModal').classList.contains('show')");await ev("document.querySelector('#adminConfirmOk').click()");await awaitPage('[data-pos-sale-record]');
+           const salePath=await ev("location.pathname");
+           await navigate(pos);await awaitPage('[data-pos-orders-ledger]');
+           await ev("document.querySelector('[data-pos-orders-ledger]').click()");await awaitPage('#orderSalesChannel');
+           record('pos-to-ledger',await ev("document.querySelector('#orderSalesChannel').value==='pos' && !!document.querySelector('[data-order-sales-channel=pos]') && !document.querySelector('[data-order-sales-channel=storefront]')"));
+           for(const lang of ['en','ar']){
+            await navigate('/locale/'+lang);
+            for(const width of [1280,390]){
+             await call('Emulation.setDeviceMetricsOverride',{width,height:width===1280?900:844,deviceScaleFactor:1,mobile:false});
+             await navigate(ledger+'?sales_channel=pos');await awaitPage('#orderSalesChannel');
+             const state=await ev("(()=>({dir:document.documentElement.dir,overflow:document.documentElement.scrollWidth-innerWidth,channel:document.querySelector('#orderSalesChannel').value,rows:[...document.querySelectorAll('[data-order-sales-channel]')].map(x=>x.dataset.orderSalesChannel),global:!!document.querySelector('[data-order-global-metrics]')}))()");
+             record(lang+'-'+width+'-pos-ledger',state.dir===(lang==='ar'?'rtl':'ltr')&&state.overflow<=1&&state.channel==='pos'&&state.rows.length===1&&state.rows[0]==='pos'&&state.global,state);
+             await shot(lang+'-'+width+'-pos-ledger');
+             await ev("document.querySelector('[data-live-results] a.btn-view').click()");await awaitPage('[data-order-pos-record]');
+             record(lang+'-'+width+'-order-to-pos-link',await ev("document.querySelector('[data-order-pos-record]').pathname==="+JSON.stringify(salePath)));
+             await ev("document.querySelector('[data-order-pos-record]').click()");await awaitPage('[data-pos-sale-record]');
+            }
+           }
+           await navigate(ledger+'?sales_channel=pos');await awaitPage('#orderSalesChannel');
+           await ev("(()=>{const x=document.querySelector('#orderSalesChannel');x.value='storefront';x.dispatchEvent(new Event('change',{bubbles:true}))})()");
+           await until("!!document.querySelector('[data-order-sales-channel=storefront]') && !document.querySelector('[data-order-sales-channel=pos]')");
+           record('live-storefront-channel',true);await shot('ar-390-storefront-ledger');
+           await ev("document.querySelector('[data-live-results] a.btn-view').click()");await awaitPage('#order-items');
+           record('storefront-no-pos-link',await ev("!document.querySelector('[data-order-pos-record]')"));
+           ws.close();
+          }catch(e){errors.push(String(e.stack||e));console.log('BROWSER_EXCEPTION '+String(e));}
+          finally{
+           chrome.kill();fs.writeFileSync(out+'/browser-report.json',JSON.stringify({checks,errors,blocked:[...blocked]},null,2));console.log('BROWSER_SUMMARY '+JSON.stringify({passed:checks.filter(x=>x.pass).length,total:checks.length,errors:errors.length,blocked:blocked.size}));if(!checks.length||checks.some(x=>!x.pass)||errors.length)process.exitCode=1;
+          }
+
+          JS
+          sudo cp /tmp/g08-seed.php "$app/g08-seed.php"
+          sudo -u flowrag08 sh -c 'printf "APP_ENV=testing\n" > /tmp/flowra-g08-app/.env'
+          key="$(php -r 'echo "base64:".base64_encode(random_bytes(32));')"
+          sudo -u flowrag08 env -i PATH="$PATH" HOME=/home/flowrag08 \
+            APP_ENV=testing APP_DEBUG=false APP_URL=http://127.0.0.1:8000 FORCE_HTTPS=false APP_KEY="$key" \
+            DB_CONNECTION=mysql DB_HOST="$DB_IP" DB_PORT=3306 DB_DATABASE=dynamic_test \
+            DB_USERNAME=root DB_PASSWORD=g08-disposable-test CACHE_DRIVER=array CACHE_STORE=array SESSION_DRIVER=file \
+            QUEUE_CONNECTION=sync MAIL_MAILER=array FILESYSTEM_DISK=local LOCAL_SAFE_BOOT=false \
+            ALLOW_DEPLOY_CENTER=false OUTBOUND_LIVE_EMAIL_ENABLED=false OUTBOUND_LIVE_WHATSAPP_ENABLED=false \
+            QAS_MAILTRAP_ENABLED=false PAYMOB_API_KEY= PAYMOB_HMAC_SECRET= PAYMOB_INTEGRATION_ID= PAYMOB_IFRAME_ID= \
+            bash -c '
+            set -euo pipefail
+            cd /tmp/flowra-g08-app
+            php -r '"'"'$p=new PDO("mysql:host=".getenv("DB_HOST").";dbname=".getenv("DB_DATABASE"),getenv("DB_USERNAME"),getenv("DB_PASSWORD"));if($p->query("SELECT DATABASE()")->fetchColumn()!=="dynamic_test")exit(1);echo "G08_DB_IDENTITY=PASS\n";'"'"'
+            php artisan package:discover --ansi
+            php artisan view:cache
+            php artisan view:clear
+            set +e
+            vendor/bin/phpunit --filter test_integrated_sales_channel_order_ledger_and_authorized_pos_linkage --fail-on-warning --fail-on-risky
+            tests=$?
+            echo G08_PHPUNIT_EXIT=$tests
+            set -e
+            php artisan migrate:fresh --force
+            php g08-seed.php
+            php artisan serve --host=127.0.0.1 --port=8000 >/tmp/g08-evidence/server.log 2>&1 &
+            server=$!
+            trap "kill $server 2>/dev/null || true" EXIT
+            for i in $(seq 1 30); do if curl -fsS http://127.0.0.1:8000/ -o /dev/null; then break; fi; sleep 1; done
+            set +e
+            node /tmp/g08-browser.mjs
+            browser=$?
+            echo G08_BROWSER_EXIT=$browser
+            if [ "$tests" != 0 ] || [ "$browser" != 0 ]; then exit 1; fi
+            echo G08_QUALIFICATION=PASS
+          '
+      - name: Preserve synthetic browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: operations-linkage-browser-evidence
+          path: /tmp/g08-evidence/*.png
+            # report is uploaded separately below
+          retention-days: 3
+          if-no-files-found: ignore
+      - name: Preserve browser report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: operations-linkage-browser-report
+          path: /tmp/g08-evidence/browser-report.json
+          retention-days: 3
+          if-no-files-found: ignore
