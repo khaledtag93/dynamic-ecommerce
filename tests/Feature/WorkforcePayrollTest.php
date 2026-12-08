@@ -890,6 +890,8 @@ class WorkforcePayrollTest extends TestCase
         $worker = $this->staffWithRole('cashier');
         $other = $this->staffWithRole('cashier');
         $employee = $this->employeeFor($worker, 'EMP-LOCAL-PAY');
+        $managerProfile = $this->employeeFor($manager, 'EMP-LOCAL-MANAGER');
+        $employee->update(['manager_employee_profile_id' => $managerProfile->id]);
         $otherEmployee = $this->employeeFor($other, 'EMP-LOCAL-OTHER');
         $this->compensation($employee, EmployeeCompensation::BASIS_HOURLY, 60, 'EGP');
         $this->compensation($otherEmployee, EmployeeCompensation::BASIS_SALARY, 100, 'USD');
@@ -928,7 +930,7 @@ class WorkforcePayrollTest extends TestCase
         Carbon::setTestNow(Carbon::parse('2026-10-21 20:59:00', 'UTC'));
         $this->assertValidationError(fn () => $service->generateRun($period, $finance), 'payroll');
         $this->assertDatabaseCount('payroll_runs', 0);
-        Carbon::setTestNow(Carbon::parse('2026-10-22 12:00:00', 'UTC'));
+        Carbon::setTestNow(Carbon::parse('2026-10-21 21:31:00', 'UTC'));
 
         $run = $service->generateRun($period, $finance);
         $entry = $run->entries()->where('employee_profile_id', $employee->id)->firstOrFail();
