@@ -30,6 +30,12 @@ class DeliveryService
                 ->lockForUpdate()
                 ->findOrFail($order->getKey());
 
+            if ($lockedOrder->sales_channel === Order::SALES_CHANNEL_POS) {
+                throw ValidationException::withMessages([
+                    'delivery_status' => __('This purchase was completed at the store counter. No shipping address is required.'),
+                ]);
+            }
+
             $newStatus = (string) ($attributes['delivery_status'] ?? $lockedOrder->delivery_status);
             $statusChanged = $newStatus !== $lockedOrder->delivery_status;
 
