@@ -14,7 +14,7 @@
         @endif
         <a href="{{ route('admin.workforce.schedule.index') }}" class="btn btn-light border btn-text-icon"><i class="mdi mdi-calendar-multiselect-outline"></i><span>{{ __('Work schedule') }}</span></a>
         <a href="{{ route('admin.workforce.attendance.index') }}" class="btn btn-light border btn-text-icon"><i class="mdi mdi-calendar-clock-outline"></i><span>{{ __('Attendance') }}</span></a>
-        @if(auth()->user()?->hasPermission('workforce.scope.all'))
+        @if(auth()->user()?->hasPermission('workforce.scope.all') && auth()->user()?->hasPermission('workforce.manage'))
             <a href="{{ route('admin.workforce.employees.create') }}" class="btn btn-primary btn-text-icon"><i class="mdi mdi-account-plus-outline"></i><span>{{ __('Add employee') }}</span></a>
         @endif
     </x-admin.page-header>
@@ -70,6 +70,14 @@
                         @foreach($departments as $department)
                             <option value="{{ $department }}" @selected($filters['department'] === $department)>{{ $department }}</option>
                         @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label class="form-label fw-semibold" for="workforceAttendanceFilter">{{ __('Attendance') }}</label>
+                    <select id="workforceAttendanceFilter" name="attendance" class="form-select" data-live-filter-control>
+                        <option value="">{{ __('All statuses') }}</option>
+                        <option value="in" @selected(($filters['attendance'] ?? '') === 'in')>{{ __('Clocked in') }}</option>
+                        <option value="out" @selected(($filters['attendance'] ?? '') === 'out')>{{ __('Clocked out') }}</option>
                     </select>
                 </div>
                 <div>
