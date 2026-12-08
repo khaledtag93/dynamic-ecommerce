@@ -17,6 +17,7 @@
         \App\Models\Order::STATUS_CANCELLED => 1,
     ][$order->status] ?? 1;
     $currency = $order->currency ?: 'EGP';
+    $isCounterSale = $order->sales_channel === \App\Models\Order::SALES_CHANNEL_POS;
 @endphp
 
 <x-admin.page-header :kicker="__('Order details')" :title="$order->order_number" :description="__('Placed :date', ['date' => optional($order->placed_at)->format('d M Y, h:i A') ?: $order->created_at->format('d M Y, h:i A')])">
@@ -330,7 +331,9 @@
                     <div class="summary-row"><span class="text-muted">{{ __('Shipped at') }}</span><strong>{{ optional($order->shipped_at)->format('d M Y, h:i A') ?: '—' }}</strong></div>
                     <div class="summary-row"><span class="text-muted">{{ __('Delivered at') }}</span><strong>{{ optional($order->delivered_at)->format('d M Y, h:i A') ?: '—' }}</strong></div>
                 </div>
-                @if($can('delivery.manage'))
+                @if($isCounterSale)
+                    <div data-counter-handover class="text-muted small">{{ __('This purchase was completed at the store counter. No shipping address is required.') }}</div>
+                @elseif($can('delivery.manage'))
                 <form method="POST" action="{{ route('admin.deliveries.update', $order) }}" data-submit-loading data-delivery-form data-current-status="{{ $order->delivery_status }}">
                     @csrf
                     @method('PATCH')
@@ -368,7 +371,7 @@
         </div>
         @endif
 
-        @if($can('delivery.manage'))
+        @if(!$isCounterSale && $can('delivery.manage'))
         <div class="modal fade" id="deliveryStatusConfirmModal" tabindex="-1" aria-labelledby="deliveryStatusConfirmTitle" aria-hidden="true">
             <div class="modal-dialog modal-dialog-centered">
                 <div class="modal-content">
