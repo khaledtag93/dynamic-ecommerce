@@ -365,6 +365,41 @@ class SupportCaseFoundationTest extends TestCase
     }
 
 
+    public function test_support_queue_and_current_locked_lifecycle_preserve_closed_cases_and_new_messages(): void
+    {
+        app(AuthorizationService::class)->syncDefaults();
+        $agent = $this->staffWithRole('support_agent');
+        $customer = User::factory()->create(['role_as'=>0]);
+        $service = app(\App\Services\Support\SupportCaseService::class);
+        $case = $service->createForCustomer($customer, ['subject'=>'Synthetic overdue case','message'=>'Need help']);
+        $case->update(['first_response_due_at'=>now()->subHour(),'resolution_due_at'=>now()->addDay(),'assigned_to_user_id'=>$agent->id]);
+        $other = $service->createForCustomer($customer, ['subject'=>'Synthetic fresh case','message'=>'Other']);
+        $this->actingAs($agent)->get(route('admin.support.index',['queue'=>'overdue']))->assertOk()
+            ->assertSee($case->case_number)->assertDontSee($other->case_number)->assertSee('First response overdue');
+        $this->withHeader('X-Live-List','1')->get(route('admin.support.index',['queue'=>'mine']))->assertOk()
+            ->assertSee($case->case_number)->assertDontSee($other->case_number);
+        $this->flushHeaders();
+        $revision = $case->fresh()->workflowRevision();
+        $stale = $case->fresh();
+        $service->addCustomerReply($case,$customer,'New customer message');
+        $this->patch(route('admin.support.update',$case),['status'=>'closed','priority'=>'normal','assigned_to_user_id'=>$agent->id,'workflow_revision'=>$revision])
+            ->assertSessionHasErrors('workflow_revision');
+        $this->assertSame('open',$case->fresh()->status);
+        $service->updateCase($case,$agent,['status'=>'closed']);
+        $this->assertSame($agent->id,$case->fresh()->assigned_to_user_id);
+        $this->assertNotNull($case->fresh()->closed_at);
+        try {
+            $service->addCustomerReply($stale,$customer,'Stale reply must fail');
+            $this->fail('Closed case accepted stale reply');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->assertArrayHasKey('message',$e->errors());
+        }
+        $this->assertDatabaseMissing('support_case_messages',['support_case_id'=>$case->id,'body'=>'Stale reply must fail']);
+        $this->assertSame('closed',$case->fresh()->status);
+        $this->get(route('admin.support.index',['queue'=>'overdue']))->assertOk()->assertDontSee($case->case_number);
+        $this->actingAs($customer)->get(route('support.show',$case))->assertOk()->assertSee('New customer message');
+    }
+
     private function staffWithRole(string $slug): User
     {
         $user = User::factory()->create(['role_as' => 1]);

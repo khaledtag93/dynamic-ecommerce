@@ -70,6 +70,11 @@ class SupportCaseService
 
             if ($order && ! $customerId) {
                 $customerId = $order->user_id;
+                if ($customerId && User::query()->findOrFail($customerId)->isLegacyAdmin()) {
+                    throw ValidationException::withMessages([
+                        'order_id' => __('Support customers must use customer accounts, not staff accounts.'),
+                    ]);
+                }
             }
 
             $case = SupportCase::query()->create([
@@ -106,17 +111,16 @@ class SupportCaseService
 
     public function addCustomerReply(SupportCase $case, User $customer, string $body): SupportCaseMessage
     {
-        if ((int) $case->customer_id !== (int) $customer->id) {
-            abort(404);
-        }
-
-        if ($case->status === SupportCase::STATUS_CLOSED) {
-            throw ValidationException::withMessages([
-                'message' => __('Closed support cases cannot receive new replies.'),
-            ]);
-        }
-
         return DB::transaction(function () use ($case, $customer, $body) {
+            $case = SupportCase::query()->lockForUpdate()->findOrFail($case->id);
+            if ((int) $case->customer_id !== (int) $customer->id) {
+                abort(404);
+            }
+            if ($case->status === SupportCase::STATUS_CLOSED) {
+                throw ValidationException::withMessages([
+                    'message' => __('Closed support cases cannot receive new replies.'),
+                ]);
+            }
             $message = $case->messages()->create([
                 'author_user_id' => $customer->id,
                 'author_type' => SupportCaseMessage::AUTHOR_CUSTOMER,
@@ -137,6 +141,7 @@ class SupportCaseService
     public function addStaffMessage(SupportCase $case, User $actor, string $body, string $visibility): SupportCaseMessage
     {
         return DB::transaction(function () use ($case, $actor, $body, $visibility) {
+            $case = SupportCase::query()->lockForUpdate()->findOrFail($case->id);
             $message = $case->messages()->create([
                 'author_user_id' => $actor->id,
                 'author_type' => SupportCaseMessage::AUTHOR_STAFF,
@@ -168,6 +173,12 @@ class SupportCaseService
     public function updateCase(SupportCase $case, User $actor, array $payload): SupportCase
     {
         return DB::transaction(function () use ($case, $actor, $payload) {
+            $case = SupportCase::query()->lockForUpdate()->findOrFail($case->id);
+            if (isset($payload['workflow_revision']) && ! hash_equals($case->workflowRevision(), $payload['workflow_revision'])) {
+                throw ValidationException::withMessages([
+                    'workflow_revision' => __('This case changed while you were reviewing it. Review the latest conversation and save again.'),
+                ]);
+            }
             $originalPriority = $case->priority;
 
             if (array_key_exists('assigned_to_user_id', $payload) && filled($payload['assigned_to_user_id'])) {
@@ -183,13 +194,13 @@ class SupportCaseService
             $changes = [
                 'priority' => $payload['priority'] ?? $case->priority,
                 'status' => $payload['status'] ?? $case->status,
-                'assigned_to_user_id' => filled($payload['assigned_to_user_id'] ?? null)
-                    ? (int) $payload['assigned_to_user_id']
-                    : null,
+                'assigned_to_user_id' => array_key_exists('assigned_to_user_id', $payload)
+                    ? (filled($payload['assigned_to_user_id']) ? (int) $payload['assigned_to_user_id'] : null)
+                    : $case->assigned_to_user_id,
             ];
 
-            if ($changes['status'] === SupportCase::STATUS_RESOLVED && ! $case->resolved_at) {
-                $changes['resolved_at'] = now();
+            if ($changes['status'] === SupportCase::STATUS_RESOLVED) {
+                $changes['resolved_at'] = $case->resolved_at ?: now();
                 $changes['closed_at'] = null;
             } elseif ($changes['status'] === SupportCase::STATUS_CLOSED) {
                 $changes['closed_at'] = $case->closed_at ?: now();

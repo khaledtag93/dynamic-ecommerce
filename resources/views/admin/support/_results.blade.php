@@ -17,7 +17,7 @@
                     @forelse($cases as $supportCase)
                         <tr>
                             <td>
-                                <div class="fw-semibold">{{ $supportCase->case_number }}</div>
+                                <a class="fw-semibold text-decoration-none" href="{{ route('admin.support.show', $supportCase) }}">{{ $supportCase->case_number }}</a>
                                 <div class="text-muted small">{{ \Illuminate\Support\Str::limit($supportCase->subject, 70) }}</div>
                             </td>
                             <td>
@@ -28,7 +28,17 @@
                                 @endif
                             </td>
                             <td><span class="badge admin-status-badge {{ $supportCase->priority_badge_class }}">{{ $supportCase->priority_label }}</span></td>
-                            <td><span class="badge admin-status-badge {{ $supportCase->status_badge_class }}">{{ $supportCase->status_label }}</span></td>
+                            <td>
+                                <span class="badge admin-status-badge {{ $supportCase->status_badge_class }}">{{ $supportCase->status_label }}</span>
+                                @if(!in_array($supportCase->status, [\App\Models\SupportCase::STATUS_RESOLVED, \App\Models\SupportCase::STATUS_CLOSED], true))
+                                    @if(!$supportCase->first_response_at && $supportCase->first_response_sla_state === 'breached')
+                                        <div class="small text-danger">{{ __('First response overdue') }}</div>
+                                    @endif
+                                    @if($supportCase->resolution_sla_state === 'breached')
+                                        <div class="small text-danger">{{ __('Resolution overdue') }}</div>
+                                    @endif
+                                @endif
+                            </td>
                             <td>{{ $supportCase->assignee?->name ?? __('Unassigned') }}</td>
                             <td><div>{{ $supportCase->updated_at?->format('Y-m-d H:i') }}</div><div class="text-muted small">{{ $supportCase->updated_at?->diffForHumans() }}</div></td>
                             <td class="text-end"><a href="{{ route('admin.support.show', $supportCase) }}" class="btn btn-sm btn-outline-primary">{{ __('Open case') }}</a></td>

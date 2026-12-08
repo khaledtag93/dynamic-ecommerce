@@ -73,6 +73,27 @@ class SupportCase extends Model
         ];
     }
 
+    public function workflowRevision(): string
+    {
+        return hash('sha256', json_encode([
+            $this->id, $this->status, $this->priority, $this->assigned_to_user_id,
+            $this->messages()->reorder()->max('id'),
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    public function scopeActiveQueue(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->whereNotIn('status', [self::STATUS_RESOLVED, self::STATUS_CLOSED]);
+    }
+
+    public function scopeOverdueQueue(\Illuminate\Database\Eloquent\Builder $query, \Carbon\CarbonInterface $at): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->activeQueue()->where(function ($q) use ($at) {
+            $q->where(fn ($first) => $first->whereNull('first_response_at')->where('first_response_due_at', '<', $at))
+                ->orWhere('resolution_due_at', '<', $at);
+        });
+    }
+
     public function customer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'customer_id');

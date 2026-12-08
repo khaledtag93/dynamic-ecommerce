@@ -15,23 +15,38 @@
 </x-admin.page-header>
 
 <div class="admin-page-shell" data-live-list>
-    <div class="row g-3 mb-4">
-        @foreach([
-            ['label' => __('Open cases'), 'value' => $stats['open'], 'icon' => 'mdi-headset', 'tone' => 'primary'],
-            ['label' => __('Urgent'), 'value' => $stats['urgent'], 'icon' => 'mdi-alert-circle-outline', 'tone' => 'danger'],
-            ['label' => __('Unassigned'), 'value' => $stats['unassigned'], 'icon' => 'mdi-account-question-outline', 'tone' => 'warning'],
-            ['label' => __('Resolved'), 'value' => $stats['resolved'], 'icon' => 'mdi-check-circle-outline', 'tone' => 'success'],
-            ['label' => __('SLA breached'), 'value' => $stats['sla_breached'], 'icon' => 'mdi-timer-alert-outline', 'tone' => 'danger'],
-        ] as $card)
-            <div class="col-sm-6 col-xl">
-                <x-admin.stat-card :label="$card['label']" :value="$card['value']" :icon="$card['icon']" :tone="$card['tone']" class="h-100" />
+    <div class="admin-card mb-3">
+        <div class="admin-card-body">
+            <h2 class="h5 mb-2">{{ __('Support work queue') }}</h2>
+            <p class="small text-muted mb-3">{{ __('Choose a queue to focus on cases that need your attention. Counts cover all cases, before search filters.') }}</p>
+            <div class="d-flex flex-wrap gap-2" aria-label="{{ __('Support work queue') }}">
+                @foreach([
+                    ['queue'=>'overdue','label'=>__('SLA breached'),'value'=>$stats['sla_breached']],
+                    ['queue'=>'urgent','label'=>__('Urgent'),'value'=>$stats['urgent']],
+                    ['queue'=>'unassigned','label'=>__('Unassigned'),'value'=>$stats['unassigned']],
+                    ['queue'=>'mine','label'=>__('Assigned to me'),'value'=>$stats['mine']],
+                    ['queue'=>'active','label'=>__('Open cases'),'value'=>$stats['open']],
+                    ['queue'=>'resolved','label'=>__('Resolved'),'value'=>$stats['resolved']],
+                ] as $card)
+                    <a data-live-link href="{{ route('admin.support.index', ['queue'=>$card['queue']]) }}" class="btn btn-light border text-start">
+                        {{ $card['label'] }} <span class="badge text-bg-secondary">{{ $card['value'] }}</span>
+                    </a>
+                @endforeach
             </div>
-        @endforeach
+        </div>
     </div>
 
     <div class="admin-card mb-4">
         <div class="admin-card-body">
             <form method="GET" action="{{ route('admin.support.index') }}" class="admin-filter-grid" data-live-filter>
+                <div>
+                    <label class="form-label fw-semibold" for="supportQueue">{{ __('Work queue') }}</label>
+                    <select id="supportQueue" name="queue" class="form-select" data-live-filter-control>
+                        @foreach([''=>'All cases','active'=>'Open cases','urgent'=>'Urgent','unassigned'=>'Unassigned','overdue'=>'SLA breached','mine'=>'Assigned to me','resolved'=>'Resolved'] as $key => $label)
+                            <option value="{{ $key }}" @selected($filters['queue'] === $key)>{{ __($label) }}</option>
+                        @endforeach
+                    </select>
+                </div>
                 <div>
                     <label class="form-label fw-semibold" for="supportCaseSearch">{{ __('Search cases') }}</label>
                     <input id="supportCaseSearch" type="search" name="search" maxlength="100" value="{{ $filters['search'] }}" class="form-control" placeholder="{{ __('Case, subject, customer, email, or order') }}" autocomplete="off" data-live-search>

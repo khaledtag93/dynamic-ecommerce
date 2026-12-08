@@ -6305,5 +6305,13 @@
     "Compensation changed after payroll approval. Financial review is required.": "تغيرت بيانات التعويض بعد اعتماد الرواتب. يلزم إجراء مراجعة مالية.",
     "Finalized payroll: financial review required": "رواتب معتمدة: يلزم إجراء مراجعة مالية",
     "The original payroll remains unchanged. Review these recorded input changes before deciding on any separate adjustment.": "تظل الرواتب الأصلية دون تغيير. راجع تغييرات المدخلات المسجلة قبل اتخاذ قرار بشأن أي تسوية منفصلة.",
-    "Open-ended": "بدون تاريخ انتهاء"
+    "Open-ended": "بدون تاريخ انتهاء",
+    "This case changed while you were reviewing it. Review the latest conversation and save again.": "تغيرت هذه الحالة أثناء مراجعتها. راجع أحدث المحادثات ثم احفظ من جديد.",
+    "Support work queue": "قائمة عمل الدعم",
+    "Choose a queue to focus on cases that need your attention. Counts cover all cases, before search filters.": "اختر قائمة للتركيز على الحالات التي تحتاج إلى تدخلك. الأعداد تشمل جميع الحالات قبل تصفية البحث.",
+    "Assigned to me": "المسندة إليّ",
+    "Work queue": "قائمة العمل",
+    "All cases": "كل الحالات",
+    "First response overdue": "تأخر الرد الأول",
+    "Resolution overdue": "تأخر الحل"
 }

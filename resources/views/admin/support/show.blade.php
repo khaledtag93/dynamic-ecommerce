@@ -49,7 +49,7 @@
                                         <span class="text-muted small">{{ $message->created_at?->format('Y-m-d H:i') }}</span>
                                     </div>
                                 </div>
-                                <div style="white-space:pre-wrap">{{ $message->body }}</div>
+                                <div class="text-break" style="white-space:pre-wrap">{{ $message->body }}</div>
                             </div>
                         @empty
                             <div class="text-muted">{{ __('No messages yet.') }}</div>
@@ -212,6 +212,8 @@
                         <h4 class="mb-3">{{ __('Ownership & workflow') }}</h4>
                         <form method="POST" action="{{ route('admin.support.update', $supportCase) }}" data-submit-loading>
                             @csrf @method('PATCH')
+                            <input type="hidden" name="workflow_revision" value="{{ $workflowRevision }}">
+                            @error('workflow_revision')<div class="alert alert-warning" role="alert">{{ $message }}</div>@enderror
                             <div class="mb-3">
                                 <label class="form-label fw-semibold" for="supportCaseOwner">{{ __('Owner') }}</label>
                                 <select id="supportCaseOwner" name="assigned_to_user_id" class="form-select">

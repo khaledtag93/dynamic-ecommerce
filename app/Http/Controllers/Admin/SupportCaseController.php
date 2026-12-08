@@ -31,7 +31,11 @@ class SupportCaseController extends Controller
         $escapedSearch = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search);
         $like = '%' . $escapedSearch . '%';
 
+        $queue = (string) $request->string('queue');
+        $queue = in_array($queue, ['active', 'urgent', 'unassigned', 'overdue', 'mine', 'resolved'], true) ? $queue : '';
+        $at = now();
         $filters = [
+            'queue' => $queue,
             'search' => $search,
             'status' => (string) $request->string('status'),
             'priority' => (string) $request->string('priority'),
@@ -57,6 +61,16 @@ class SupportCaseController extends Controller
             ->when(array_key_exists($filters['status'], SupportCase::statusOptions()), fn ($query) => $query->where('status', $filters['status']))
             ->when(array_key_exists($filters['priority'], SupportCase::priorityOptions()), fn ($query) => $query->where('priority', $filters['priority']))
             ->when($filters['assigned_to_user_id'], fn ($query, $assigneeId) => $query->where('assigned_to_user_id', $assigneeId))
+            ->when($queue, function ($query) use ($queue, $at, $request) {
+                match ($queue) {
+                    'active' => $query->activeQueue(),
+                    'urgent' => $query->activeQueue()->where('priority', SupportCase::PRIORITY_URGENT),
+                    'unassigned' => $query->activeQueue()->whereNull('assigned_to_user_id'),
+                    'overdue' => $query->overdueQueue($at),
+                    'mine' => $query->activeQueue()->where('assigned_to_user_id', $request->user()->id),
+                    'resolved' => $query->where('status', SupportCase::STATUS_RESOLVED),
+                };
+            })
             ->latest('updated_at')
             ->latest('id')
             ->paginate($filters['per_page'])
@@ -67,33 +81,12 @@ class SupportCaseController extends Controller
         }
 
         $stats = [
-            'open' => SupportCase::query()->whereIn('status', [
-                SupportCase::STATUS_OPEN,
-                SupportCase::STATUS_PENDING_CUSTOMER,
-                SupportCase::STATUS_PENDING_TEAM,
-            ])->count(),
-            'urgent' => SupportCase::query()->where('priority', SupportCase::PRIORITY_URGENT)->whereNotIn('status', [
-                SupportCase::STATUS_RESOLVED,
-                SupportCase::STATUS_CLOSED,
-            ])->count(),
-            'unassigned' => SupportCase::query()->whereNull('assigned_to_user_id')->whereNotIn('status', [
-                SupportCase::STATUS_RESOLVED,
-                SupportCase::STATUS_CLOSED,
-            ])->count(),
+            'open' => SupportCase::query()->activeQueue()->count(),
+            'urgent' => SupportCase::query()->activeQueue()->where('priority', SupportCase::PRIORITY_URGENT)->count(),
+            'unassigned' => SupportCase::query()->activeQueue()->whereNull('assigned_to_user_id')->count(),
             'resolved' => SupportCase::query()->where('status', SupportCase::STATUS_RESOLVED)->count(),
-            'sla_breached' => SupportCase::query()
-                ->whereNotIn('status', [SupportCase::STATUS_RESOLVED, SupportCase::STATUS_CLOSED])
-                ->where(function ($query) {
-                    $query->where(function ($firstResponse) {
-                        $firstResponse->whereNull('first_response_at')
-                            ->whereNotNull('first_response_due_at')
-                            ->where('first_response_due_at', '<', now());
-                    })->orWhere(function ($resolution) {
-                        $resolution->whereNotNull('resolution_due_at')
-                            ->where('resolution_due_at', '<', now());
-                    });
-                })
-                ->count(),
+            'sla_breached' => SupportCase::query()->overdueQueue($at)->count(),
+            'mine' => SupportCase::query()->activeQueue()->where('assigned_to_user_id', $request->user()->id)->count(),
         ];
 
         $staff = User::query()
@@ -151,9 +144,10 @@ class SupportCaseController extends Controller
         $supportCase->load([
             'customer:id,name,email',
             'assignee:id,name,email',
-            'messages.author:id,name,email',
+            'messages.author:id,name',
         ]);
 
+        $workflowRevision = $supportCase->workflowRevision();
         $commerceContext = $this->supportCaseContextService->build($supportCase, $request->user());
 
         $staff = User::query()
@@ -176,7 +170,7 @@ class SupportCaseController extends Controller
             ],
         ])->all();
 
-        return view('admin.support.show', compact('supportCase', 'staff', 'replyTemplates', 'replyTemplatePayload', 'commerceContext'));
+        return view('admin.support.show', compact('supportCase', 'staff', 'replyTemplates', 'replyTemplatePayload', 'commerceContext', 'workflowRevision'));
     }
 
     public function settings()
@@ -272,6 +266,7 @@ class SupportCaseController extends Controller
             'status' => ['required', Rule::in(array_keys(SupportCase::statusOptions()))],
             'priority' => ['required', Rule::in(array_keys(SupportCase::priorityOptions()))],
             'assigned_to_user_id' => ['nullable', 'integer', 'exists:users,id'],
+            'workflow_revision' => ['nullable', 'string', 'size:64', 'regex:/^[a-f0-9]{64}$/'],
         ]);
 
         $this->supportCaseService->updateCase($supportCase, $request->user(), $validated);
