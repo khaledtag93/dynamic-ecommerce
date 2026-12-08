@@ -2125,6 +2125,80 @@ class PosCashierTest extends TestCase
         $this->get(route('admin.orders.show',$pos))->assertForbidden();
     }
 
+    public function test_integrated_customer_identity_and_workforce_availability_boundaries(): void
+    {
+        $admin = $this->createSuperAdmin();
+        $customer = User::factory()->create(['role_as'=>0,'name'=>'Synthetic History Customer','email'=>'history-old@example.test']);
+        $other = User::factory()->create(['role_as'=>0]);
+        $product = $this->product('Synthetic Customer History Item','6224000000882',5,false,20,8);
+        $cart = app(PosService::class)->cartFor($admin);
+        $this->actingAs($admin)->withSession(['locale'=>'en']);
+        $this->post(route('admin.pos.customer.attach',[$cart,$customer]))->assertSessionHas('success');
+        $this->post(route('admin.pos.scan',$cart),['barcode'=>$product->barcode])->assertSessionHas('success');
+        $this->post(route('admin.pos.checkout',$cart),['payment_method'=>Order::PAYMENT_METHOD_POS_CARD])->assertSessionHas('success');
+        $pos = Order::where('sales_channel',Order::SALES_CHANNEL_POS)->firstOrFail();
+        $customer->update(['email'=>'history-new@example.test']);
+        $web = Order::query()->create([
+            'user_id'=>$other->id,'sales_channel'=>Order::SALES_CHANNEL_STOREFRONT,
+            'order_number'=>'SYNTHETIC-OTHER-HISTORY','status'=>Order::STATUS_PENDING,
+            'payment_status'=>Order::PAYMENT_STATUS_UNPAID,'payment_method'=>Order::PAYMENT_METHOD_COD,
+            'customer_name'=>'Synthetic other account','customer_email'=>$customer->email,
+            'grand_total'=>25,'currency'=>'EGP','delivery_method'=>Order::DELIVERY_METHOD_PICKUP,
+            'delivery_status'=>Order::DELIVERY_STATUS_PENDING,'placed_at'=>now(),
+        ]);
+        $this->get(route('admin.customers.show',$customer))->assertOk()
+            ->assertSee('data-customer-orders',false)->assertSee('data-customer-sales-channel="pos"',false);
+        $ledger=route('admin.orders.index',['customer_id'=>$customer->id]);
+        $this->get($ledger)->assertOk()->assertSee($pos->order_number)->assertDontSee($web->order_number)
+            ->assertSee('data-customer-order-scope',false);
+        $this->withHeader('X-Live-List','1')->get($ledger)->assertOk()->assertSee($pos->order_number)
+            ->assertDontSee($web->order_number)->assertSee('customer_id='.$customer->id,false);
+        $this->flushHeaders();
+        $this->get(route('admin.orders.show',$pos))->assertOk()->assertSee('data-counter-handover',false)
+            ->assertDontSee('data-delivery-form',false);
+        $this->patch(route('admin.deliveries.update',$pos),['delivery_status'=>Order::DELIVERY_STATUS_DELIVERED,'tracking_number'=>'INVALID-COUNTER-TRACKING'])
+            ->assertSessionHasErrors('delivery_status');
+        $this->assertNull($pos->fresh()->tracking_number);
+        $this->patch(route('admin.deliveries.update',$web),['delivery_status'=>Order::DELIVERY_STATUS_PENDING,'delivery_notes'=>'Synthetic pickup note'])
+            ->assertSessionHas('success');
+        $this->assertSame('Synthetic pickup note',$web->fresh()->delivery_notes);
+
+        app(AuthorizationService::class)->syncDefaults();
+        $role = Role::query()->create(['name'=>'Synthetic Team Viewer','slug'=>'synthetic-team-viewer','is_system'=>false]);
+        $role->permissions()->sync(\App\Models\Permission::whereIn('slug',['workforce.view','workforce.clock'])->pluck('id'));
+        $manager = User::factory()->create(['role_as'=>1,'name'=>'Synthetic Team Viewer']);
+        $manager->roles()->attach($role->id);
+        $staff = User::factory()->create(['role_as'=>1,'name'=>'Synthetic Visible Cashier']);
+        $outsider = User::factory()->create(['role_as'=>1,'name'=>'Synthetic Outside Employee']);
+        $profiles = [];
+        foreach ([$manager,$staff,$outsider] as $i=>$user) {
+            $profiles[] = \App\Models\EmployeeProfile::create(['user_id'=>$user->id,'employee_code'=>'QA-WF-'.$i,'employment_type'=>'full_time','status'=>'active']);
+        }
+        $profiles[1]->forceFill(['manager_employee_profile_id'=>$profiles[0]->id])->save();
+        $attendance=app(\App\Services\Workforce\AttendanceService::class);
+        $attendance->clockIn($staff);
+        $attendance->clockIn($outsider);
+        $this->actingAs($manager)->get(route('admin.workforce.employees.index',['attendance'=>'in']))->assertOk()
+            ->assertSee('Synthetic Visible Cashier')->assertDontSee('Synthetic Outside Employee')->assertDontSee('QA-WF-0')
+            ->assertSee('id="workforceAttendanceFilter"',false);
+        $this->withHeader('X-Live-List','1')->get(route('admin.workforce.employees.index',['attendance'=>'in']))->assertOk()
+            ->assertSee('Synthetic Visible Cashier')->assertDontSee('Synthetic Outside Employee');
+        $this->flushHeaders();
+        $attendance->clockOut($staff);
+        $this->get(route('admin.workforce.employees.index',['attendance'=>'out']))->assertOk()
+            ->assertSee('Synthetic Visible Cashier')->assertDontSee('Synthetic Outside Employee');
+        $this->get(route('admin.workforce.employees.create'))->assertForbidden();
+        $this->get(route('admin.workforce.payroll.index'))->assertForbidden();
+
+        $customerRole=Role::query()->create(['name'=>'Synthetic Customer Viewer','slug'=>'synthetic-customer-viewer','is_system'=>false]);
+        $customerRole->permissions()->sync(\App\Models\Permission::where('slug','customers.manage')->pluck('id'));
+        $viewer=User::factory()->create(['role_as'=>1]);
+        $viewer->roles()->attach($customerRole->id);
+        $this->actingAs($viewer)->get(route('admin.customers.show',$customer))->assertOk()->assertDontSee('data-customer-orders',false);
+        $this->get(route('admin.customers.statement',$customer))->assertOk()->assertDontSee('href="'.route('admin.orders.show',$pos).'"',false);
+        $this->get($ledger)->assertForbidden();
+    }
+
     private function product(
         string $name,
         string $barcode,
