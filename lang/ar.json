@@ -6285,5 +6285,6 @@
     "Merchant workspace": "مساحة عمل التاجر",
     "Operational module access": "الوصول إلى الوحدات التشغيلية",
     "These are existing entry points allowed by your role. Access does not establish commercial entitlement, activation or provider readiness.": "هذه نقاط الدخول المتاحة حسب صلاحياتك. الوصول لا يثبت الاستحقاق التجاري أو التفعيل أو جاهزية مزود الخدمة.",
-    "Sales channel": "قناة البيع"
+    "Sales channel": "قناة البيع",
+    "Delivery operations exclude completed counter sales. Storefront pickup remains included.": "عمليات التوصيل لا تشمل مبيعات الكاشير المكتملة. ويظل الاستلام من المتجر للطلبات الإلكترونية ضمنها."
 }
