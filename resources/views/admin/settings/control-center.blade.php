@@ -7,12 +7,24 @@
     <x-admin.page-header :kicker="__('Settings')" :title="__('Merchant Control Center')" :description="__('Manage your store from one workspace. Current settings are shown below; changes use the existing editors.')">
         <a href="{{ route('frontend.home') }}" class="btn btn-outline-primary" target="_blank" rel="noopener">{{ __('Open storefront') }}</a>
     </x-admin.page-header>
-    <div class="merchant-contract" data-control-boundaries>
+    <details class="merchant-contract" data-control-boundaries><summary>{{ __('Feature & module management') }}</summary><div class="merchant-contract-grid">
         <div><strong>{{ __('Presentation visibility') }}</strong><span>{{ __('Controls what customers see, not module access.') }}</span></div>
         <div><strong>{{ __('Configured activation') }}</strong><span>{{ __('Enabled settings do not prove provider readiness.') }}</span></div>
         <div><strong>{{ __('Commercial entitlement') }}</strong><span>{{ __('Packages and entitlements are not managed here yet.') }}</span></div>
         <div><strong>{{ __('Role access') }}</strong><span>{{ __('Access is controlled by existing roles and permissions.') }}</span></div>
-    </div>
+    </div></details>
+    <details class="merchant-contract" data-module-access>
+        <summary>{{ __('Operational module access') }}</summary>
+        <p class="merchant-note">{{ __('These are existing entry points allowed by your role. Access does not establish commercial entitlement, activation or provider readiness.') }}</p>
+        <div class="merchant-actions">
+            @foreach(\App\Support\MerchantWorkspace::tasks(auth()->user()) as $entry)
+                <a class="btn btn-light border" data-module-entry="{{ $entry['id'] }}" href="{{ route($entry['route']) }}">{{ __($entry['title']) }}</a>
+            @endforeach
+        </div>
+        @if(auth()->user()->hasPermission('permissions.manage'))
+            <a class="btn btn-outline-primary mt-2" href="{{ route('admin.permissions.index') }}">{{ __('Roles & Permissions') }}</a>
+        @endif
+    </details>
     @foreach($groups as $key => $group)
         <section class="merchant-group" aria-labelledby="merchant-group-{{ $key }}">
             <h2 id="merchant-group-{{ $key }}">{{ __($group['title']) }}</h2>
@@ -57,9 +69,10 @@
 
 @push('styles')
 <style>
+.merchant-contract{border:1px solid var(--admin-border);border-radius:10px;background:var(--admin-surface);padding:.65rem .85rem}.merchant-contract summary{cursor:pointer;font-weight:700;min-height:32px}.merchant-contract-grid{margin-top:.5rem}
 .merchant-control{display:grid;gap:1.35rem;min-width:0;color:var(--admin-text)}
-.merchant-contract{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:.65rem;background:var(--admin-surface);border:1px solid var(--admin-border);border-radius:14px;padding:1rem}
-.merchant-contract>div{display:grid;gap:.3rem;min-width:0;padding:.5rem;overflow-wrap:anywhere}
+.merchant-contract-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:.65rem;background:var(--admin-surface);border:1px solid var(--admin-border);border-radius:14px;padding:1rem}
+.merchant-contract-grid>div{display:grid;gap:.3rem;min-width:0;padding:.5rem;overflow-wrap:anywhere}
 .merchant-contract strong{font-size:.88rem}.merchant-contract span{color:var(--admin-muted);font-size:.8rem;line-height:1.55}
 .merchant-group h2{font-size:1.15rem;font-weight:750;margin:0 0 .7rem}
 .merchant-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:.8rem}
@@ -74,6 +87,6 @@
 .merchant-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:auto}.merchant-actions .btn{min-height:44px;display:inline-flex;align-items:center;gap:.4rem;white-space:normal;text-align:start}
 [dir=rtl] .merchant-actions .mdi-arrow-right{transform:scaleX(-1)}
 .merchant-control :is(a,summary):focus-visible{outline:2px solid var(--admin-primary);outline-offset:2px}
-@media(max-width:575.98px){.merchant-control{gap:1rem}.merchant-contract{grid-template-columns:1fr 1fr;padding:.5rem;gap:.25rem}.merchant-grid{grid-template-columns:1fr}.merchant-card{padding:.85rem}}
+@media(max-width:575.98px){.merchant-control{gap:1rem}.merchant-contract-grid{grid-template-columns:1fr 1fr;padding:.5rem;gap:.25rem}.merchant-grid{grid-template-columns:1fr}.merchant-card{padding:.85rem}}
 </style>
 @endpush

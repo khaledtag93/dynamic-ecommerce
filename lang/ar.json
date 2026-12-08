@@ -6279,5 +6279,10 @@
     "Packages and entitlements are not managed here yet.": "لا تُدار الباقات والاستحقاقات التجارية من هنا حاليًا.",
     ":enabled of :total settings enabled": ":enabled من :total إعدادات مفعلة",
     "View current settings": "عرض الإعدادات الحالية",
-    "Open editor": "فتح المحرر"
+    "Open editor": "فتح المحرر",
+    "Configuration": "الإعدادات",
+    "Feature & module management": "إدارة الميزات والوحدات",
+    "Merchant workspace": "مساحة عمل التاجر",
+    "Operational module access": "الوصول إلى الوحدات التشغيلية",
+    "These are existing entry points allowed by your role. Access does not establish commercial entitlement, activation or provider readiness.": "هذه نقاط الدخول المتاحة حسب صلاحياتك. الوصول لا يثبت الاستحقاق التجاري أو التفعيل أو جاهزية مزود الخدمة."
 }

@@ -5561,5 +5561,10 @@
     "Packages and entitlements are not managed here yet.": "Packages and entitlements are not managed here yet.",
     ":enabled of :total settings enabled": ":enabled of :total settings enabled",
     "View current settings": "View current settings",
-    "Open editor": "Open editor"
+    "Open editor": "Open editor",
+    "Configuration": "Configuration",
+    "Feature & module management": "Feature & module management",
+    "Merchant workspace": "Merchant workspace",
+    "Operational module access": "Operational module access",
+    "These are existing entry points allowed by your role. Access does not establish commercial entitlement, activation or provider readiness.": "These are existing entry points allowed by your role. Access does not establish commercial entitlement, activation or provider readiness."
 }

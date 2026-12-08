@@ -12,13 +12,13 @@
                     </span>
                 @else
                     <span class="admin-brand-mark">
-                        <i class="mdi mdi-cupcake"></i>
+                        <i class="mdi mdi-storefront-outline"></i>
                     </span>
                 @endif
 
                 <span class="admin-brand-text">
                     <strong>{{ $storeSettings['project_name'] ?? $storeSettings['store_name'] ?? 'Storefront' }}</strong>
-                    <small>{{ $storeSettings['store_name'] ?? __('Admin Dashboard') }}</small>
+                    <small>{{ __('Merchant workspace') }}</small>
                 </span>
             </a>
 
@@ -29,7 +29,7 @@
                     </span>
                 @else
                     <span class="admin-brand-mark">
-                        <i class="mdi mdi-cupcake"></i>
+                        <i class="mdi mdi-storefront-outline"></i>
                     </span>
                 @endif
             </a>
@@ -52,7 +52,7 @@
                         <img src="{{ \App\Support\AdminBranding::mediaUrl($adminBrandPath, 'admin_logo') }}" alt="">
                     </span>
                 @else
-                    <span class="admin-mobile-brand__mark"><i class="mdi mdi-cupcake"></i></span>
+                    <span class="admin-mobile-brand__mark"><i class="mdi mdi-storefront-outline"></i></span>
                 @endif
             </a>
 

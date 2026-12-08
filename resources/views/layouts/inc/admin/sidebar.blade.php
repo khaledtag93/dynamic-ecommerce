@@ -16,7 +16,7 @@
     $inventoryOpen = $isRoute('admin.purchases.*', 'admin.inventory.*', 'admin.suppliers.*', 'admin.cost-calculator.*');
     $marketingOpen = $isRoute('admin.coupons.*', 'admin.promotions.*');
     $channelsOpen = $isRoute('admin.settings.control', 'admin.settings.shipping.*', 'admin.settings.branding', 'admin.settings.content*', 'admin.settings.whatsapp*', 'admin.settings.notifications*', 'admin.settings.payments*', 'admin.settings.deploy-center*', 'admin.imports.*');
-    $teamOpen = $isRoute('admin.workforce.*', 'admin.notifications.*', 'admin.permissions.*');
+    $teamOpen = $isRoute('admin.workforce.*', 'admin.notifications.*');
 
   @endphp
 
@@ -29,14 +29,6 @@
             </div>
         </div>
     </div>
-
-    @if($can('dashboard.view'))
-        <div class="sidebar-quick-access px-3 pt-3 pb-2">
-            <a href="{{ route('admin.dashboard') }}" class="sidebar-quick-chip w-100 {{ $isRoute('admin.dashboard') ? 'active' : '' }}" aria-current="{{ $isRoute('admin.dashboard') ? 'page' : 'false' }}">
-                <i class="mdi mdi-view-dashboard-outline"></i><span>{{ __('Admin home') }}</span>
-            </a>
-        </div>
-    @endif
 
     @if($can('dashboard.view') || $can('analytics.revenue.view') || $can('analytics.growth.view') || $can('growth.view'))
     <details class="sidebar-group" data-admin-sidebar-group {{ $overviewOpen ? 'open' : '' }}>
@@ -224,60 +216,29 @@
     </details>
     @endif
 
-    @if($can('settings.manage') || $can('deploy.manage') || $can('payments.settings') || $can('imports.manage') || $can('permissions.manage'))
-    <details class="sidebar-group" data-admin-sidebar-group {{ $channelsOpen ? 'open' : '' }}>
-        <summary class="sidebar-group-summary" aria-expanded="{{ $channelsOpen ? 'true' : 'false' }}" aria-label="{{ __('Channels & setup') }}" title="{{ __('Channels & setup') }}">
-            <span class="sidebar-group-title-wrap">
-                <span class="sidebar-group-icon"><i class="mdi mdi-cog-outline"></i></span>
-                <span>
-                    <span class="sidebar-group-title">{{ __('Channels & setup') }}</span>
-                </span>
-            </span>
+    @php($configurationGroups = \App\Support\MerchantControlCenter::groups($adminUser))
+    @if($configurationGroups !== [])
+    <details class="sidebar-group" data-admin-sidebar-group {{ \App\Support\MerchantControlCenter::isWorkspaceRoute() ? 'open' : '' }}>
+        <summary class="sidebar-group-summary" aria-expanded="{{ \App\Support\MerchantControlCenter::isWorkspaceRoute() ? 'true' : 'false' }}" aria-label="{{ __('Configuration') }}" title="{{ __('Configuration') }}">
+            <span class="sidebar-group-title-wrap"><span class="sidebar-group-icon"><i class="mdi mdi-cog-outline"></i></span><span class="sidebar-group-title">{{ __('Configuration') }}</span></span>
             <i class="mdi mdi-chevron-down sidebar-group-arrow"></i>
         </summary>
-        <div class="sidebar-group-body">
-            <ul class="nav flex-column">
-                <li class="nav-item {{ $isRoute('admin.settings.control') ? 'sidebar-current active' : '' }}">
-                    <a class="nav-link" aria-current="{{ $isRoute('admin.settings.control') ? 'page' : 'false' }}" href="{{ route('admin.settings.control') }}"><i class="mdi mdi-tune-variant menu-icon"></i><span class="menu-title">{{ __('Merchant Control Center') }}</span></a>
-                </li>
-                @if($can('settings.manage'))
-                <li class="nav-item {{ $isRoute('admin.settings.branding') ? 'sidebar-current active' : '' }}">
-                    <a class="nav-link" aria-current="{{ $isRoute('admin.settings.branding') ? 'page' : 'false' }}" href="{{ route('admin.settings.branding') }}"><i class="mdi mdi-palette-outline menu-icon"></i><span class="menu-title">{{ __('Brand & Identity') }}</span></a>
-                </li>
-                <li class="nav-item {{ $isRoute('admin.settings.content*') ? 'sidebar-current active' : '' }}">
-                    <a class="nav-link" aria-current="{{ $isRoute('admin.settings.content*') ? 'page' : 'false' }}" href="{{ route('admin.settings.content') }}"><i class="mdi mdi-file-document-edit-outline menu-icon"></i><span class="menu-title">{{ __('Store content') }}</span></a>
-                </li>
-                <li class="nav-item {{ $isRoute('admin.settings.shipping.*') ? 'sidebar-current active' : '' }}">
-                    <a class="nav-link" aria-current="{{ $isRoute('admin.settings.shipping.*') ? 'page' : 'false' }}" href="{{ route('admin.settings.shipping.methods') }}"><i class="mdi mdi-truck-cargo-container menu-icon"></i><span class="menu-title">{{ __('Shipping setup') }}</span></a>
-                </li>
-                <li class="nav-item {{ $isRoute('admin.settings.whatsapp*') ? 'sidebar-current active' : '' }}">
-                    <a class="nav-link" aria-current="{{ $isRoute('admin.settings.whatsapp*') ? 'page' : 'false' }}" href="{{ route('admin.settings.whatsapp') }}"><i class="mdi mdi-whatsapp menu-icon"></i><span class="menu-title">{{ __('WhatsApp Channel') }}</span></a>
-                </li>
-                <li class="nav-item {{ $isRoute('admin.settings.notifications*') ? 'sidebar-current active' : '' }}">
-                    <a class="nav-link" aria-current="{{ $isRoute('admin.settings.notifications*') ? 'page' : 'false' }}" href="{{ route('admin.settings.notifications') }}"><i class="mdi mdi-bell-cog-outline menu-icon"></i><span class="menu-title">{{ __('Notification Center') }}</span></a>
-                </li>
-                @endif
-                @if($can('deploy.manage'))
-                <li class="nav-item {{ $isRoute('admin.settings.deploy-center*') ? 'sidebar-current active' : '' }}">
-                    <a class="nav-link" aria-current="{{ $isRoute('admin.settings.deploy-center*') ? 'page' : 'false' }}" href="{{ route('admin.settings.deploy-center') }}"><i class="mdi mdi-rocket-launch-outline menu-icon"></i><span class="menu-title">{{ __('Deploy Center') }}</span></a>
-                </li>
-                @endif
-                @if($can('payments.settings'))
-                <li class="nav-item {{ $isRoute('admin.settings.payments*') ? 'sidebar-current active' : '' }}">
-                    <a class="nav-link" aria-current="{{ $isRoute('admin.settings.payments*') ? 'page' : 'false' }}" href="{{ route('admin.settings.payments') }}"><i class="mdi mdi-credit-card-settings-outline menu-icon"></i><span class="menu-title">{{ __('Payment methods') }}</span></a>
-                </li>
-                @endif
-                @if($can('imports.manage'))
-                <li class="nav-item {{ $isRoute('admin.imports.*') ? 'sidebar-current active' : '' }}">
-                    <a class="nav-link" aria-current="{{ $isRoute('admin.imports.*') ? 'page' : 'false' }}" href="{{ route('admin.imports.index') }}"><i class="mdi mdi-database-import-outline menu-icon"></i><span class="menu-title">{{ __('Data Imports') }}</span></a>
-                </li>
-                @endif
-            </ul>
-        </div>
+        <div class="sidebar-group-body"><ul class="nav flex-column">
+            <li class="nav-item {{ $isRoute('admin.settings.control') ? 'sidebar-current active' : '' }}">
+                <a class="nav-link" href="{{ route('admin.settings.control') }}" aria-current="{{ $isRoute('admin.settings.control') ? 'page' : 'false' }}"><i class="mdi mdi-tune-variant menu-icon"></i><span class="menu-title">{{ __('Merchant Control Center') }}</span></a>
+            </li>
+            @foreach($configurationGroups as $group)
+                @foreach($group['items'] as $item)
+                    <li class="nav-item {{ $isRoute($item['pattern']) ? 'sidebar-current active' : '' }}">
+                        <a class="nav-link" href="{{ route($item['route']) }}" aria-current="{{ $isRoute($item['pattern']) ? 'page' : 'false' }}"><i class="mdi {{ $item['icon'] }} menu-icon"></i><span class="menu-title">{{ __($item['title']) }}</span></a>
+                    </li>
+                @endforeach
+            @endforeach
+        </ul></div>
     </details>
     @endif
 
-    @if($can('workforce.view') || $can('workforce.clock') || $can('workforce.payroll.self') || $can('workforce.payroll.view') || $can('notifications.view') || $can('permissions.manage'))
+    @if($can('workforce.view') || $can('workforce.clock') || $can('workforce.payroll.self') || $can('workforce.payroll.view') || $can('notifications.view'))
     <details class="sidebar-group sidebar-group-last" data-admin-sidebar-group {{ $teamOpen ? 'open' : '' }}>
         <summary class="sidebar-group-summary" aria-expanded="{{ $teamOpen ? 'true' : 'false' }}" aria-label="{{ __('Team & workforce') }}" title="{{ __('Team & workforce') }}">
             <span class="sidebar-group-title-wrap">
@@ -334,11 +295,6 @@
                 @if($can('notifications.view'))
                 <li class="nav-item {{ $isRoute('admin.notifications.*') ? 'sidebar-current active' : '' }}">
                     <a class="nav-link" aria-current="{{ $isRoute('admin.notifications.*') ? 'page' : 'false' }}" href="{{ route('admin.notifications.index') }}"><i class="mdi mdi-bell-outline menu-icon"></i><span class="menu-title">{{ __('Admin Inbox') }}</span>@if($authNotificationCount > 0)<span class="sidebar-inline-badge sidebar-inline-badge-warn">{{ $authNotificationCount }}</span>@endif</a>
-                </li>
-                @endif
-                @if($can('permissions.manage'))
-                <li class="nav-item {{ $isRoute('admin.permissions.*') ? 'sidebar-current active' : '' }}">
-                    <a class="nav-link" aria-current="{{ $isRoute('admin.permissions.*') ? 'page' : 'false' }}" href="{{ route('admin.permissions.index') }}"><i class="mdi mdi-shield-account-outline menu-icon"></i><span class="menu-title">{{ __('Roles & Permissions') }}</span></a>
                 </li>
                 @endif
             </ul>

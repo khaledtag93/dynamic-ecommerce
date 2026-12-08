@@ -5,7 +5,7 @@
 @section('content')
 @php($can = fn (string $permission): bool => auth()->user()?->hasPermission($permission) ?? false)
 <div class="admin-page-shell admin-home">
-    <x-admin.page-header :kicker="__('Store overview')" :title="__('Admin dashboard')" :description="__('A clear view of recent activity and the next actions for your store.')">
+    <x-admin.page-header :kicker="__('Store overview')" :title="__('Merchant workspace')" :description="__('A clear view of recent activity and the next actions for your store.')">
         @if($can('catalog.manage'))
             <a href="{{ route('admin.products.create') }}" class="btn btn-primary btn-text-icon"><i class="mdi mdi-plus"></i><span>{{ __('Add product') }}</span></a>
         @endif
@@ -21,37 +21,15 @@
     </form>
 
     <nav class="admin-home-jump" aria-label="{{ __('Page sections') }}">
-        @if($kpiCards !== [])<a href="#home-overview">{{ __('Overview') }}</a>@endif
+
         @if($hasPriorities)<a href="#home-priorities">{{ __('Needs attention') }}</a>@endif
+        @if($kpiCards !== [])<a href="#home-overview">{{ __('Overview') }}</a>@endif
         @if($hasRecentActivity)<a href="#home-activity">{{ __('Recent activity') }}</a>@endif
     </nav>
 
     <div id="dashboard-search-region" aria-live="polite" aria-atomic="false">
         @include('admin.dashboard._search-results')
     </div>
-
-    @if($kpiCards !== [])
-    <section id="home-overview" aria-labelledby="home-overview-title" class="mb-4">
-        <div class="admin-home-section-heading">
-            <div><div class="admin-kicker">{{ __('Last 30 days') }}</div><h2 id="home-overview-title">{{ __('At a glance') }}</h2></div>
-            @if($can('analytics.revenue.view') || $can('analytics.growth.view'))
-            <a href="{{ route($can('analytics.revenue.view') ? 'admin.analytics.index' : 'admin.analytics.growth') }}" class="btn btn-light border btn-sm btn-text-icon"><span>{{ __('Explore analytics') }}</span><i class="mdi mdi-arrow-top-right"></i></a>
-            @endif
-        </div>
-        <div class="row g-3">
-            @foreach($kpiCards as $kpi)
-                <div class="col-sm-6 col-xl-3">
-                    <div class="admin-card admin-home-metric h-100">
-                        <div class="admin-home-metric-icon"><i class="mdi {{ $kpi['icon'] }}"></i></div>
-                        <div class="admin-home-metric-label">{{ $kpi['label'] }}</div>
-                        <div class="admin-home-metric-value">{{ $kpi['value'] }}</div>
-                        <p class="mb-0 text-muted small">{{ $kpi['copy'] }}</p>
-                    </div>
-                </div>
-            @endforeach
-        </div>
-    </section>
-    @endif
 
     @if($hasPriorities)
     <section id="home-priorities" aria-labelledby="home-priorities-title" class="mb-4">
@@ -90,14 +68,35 @@
     </section>
     @endif
 
+    @if($kpiCards !== [])
+    <section id="home-overview" aria-labelledby="home-overview-title" class="mb-4">
+        <div class="admin-home-section-heading">
+            <div><div class="admin-kicker">{{ __('Last 30 days') }}</div><h2 id="home-overview-title">{{ __('At a glance') }}</h2></div>
+            @if($can('analytics.revenue.view') || $can('analytics.growth.view'))
+            <a href="{{ route($can('analytics.revenue.view') ? 'admin.analytics.index' : 'admin.analytics.growth') }}" class="btn btn-light border btn-sm btn-text-icon"><span>{{ __('Explore analytics') }}</span><i class="mdi mdi-arrow-top-right"></i></a>
+            @endif
+        </div>
+        <div class="row g-3">
+            @foreach($kpiCards as $kpi)
+                <div class="col-sm-6 col-xl-3">
+                    <div class="admin-card admin-home-metric h-100">
+                        <div class="admin-home-metric-icon"><i class="mdi {{ $kpi['icon'] }}"></i></div>
+                        <div class="admin-home-metric-label">{{ $kpi['label'] }}</div>
+                        <div class="admin-home-metric-value">{{ $kpi['value'] }}</div>
+                        <p class="mb-0 text-muted small">{{ $kpi['copy'] }}</p>
+                    </div>
+                </div>
+            @endforeach
+        </div>
+    </section>
+    @endif
+
     <section class="mb-4" aria-labelledby="home-workspaces-title">
         <div class="admin-home-section-heading"><div><div class="admin-kicker">{{ __('Quick access') }}</div><h2 id="home-workspaces-title">{{ __('Your workspaces') }}</h2></div></div>
         <div class="admin-card admin-home-links">
-            @if($can('orders.view'))<a href="{{ route('admin.orders.index') }}"><i class="mdi mdi-cart-outline"></i><span>{{ __('Orders') }}</span><i class="mdi mdi-arrow-top-right"></i></a>@endif
-            @if($can('catalog.manage'))<a href="{{ route('admin.products.index') }}"><i class="mdi mdi-package-variant-closed"></i><span>{{ __('Products') }}</span><i class="mdi mdi-arrow-top-right"></i></a>@endif
-            @if($can('growth.view'))<a href="{{ route('admin.growth.index') }}"><i class="mdi mdi-chart-line"></i><span>{{ __('Growth Engine') }}</span><i class="mdi mdi-arrow-top-right"></i></a>@endif
-            @if($can('settings.manage'))<a href="{{ route('admin.settings.branding') }}"><i class="mdi mdi-palette-outline"></i><span>{{ __('Brand & Identity') }}</span><i class="mdi mdi-arrow-top-right"></i></a>@endif
-            @if($can('notifications.view'))<a href="{{ route('admin.notifications.index') }}"><i class="mdi mdi-bell-outline"></i><span>{{ __('Admin Inbox') }}</span><i class="mdi mdi-arrow-top-right"></i></a>@endif
+            @foreach(\App\Support\MerchantWorkspace::entries(auth()->user()) as $entry)
+                <a data-workspace-task="{{ $entry['id'] }}" href="{{ route($entry['route']) }}"><i class="mdi {{ $entry['icon'] }}"></i><span>{{ __($entry['title']) }}</span><i class="mdi mdi-arrow-top-right"></i></a>
+            @endforeach
             @unless($hasWorkspaces)
                 <div class="admin-home-empty">
                     <i class="mdi mdi-shield-account-outline" aria-hidden="true"></i>

@@ -157,11 +157,7 @@ class DashBoardController extends Controller
 
         $hasPriorities = $can('orders.view') || $can('catalog.manage') || $can('payments.view');
         $hasRecentActivity = $can('orders.view') || $can('catalog.manage');
-        $hasWorkspaces = $can('orders.view')
-            || $can('catalog.manage')
-            || $can('growth.view')
-            || $can('settings.manage')
-            || $can('notifications.view');
+        $hasWorkspaces = \App\Support\MerchantWorkspace::entries($user) !== [];
 
         return view('admin.dashboard', compact(
             'q',
