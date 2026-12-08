@@ -4,10 +4,13 @@
 
 @section('content')
 <x-admin.page-header :kicker="__('Point of Sale')" :title="__('Cash Shift Review')" :description="__('Review cashier drawer sessions, expected cash, counted cash, and reconciliation variances.')">
+    @if(auth()->user()->hasPermission('pos.manage'))
     <a href="{{ route('admin.pos.index') }}" class="btn btn-light border"><i class="mdi mdi-cash-register me-1"></i>{{ __('Open POS') }}</a>
+    @endif
 </x-admin.page-header>
 
-<div class="admin-page-shell" data-live-list>
+<div class="admin-page-shell" data-live-list data-pos-shift-review>
+    <h4 class="mb-0" data-pos-all-shift-metrics>{{ __('All shifts') }}</h4>
     <div class="row g-3">
         <div class="col-sm-6 col-xl"><div class="admin-card h-100"><div class="admin-card-body"><div class="text-muted small">{{ __('Open shifts') }}</div><div class="h3 mb-0">{{ number_format($shiftMetrics['open']) }}</div></div></div></div>
         <div class="col-sm-6 col-xl"><div class="admin-card h-100"><div class="admin-card-body"><div class="text-muted small">{{ __('Closed shifts') }}</div><div class="h3 mb-0">{{ number_format($shiftMetrics['closed']) }}</div></div></div></div>
