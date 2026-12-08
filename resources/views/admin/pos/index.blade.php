@@ -4,8 +4,20 @@
 
 @section('content')
 <style>
-    .pos-shell { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(320px, .75fr); gap: 1.5rem; align-items: start; }
-    .pos-checkout-sticky { position: sticky; top: 1rem; }
+    .pos-workspace { container-type: inline-size; min-width: 0; }
+    .pos-shell { display:grid; grid-template-columns:minmax(0,1fr); gap:1rem; align-items:start; }
+    .pos-taskbar { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; padding:.75rem; border:1px solid var(--admin-border); border-radius:1rem; margin-bottom:1rem; background:var(--admin-surface); }
+    .pos-taskbar .btn { min-height:44px; display:inline-flex; align-items:center; gap:.35rem; }
+    .pos-task-total { margin-inline-start:auto; font-weight:800; font-variant-numeric:tabular-nums; }
+    .pos-section { scroll-margin-top:5rem; min-width:0; }
+    .pos-shift-panel > summary { cursor:pointer; padding:.75rem 1rem; font-weight:700; }
+    .pos-shift-panel[open] > summary { border-bottom:1px solid var(--admin-border); }
+    .pos-checkout-sticky { min-width:0; }
+    @container (min-width: 920px) { .pos-shell { grid-template-columns:minmax(0,1.45fr) minmax(320px,.85fr); } .pos-checkout-sticky { position:sticky; top:1rem; } }
+    @container (max-width: 919px) { .pos-checkout-sticky { position:static; } }
+    @container (max-width: 1100px) { .pos-cart-line { grid-template-columns:repeat(2,minmax(0,1fr)) !important; } .pos-cart-line__item { grid-column:1/-1; } .pos-discount-form { grid-template-columns:1fr !important; } }
+    @media (max-width: 575.98px) { .pos-task-total { flex-basis:100%; margin-inline-start:0; } .pos-taskbar .btn { flex:1 1 auto; } }
+    .pos-checkout-sticky { align-self:start; }
     .pos-scan-field { min-height: 3.35rem; font-size: 1.05rem; }
     .pos-cart-line { display: grid; grid-template-columns: minmax(0, 1.5fr) 110px 120px 105px 44px; gap: .8rem; align-items: center; padding: 1rem 0; border-bottom: 1px solid var(--admin-border); }
     .pos-cart-line:last-child { border-bottom: 0; }
@@ -32,7 +44,7 @@
     .pos-variance--over { color: var(--bs-primary); }
     .pos-variance--short { color: var(--bs-danger); }
     .pos-action-dock { position: sticky; bottom: .75rem; z-index: 12; margin-top: 1rem; padding: .7rem; border: 1px solid var(--admin-border); border-radius: 1rem; background: color-mix(in srgb, var(--admin-surface) 94%, transparent); backdrop-filter: blur(12px); box-shadow: 0 12px 30px rgba(15,23,42,.10); }
-    @media (max-width: 1199.98px) { .pos-shell { grid-template-columns: 1fr; } .pos-checkout-sticky { position: static; } }
+
     @media (max-width: 767.98px) {
         .pos-cart-line { grid-template-columns: 1fr 1fr; }
         .pos-cart-line__item { grid-column: 1 / -1; }
@@ -49,8 +61,18 @@
     <span class="admin-chip"><i class="mdi mdi-account-outline me-1"></i>{{ auth()->user()->name }}</span>
 </x-admin.page-header>
 
-<div class="admin-page-shell">
-    <div class="admin-card mb-4">
+<div class="admin-page-shell pos-workspace" data-pos-workspace>
+    <nav class="pos-taskbar" aria-label="{{ __('Point of Sale') }}" data-pos-taskbar>
+        <a href="#pos-scan" class="btn btn-primary" data-pos-scan-link><i class="mdi mdi-barcode-scan" aria-hidden="true"></i>{{ __('Scan item') }}</a>
+        <a href="#pos-checkout" class="btn btn-outline-primary">{{ __('Checkout') }}</a>
+        <a href="#pos-shift" class="btn btn-light border" data-pos-shift-link>{{ __('Cash shift') }} · {{ $cashShift ? __('Open') : __('Not opened') }}</a>
+        @if($heldCarts->isNotEmpty())<a href="#pos-held" class="btn btn-light border">{{ __('Held sales') }} ({{ $heldCarts->count() }})</a>@endif
+        @if($recentSales->isNotEmpty())<a href="#pos-recent" class="btn btn-light border">{{ __('Your recent POS sales') }}</a>@endif
+        @if(auth()->user()->hasPermission('pos.shifts.review'))<a href="{{ route('admin.pos.shifts.index') }}" class="btn btn-light border">{{ __('Cash Shift Review') }}</a>@endif
+        <span class="pos-task-total" data-pos-server-total>EGP {{ number_format($summary['grand_total'], 2) }}</span>
+    </nav>
+    <details id="pos-shift" class="admin-card pos-section pos-shift-panel mb-3" data-pos-shift-panel @if(!$cashShift || $errors->has('shift') || $errors->has('cash_shift') || $errors->has('closing_cash_counted') || $errors->has('closing_notes') || $errors->has('opening_cash') || $errors->has('opening_notes')) open @endif>
+        <summary>{{ __('Cash shift') }} · {{ $cashShift ? __('Open') : __('Not opened') }} @if($cashShift) · {{ __('Expected cash') }}: EGP {{ number_format($cashShiftSummary['expected_cash'], 2) }} @endif</summary>
         <div class="admin-card-body">
             <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap">
                 <div>
@@ -118,11 +140,11 @@
                 </details>
             @endif
         </div>
-    </div>
+    </details>
 
     <div class="pos-shell">
         <div>
-            <div class="admin-card mb-4">
+            <section id="pos-scan" class="admin-card mb-3 pos-section">
                 <div class="admin-card-body">
                     <div class="d-flex align-items-start justify-content-between gap-3 flex-wrap mb-3">
                         <div>
@@ -148,7 +170,6 @@
                                 autocapitalize="off"
                                 spellcheck="false"
                                 enterkeyhint="done"
-                                autofocus
                             >
                             <button class="btn btn-primary px-4" data-loading-text="{{ __('Adding...') }}">{{ __('Add item') }}</button>
                         </div>
@@ -170,7 +191,7 @@
 
                     </details>
                 </div>
-            </div>
+            </section>
 
             <div class="admin-card">
                 <div class="admin-card-body">
@@ -306,89 +327,10 @@
                 </div>
             </div>
 
-            @if($heldCarts->isNotEmpty())
-                <div class="admin-card mt-4">
-                    <div class="admin-card-body">
-                        <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap mb-3">
-                            <div>
-                                <h4 class="mb-1">{{ __('Held sales') }}</h4>
-                                <p class="text-muted small mb-0">{{ __('Resume a paused cashier cart when the current sale is empty. Stock and prices are rechecked before checkout.') }}</p>
-                            </div>
-                            <span class="admin-chip">{{ $heldCarts->count() }}</span>
-                        </div>
 
-                        <div class="row g-3">
-                            @foreach($heldCarts as $heldCart)
-                                @php
-                                    $heldUnits = (int) $heldCart->items->sum('quantity');
-                                    $heldSummary = $heldSummaries[$heldCart->id] ?? ['grand_total' => 0, 'discount_total' => 0];
-                                    $heldTotal = (float) $heldSummary['grand_total'];
-                                @endphp
-                                <div class="col-lg-6">
-                                    <div class="border rounded-4 p-3 h-100">
-                                        <div class="d-flex justify-content-between align-items-start gap-3 mb-2">
-                                            <div>
-                                                <div class="fw-bold">{{ $heldCart->hold_label ?: __('Held sale #:id', ['id' => $heldCart->id]) }}</div>
-                                                <div class="text-muted small">{{ optional($heldCart->held_at)->format('M d, Y H:i') }} · {{ __(':items unit(s)', ['items' => $heldUnits]) }}</div>
-                                            </div>
-                                            <span class="fw-bold">EGP {{ number_format($heldTotal, 2) }}</span>
-                                        </div>
-
-                                        @if($heldCart->customer_name)
-                                            <div class="small mb-1">
-                                                <span class="text-muted">{{ __('Customer name') }}:</span> {{ $heldCart->customer_name }}
-                                                @if($heldCart->customer)<span class="badge badge-soft-success ms-1">{{ __('Account') }}</span>@endif
-                                            </div>
-                                        @endif
-                                        @if($heldCart->notes)
-                                            <div class="small text-muted mb-3">{{ \Illuminate\Support\Str::limit($heldCart->notes, 90) }}</div>
-                                        @endif
-
-                                        <div class="d-flex gap-2 flex-wrap mt-3">
-                                            <form method="POST" action="{{ route('admin.pos.resume', $heldCart) }}" data-submit-loading>
-                                                @csrf
-                                                <button class="btn btn-primary btn-sm btn-text-icon" data-loading-text="{{ __('Resuming...') }}">
-                                                    <i class="mdi mdi-play-circle-outline"></i><span>{{ __('Resume sale') }}</span>
-                                                </button>
-                                            </form>
-                                            <form method="POST" action="{{ route('admin.pos.held.destroy', $heldCart) }}" data-submit-loading data-confirm-title="{{ __('Discard held sale?') }}" data-confirm-message="{{ __('This removes it from the held queue without changing inventory.') }}" data-confirm-ok="{{ __('Discard') }}">
-                                                @csrf
-                                                @method('DELETE')
-                                                <button class="btn btn-light border btn-sm text-danger">{{ __('Discard') }}</button>
-                                            </form>
-                                        </div>
-                                    </div>
-                                </div>
-                            @endforeach
-                        </div>
-                    </div>
-                </div>
-            @endif
-
-            @if($recentSales->isNotEmpty())
-                <div class="admin-card mt-4">
-                    <div class="admin-card-body">
-                        <h4 class="mb-1">{{ __('Your recent POS sales') }}</h4>
-                        <p class="text-muted small mb-3">{{ __('Quick access to sales completed by this cashier account.') }}</p>
-                        <div class="row g-3">
-                            @foreach($recentSales as $sale)
-                                <div class="col-md-6">
-                                    <a href="{{ route('admin.pos.sales.show', $sale) }}" class="d-flex justify-content-between align-items-center gap-3 border rounded-4 p-3 text-decoration-none">
-                                        <span>
-                                            <span class="d-block fw-semibold">{{ $sale->order_number }}</span>
-                                            <span class="text-muted small">{{ optional($sale->placed_at)->format('M d, Y H:i') }}</span>
-                                        </span>
-                                        <span class="fw-bold">EGP {{ number_format((float) $sale->grand_total, 2) }}</span>
-                                    </a>
-                                </div>
-                            @endforeach
-                        </div>
-                    </div>
-                </div>
-            @endif
         </div>
 
-        <div class="pos-checkout-sticky">
+        <section id="pos-checkout" class="pos-checkout-sticky pos-section">
             <div class="admin-card">
                 <div class="admin-card-body">
                     <h4 class="mb-1">{{ __('Checkout') }}</h4>
@@ -568,8 +510,88 @@
                     </form>
                 </div>
             </div>
-        </div>
+        </section>
     </div>
+            @if($heldCarts->isNotEmpty())
+                <section id="pos-held" class="admin-card mt-3 pos-section">
+                    <div class="admin-card-body">
+                        <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap mb-3">
+                            <div>
+                                <h4 class="mb-1">{{ __('Held sales') }}</h4>
+                                <p class="text-muted small mb-0">{{ __('Resume a paused cashier cart when the current sale is empty. Stock and prices are rechecked before checkout.') }}</p>
+                            </div>
+                            <span class="admin-chip">{{ $heldCarts->count() }}</span>
+                        </div>
+
+                        <div class="row g-3">
+                            @foreach($heldCarts as $heldCart)
+                                @php
+                                    $heldUnits = (int) $heldCart->items->sum('quantity');
+                                    $heldSummary = $heldSummaries[$heldCart->id] ?? ['grand_total' => 0, 'discount_total' => 0];
+                                    $heldTotal = (float) $heldSummary['grand_total'];
+                                @endphp
+                                <div class="col-lg-6">
+                                    <div class="border rounded-4 p-3 h-100">
+                                        <div class="d-flex justify-content-between align-items-start gap-3 mb-2">
+                                            <div>
+                                                <div class="fw-bold">{{ $heldCart->hold_label ?: __('Held sale #:id', ['id' => $heldCart->id]) }}</div>
+                                                <div class="text-muted small">{{ optional($heldCart->held_at)->format('M d, Y H:i') }} · {{ __(':items unit(s)', ['items' => $heldUnits]) }}</div>
+                                            </div>
+                                            <span class="fw-bold">EGP {{ number_format($heldTotal, 2) }}</span>
+                                        </div>
+
+                                        @if($heldCart->customer_name)
+                                            <div class="small mb-1">
+                                                <span class="text-muted">{{ __('Customer name') }}:</span> {{ $heldCart->customer_name }}
+                                                @if($heldCart->customer)<span class="badge badge-soft-success ms-1">{{ __('Account') }}</span>@endif
+                                            </div>
+                                        @endif
+                                        @if($heldCart->notes)
+                                            <div class="small text-muted mb-3">{{ \Illuminate\Support\Str::limit($heldCart->notes, 90) }}</div>
+                                        @endif
+
+                                        <div class="d-flex gap-2 flex-wrap mt-3">
+                                            <form method="POST" action="{{ route('admin.pos.resume', $heldCart) }}" data-submit-loading>
+                                                @csrf
+                                                <button class="btn btn-primary btn-sm btn-text-icon" data-loading-text="{{ __('Resuming...') }}">
+                                                    <i class="mdi mdi-play-circle-outline"></i><span>{{ __('Resume sale') }}</span>
+                                                </button>
+                                            </form>
+                                            <form method="POST" action="{{ route('admin.pos.held.destroy', $heldCart) }}" data-submit-loading data-confirm-title="{{ __('Discard held sale?') }}" data-confirm-message="{{ __('This removes it from the held queue without changing inventory.') }}" data-confirm-ok="{{ __('Discard') }}">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button class="btn btn-light border btn-sm text-danger">{{ __('Discard') }}</button>
+                                            </form>
+                                        </div>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                </section>
+            @endif
+
+            @if($recentSales->isNotEmpty())
+                <section id="pos-recent" class="admin-card mt-3 pos-section">
+                    <div class="admin-card-body">
+                        <h4 class="mb-1">{{ __('Your recent POS sales') }}</h4>
+                        <p class="text-muted small mb-3">{{ __('Quick access to sales completed by this cashier account.') }}</p>
+                        <div class="row g-3">
+                            @foreach($recentSales as $sale)
+                                <div class="col-md-6">
+                                    <a href="{{ route('admin.pos.sales.show', $sale) }}" class="d-flex justify-content-between align-items-center gap-3 border rounded-4 p-3 text-decoration-none">
+                                        <span>
+                                            <span class="d-block fw-semibold">{{ $sale->order_number }}</span>
+                                            <span class="text-muted small">{{ optional($sale->placed_at)->format('M d, Y H:i') }}</span>
+                                        </span>
+                                        <span class="fw-bold">EGP {{ number_format((float) $sale->grand_total, 2) }}</span>
+                                    </a>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                </section>
+            @endif
 </div>
 
 <script>
@@ -614,8 +636,12 @@ document.addEventListener('DOMContentLoaded', function () {
         syncPaymentFields();
     }
 
-    if (barcodeInput) {
-        barcodeInput.focus();
+    const shiftPanel = document.querySelector('[data-pos-shift-panel]');
+    document.querySelector('[data-pos-shift-link]')?.addEventListener('click', () => { if (shiftPanel) shiftPanel.open = true; });
+    document.querySelector('[data-pos-scan-link]')?.addEventListener('click', () => { barcodeInput?.focus({preventScroll:true}); barcodeInput?.select(); });
+    // Keep HID scanning ready on desktop without opening mobile keyboards or scrolling past errors.
+    if (barcodeInput && window.matchMedia('(pointer:fine)').matches && !document.querySelector('.is-invalid, .alert-danger, .alert-warning')) {
+        barcodeInput.focus({preventScroll:true});
         barcodeInput.select();
     }
 
@@ -628,10 +654,13 @@ document.addEventListener('DOMContentLoaded', function () {
         const input = wrap.querySelector('input[type="search"]');
         const panel = wrap.querySelector('.pos-live-results');
         const kind = wrap.dataset.kind;
-        let timer = null, controller = null, active = -1, results = [];
-        const close = () => { panel.classList.add('d-none'); panel.innerHTML=''; input.setAttribute('aria-expanded','false'); active=-1; };
-        const paintActive = () => panel.querySelectorAll('.pos-live-option').forEach((el,i)=>el.classList.toggle('is-active',i===active));
+        let timer = null, controller = null, active = -1, results = [], generation = 0, submitting = false;
+        const close = () => { generation++; clearTimeout(timer); controller?.abort(); controller=null; panel.classList.add('d-none'); panel.innerHTML=''; input.setAttribute('aria-expanded','false'); active=-1; results=[]; };
+        const paintActive = () => panel.querySelectorAll('.pos-live-option:not(:disabled)').forEach((el,i)=>el.classList.toggle('is-active',i===active));
         const submitChoice = item => {
+            if (!item || submitting || (kind === 'product' && (!item.selectable || Number(item.stock)<1))) return;
+            submitting = true;
+            close();
             const form = document.createElement('form'); form.method='POST';
             form.action = kind === 'product' ? addProductUrlTemplate.replace('__PRODUCT__', item.product_id) : attachCustomerUrlTemplate.replace('__CUSTOMER__', item.id);
             form.innerHTML = '<input type="hidden" name="_token" value="'+escapeHtml(csrfToken)+'">';
@@ -648,7 +677,20 @@ document.addEventListener('DOMContentLoaded', function () {
             panel.classList.remove('d-none'); input.setAttribute('aria-expanded','true');
             panel.querySelectorAll('.pos-live-option:not(:disabled)').forEach(btn=>btn.addEventListener('click',()=>submitChoice(results[Number(btn.dataset.index)])));
         };
-        input.addEventListener('input', function(){ clearTimeout(timer); const q=input.value.trim(); if(q.length<2){close();return;} timer=setTimeout(async()=>{ if(controller)controller.abort(); controller=new AbortController(); try{const response=await fetch(wrap.dataset.url+'?q='+encodeURIComponent(q),{headers:{'Accept':'application/json'},signal:controller.signal}); if(!response.ok)return; const data=await response.json(); render(data.results||[]);}catch(e){if(e.name!=='AbortError')close();}},250); });
+        input.addEventListener('input', function(){
+            close();
+            const q=input.value.trim(), requestGeneration=generation;
+            if(q.length<2) return;
+            timer=setTimeout(async()=>{
+                controller=new AbortController();
+                try {
+                    const response=await fetch(wrap.dataset.url+'?q='+encodeURIComponent(q),{headers:{'Accept':'application/json'},signal:controller.signal});
+                    if(!response.ok || requestGeneration!==generation) return;
+                    const data=await response.json();
+                    if(requestGeneration===generation && input.value.trim()===q) render(data.results||[]);
+                } catch(e) { if(e.name!=='AbortError' && requestGeneration===generation) close(); }
+            },250);
+        });
         input.addEventListener('keydown', function(e){ const buttons=[...panel.querySelectorAll('.pos-live-option:not(:disabled)')]; if(e.key==='Escape'){close();return;} if(panel.classList.contains('d-none')||!buttons.length)return; if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault(); active=e.key==='ArrowDown'?Math.min(active+1,buttons.length-1):Math.max(active-1,0); paintActive(); buttons[active]?.scrollIntoView({block:'nearest'});} else if(e.key==='Enter'&&active>=0){e.preventDefault(); buttons[active]?.click();} });
         document.addEventListener('click', e=>{ if(!wrap.contains(e.target))close(); });
     });
