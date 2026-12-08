@@ -83,14 +83,23 @@
 
     @if($attendanceReviewEvents->total())
         <div class="alert alert-warning border-0 rounded-4">
-            <h5>{{ __('Attendance changed after payroll approval. Financial review is required.') }}</h5>
-            <p>{{ __('The original payroll remains unchanged. Review these recorded corrections before deciding on any separate adjustment.') }}</p>
+            <h5>{{ __('Finalized payroll: financial review required') }}</h5>
+            <p>{{ __('The original payroll remains unchanged. Review these recorded input changes before deciding on any separate adjustment.') }}</p>
             @foreach($attendanceReviewEvents as $event)
                 <div class="border-top py-2">
-                    {{ __('Employee') }} #{{ data_get($event->meta, 'employee_profile_id') }} ·
-                    {{ __('Correction') }} #{{ data_get($event->meta, 'correction_id') }}
-                    <div class="small">{{ data_get($event->meta, 'previous_start') }} → {{ data_get($event->meta, 'previous_end') }}</div>
-                    <div class="small">{{ data_get($event->meta, 'corrected_start') }} → {{ data_get($event->meta, 'corrected_end') }}</div>
+                    <div class="fw-semibold">{{ __(match($event->action) {
+                        'payroll_leave_review_required' => 'Leave changed after payroll approval. Financial review is required.',
+                        'payroll_compensation_review_required' => 'Compensation changed after payroll approval. Financial review is required.',
+                        default => 'Attendance changed after payroll approval. Financial review is required.',
+                    }) }}</div>
+                    {{ __('Employee') }} {{ $payrollRun->entries->firstWhere('employee_profile_id', data_get($event->meta, 'employee_profile_id'))?->employee_code_snapshot ?? ('#'.data_get($event->meta, 'employee_profile_id')) }}
+                    @if($event->action === 'payroll_attendance_review_required')
+                        · {{ __('Correction') }} #{{ data_get($event->meta, 'correction_id') }}
+                        <div class="small text-break">{{ __('Previous') }}: {{ \App\Support\WorkforceClock::local(\Carbon\Carbon::parse(data_get($event->meta, 'previous_start'))) }} → {{ \App\Support\WorkforceClock::local(\Carbon\Carbon::parse(data_get($event->meta, 'previous_end'))) }}</div>
+                        <div class="small text-break">{{ __('Corrected') }}: {{ \App\Support\WorkforceClock::local(\Carbon\Carbon::parse(data_get($event->meta, 'corrected_start'))) }} → {{ \App\Support\WorkforceClock::local(\Carbon\Carbon::parse(data_get($event->meta, 'corrected_end'))) }}</div>
+                    @else
+                        <div class="small">{{ __('Period') }}: {{ data_get($event->meta, 'starts_on') }} → {{ data_get($event->meta, 'ends_on') ?? __('Open-ended') }}</div>
+                    @endif
                 </div>
             @endforeach
             {{ $attendanceReviewEvents->links() }}

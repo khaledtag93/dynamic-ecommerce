@@ -74,7 +74,7 @@ class PayrollController extends Controller
         $totalsByCurrency = $this->payrollService->totalsByCurrency($payrollRun);
 
         $attendanceReviewEvents = \App\Models\AdminActivityLog::query()
-            ->where('type', 'workforce')->where('action', 'payroll_attendance_review_required')
+            ->where('type', 'workforce')->whereIn('action', ['payroll_attendance_review_required', 'payroll_leave_review_required', 'payroll_compensation_review_required'])
             ->where('subject_type', $payrollRun->getMorphClass())->where('subject_id', $payrollRun->id)
             ->latest('id')->paginate(20, ['*'], 'attendance_review_page');
 

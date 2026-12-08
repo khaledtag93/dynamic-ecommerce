@@ -205,6 +205,10 @@ class LeaveRequestService
                 ['employee_profile_id' => $employee->id]
             );
 
+            app(FinalizedPayrollReviewService::class)->record((int) $employee->id, $reviewer,
+                'payroll_leave_review_required', 'Leave changed after payroll approval. Financial review is required.',
+                $locked->starts_on->toDateString(), $locked->ends_on->toDateString(), ['leave_request_id' => $locked->id]);
+
             return $locked->fresh();
         });
     }

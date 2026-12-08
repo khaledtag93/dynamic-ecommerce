@@ -1052,6 +1052,38 @@ class WorkforcePayrollTest extends TestCase
             ->assertDontSee('Attendance changed after payroll approval. Financial review is required.');
     }
 
+    public function test_late_leave_and_compensation_require_finance_review_without_rewriting_paid_snapshot(): void
+    {
+        config(['workforce.timezone' => 'UTC']);
+        Carbon::setTestNow(Carbon::parse('2026-10-25 12:00:00', 'UTC'));
+        app(AuthorizationService::class)->syncDefaults();
+        $finance = $this->staffWithRole('finance_manager');
+        $manager = $this->staffWithRole('operations_manager');
+        $worker = $this->staffWithRole('cashier');
+        $employee = $this->employeeFor($worker, 'EMP-LATE-INPUT');
+        $employee->update(['manager_employee_profile_id' => $this->employeeFor($manager, 'EMP-LATE-SUP')->id]);
+        $this->compensation($employee, EmployeeCompensation::BASIS_SALARY, 100, 'EGP');
+        $payroll = app(PayrollService::class);
+        $period = $payroll->createPeriod(['name'=>'Late inputs','starts_on'=>'2026-10-20','ends_on'=>'2026-10-21'], $finance);
+        $run = $payroll->generateRun($period, $finance);
+        $entry = $run->entries()->firstOrFail();
+        $payroll->approveRun($run, $finance);
+        $payroll->markPaid($run->fresh(), $finance);
+        $type = EmployeeLeaveType::query()->create(['code'=>'LATE-INPUT','name'=>'Late leave','is_paid'=>true,'is_active'=>true,'default_annual_entitlement_days'=>20]);
+        $leave = app(\App\Services\Workforce\LeaveRequestService::class);
+        $request = $leave->request($worker, $type, '2026-10-20', '2026-10-20');
+        $leave->approve($request, $manager);
+        $comp = app(CompensationService::class);
+        $comp->save($employee, ['pay_basis'=>'salary','base_rate'=>'120.00','currency'=>'EGP','effective_from'=>'2026-01-01'], $finance);
+        $comp->save($employee, ['pay_basis'=>'salary','base_rate'=>'120.00','currency'=>'EGP','effective_from'=>'2026-01-01','notes'=>'Metadata only'], $finance);
+        $this->assertSame('100.00', $entry->fresh()->net_pay);
+        $this->assertSame('0.00', $entry->fresh()->paid_leave_days);
+        $this->assertSame(PayrollRun::STATUS_PAID, $run->fresh()->status);
+        $this->assertSame(2, \App\Models\AdminActivityLog::query()->where('subject_type', $run->getMorphClass())->where('subject_id',$run->id)->whereIn('action',['payroll_leave_review_required','payroll_compensation_review_required'])->count());
+        $this->actingAs($finance)->get(route('admin.workforce.payroll.runs.show',$run))->assertOk()->assertSee('Leave changed after payroll approval.')->assertSee('Compensation changed after payroll approval.');
+        $this->actingAs($worker)->get(route('admin.workforce.payroll.my-payslip',$entry))->assertOk()->assertDontSee('Finalized payroll: financial review required');
+    }
+
     private function assertValidationError(callable $callback, string $field): void
     {
         try {

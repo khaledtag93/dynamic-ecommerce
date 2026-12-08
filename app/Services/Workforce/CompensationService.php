@@ -125,8 +125,14 @@ class CompensationService
                 'notes' => $data['notes'] ?? null,
             ];
 
+            $affectedEnd = $end?->toDateString();
+            $changed = true;
             if ($sameStart) {
-                $sameStart->update($payload);
+                $originalEnd = $sameStart->effective_to?->toDateString();
+                $sameStart->fill($payload);
+                $changed = $sameStart->isDirty(['pay_basis', 'base_rate', 'currency', 'effective_to', 'overtime_eligible', 'overtime_rate_multiplier']);
+                $affectedEnd = $originalEnd === null || $affectedEnd === null ? null : max($originalEnd, $affectedEnd);
+                $sameStart->save();
                 $compensation = $sameStart;
                 $action = 'compensation_updated';
                 $description = __('Employee compensation updated.');
@@ -136,6 +142,8 @@ class CompensationService
                     ->last();
 
                 if ($previous && (! $previous->effective_to || $previous->effective_to->gte($start))) {
+                    $previousEnd = $previous->effective_to?->toDateString();
+                    $affectedEnd = $previousEnd === null || $affectedEnd === null ? null : max($previousEnd, $affectedEnd);
                     $previous->update([
                         'effective_to' => $start->copy()->subDay()->toDateString(),
                     ]);
@@ -158,6 +166,12 @@ class CompensationService
                     'currency' => $compensation->currency,
                 ]
             );
+
+            if ($changed) {
+                app(FinalizedPayrollReviewService::class)->record((int) $lockedEmployee->id, $actor,
+                    'payroll_compensation_review_required', 'Compensation changed after payroll approval. Financial review is required.',
+                    $start->toDateString(), $affectedEnd, ['compensation_id' => $compensation->id]);
+            }
 
             return $compensation->fresh();
         });

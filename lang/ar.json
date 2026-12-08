@@ -6300,5 +6300,10 @@
     "The original payroll remains unchanged. Review these recorded corrections before deciding on any separate adjustment.": "تظل الرواتب الأصلية دون تغيير. راجع التصحيحات المسجلة قبل اتخاذ قرار بشأن أي تسوية منفصلة.",
     "Enter a JSON object mapping fields to source column names.": "أدخل كائن JSON يربط الحقول بأسماء أعمدة المصدر.",
     "Optional JSON object mapping target fields to source column names. No file is uploaded or processed.": "كائن JSON اختياري يربط الحقول المستهدفة بأسماء أعمدة المصدر. لن يتم رفع أي ملف أو معالجته.",
-    "Production changes require the reviewed operator release and recovery contract.": "تتطلب تغييرات الإنتاج عقد النشر والاستعادة المعتمد للمشغل."
+    "Production changes require the reviewed operator release and recovery contract.": "تتطلب تغييرات الإنتاج عقد النشر والاستعادة المعتمد للمشغل.",
+    "Leave changed after payroll approval. Financial review is required.": "تغيرت الإجازة بعد اعتماد الرواتب. يلزم إجراء مراجعة مالية.",
+    "Compensation changed after payroll approval. Financial review is required.": "تغيرت بيانات التعويض بعد اعتماد الرواتب. يلزم إجراء مراجعة مالية.",
+    "Finalized payroll: financial review required": "رواتب معتمدة: يلزم إجراء مراجعة مالية",
+    "The original payroll remains unchanged. Review these recorded input changes before deciding on any separate adjustment.": "تظل الرواتب الأصلية دون تغيير. راجع تغييرات المدخلات المسجلة قبل اتخاذ قرار بشأن أي تسوية منفصلة.",
+    "Open-ended": "بدون تاريخ انتهاء"
 }
