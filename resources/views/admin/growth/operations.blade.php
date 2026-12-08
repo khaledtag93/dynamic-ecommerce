@@ -66,11 +66,11 @@
     @if($deliveries->isEmpty())
         <div class="gm-empty">{{ __('No deliveries yet.') }}</div>
     @else
-        <div class="table-responsive"><table class="gm-table"><thead><tr><th>{{ __('Campaign') }}</th><th>{{ __('Customer') }}</th><th>{{ __('Status') }}</th><th>{{ __('Created') }}</th><th>{{ __('Actions') }}</th></tr></thead><tbody>
+        <div class="table-responsive"><table class="gm-table"><thead><tr><th>{{ __('Campaign') }}</th><th>{{ __('Record ID') }}@if($canViewCustomerNames) / {{ __('Customer') }}@endif</th><th>{{ __('Status') }}</th><th>{{ __('Created') }}</th><th>{{ __('Actions') }}</th></tr></thead><tbody>
         @foreach($deliveries as $delivery)
             <tr>
                 <td><strong>{{ $delivery->campaign?->name ?? '—' }}</strong></td>
-                <td>{{ $delivery->user?->name ?? __('Guest') }}</td>
+                <td>#{{ $delivery->id }}@if($canViewCustomerNames) · {{ $delivery->user?->name ?? __('Guest') }}@endif</td>
                 <td><span data-growth-state>{{ $deliveryStatusLabels[$delivery->status] ?? ucfirst((string) $delivery->status) }}</span></td>
                 <td>{{ optional($delivery->created_at)->format('Y-m-d H:i') }}</td>
                 <td>@if($delivery->status === 'failed')<form method="POST" action="{{ route('admin.growth.deliveries.retry', $delivery) }}" data-growth-async data-growth-retry>@csrf @method('PATCH')<button class="btn btn-sm btn-outline-warning" data-growth-action>{{ __('Retry') }}</button></form>@else<span class="gm-mini">—</span>@endif</td>
@@ -89,9 +89,9 @@
         @if($triggerLogs->isEmpty())
             <div class="gm-empty">{{ __('No trigger logs yet.') }}</div>
         @else
-            <div class="table-responsive"><table class="gm-table"><thead><tr><th>{{ __('Campaign') }}</th><th>{{ __('Customer') }}</th><th>{{ __('Event') }}</th><th>{{ __('Triggered at') }}</th></tr></thead><tbody>
+            <div class="table-responsive"><table class="gm-table"><thead><tr><th>{{ __('Campaign') }}</th><th>{{ __('Record ID') }}@if($canViewCustomerNames) / {{ __('Customer') }}@endif</th><th>{{ __('Event') }}</th><th>{{ __('Triggered at') }}</th></tr></thead><tbody>
             @foreach($triggerLogs as $log)
-                <tr><td>{{ $log->campaign?->name ?? '—' }}</td><td>{{ $log->user?->name ?? __('Guest') }}</td><td>{{ $log->trigger_event ?? '—' }}</td><td>{{ optional($log->triggered_at)->format('Y-m-d H:i') }}</td></tr>
+                <tr><td>{{ $log->campaign?->name ?? '—' }}</td><td>#{{ $log->id }}@if($canViewCustomerNames) · {{ $log->user?->name ?? __('Guest') }}@endif</td><td>{{ $log->trigger_event ?? '—' }}</td><td>{{ optional($log->triggered_at)->format('Y-m-d H:i') }}</td></tr>
             @endforeach
             </tbody></table></div>
             @if(method_exists($triggerLogs, 'hasPages') && $triggerLogs->hasPages())
@@ -105,9 +105,9 @@
         @if($messageLogs->isEmpty())
             <div class="gm-empty">{{ __('No message logs yet.') }}</div>
         @else
-            <div class="table-responsive"><table class="gm-table"><thead><tr><th>{{ __('Campaign') }}</th><th>{{ __('Customer') }}</th><th>{{ __('Channel') }}</th><th>{{ __('Experiment') }}</th><th>{{ __('Sent at') }}</th></tr></thead><tbody>
+            <div class="table-responsive"><table class="gm-table"><thead><tr><th>{{ __('Campaign') }}</th><th>{{ __('Record ID') }}@if($canViewCustomerNames) / {{ __('Customer') }}@endif</th><th>{{ __('Channel') }}</th><th>{{ __('Experiment') }}</th><th>{{ __('Sent at') }}</th></tr></thead><tbody>
             @foreach($messageLogs as $log)
-                <tr><td>{{ $log->campaign?->name ?? '—' }}</td><td>{{ $log->user?->name ?? __('Guest') }}</td><td>{{ strtoupper((string) ($log->channel ?? '—')) }}</td><td>{{ $log->experiment?->name ?? '—' }}</td><td>{{ optional($log->sent_at)->format('Y-m-d H:i') }}</td></tr>
+                <tr><td>{{ $log->campaign?->name ?? '—' }}</td><td>#{{ $log->id }}@if($canViewCustomerNames) · {{ $log->user?->name ?? __('Guest') }}@endif</td><td>{{ strtoupper((string) ($log->channel ?? '—')) }}</td><td>{{ $log->experiment?->name ?? '—' }}</td><td>{{ optional($log->sent_at)->format('Y-m-d H:i') }}</td></tr>
             @endforeach
             </tbody></table></div>
             @if(method_exists($messageLogs, 'hasPages') && $messageLogs->hasPages())

@@ -260,7 +260,7 @@ Route::prefix('admin')
             Route::get('/growth', 'index')->name('growth.index');
             Route::get('/growth/content', 'content')->name('growth.content');
             Route::get('/growth/operations', 'operations')->name('growth.operations');
-            Route::get('/growth/insights', 'insights')->name('growth.insights');
+            Route::get('/growth/insights', 'insights')->middleware('permission:analytics.growth.view')->name('growth.insights');
         });
 
         Route::middleware('permission:growth.manage')->controller(GrowthController::class)->group(function () {

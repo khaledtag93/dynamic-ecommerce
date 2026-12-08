@@ -9,6 +9,7 @@
     $templateCount = (int) ($overviewHealth['templates'] ?? 0);
 @endphp
 
+@if($canViewAnalytics)
 <div class="gm-grid">
     <x-admin.stat-card
         :label="__('Attributed revenue')"
@@ -34,6 +35,7 @@
         tone="success"
         :help="__('Average 90-day repeat rate across recent customer cohorts.')" />
 </div>
+@endif
 
 <div class="gm-two">
     <section class="gm-panel">
@@ -77,7 +79,9 @@
             <a href="{{ route('admin.growth.templates.create') }}" class="btn btn-outline-dark">{{ __('Create template') }}</a>
             <a href="{{ route('admin.growth.segments.create') }}" class="btn btn-outline-secondary">{{ __('Create segment') }}</a>
             <a href="{{ route('admin.growth.operations') }}" class="btn btn-outline-warning">{{ __('Open operations') }}</a>
+            @if($canViewAnalytics)
             <a href="{{ route('admin.growth.insights') }}" class="btn btn-outline-success">{{ __('Open insights') }}</a>
+            @endif
         </div>
         <div class="gm-alert mt-3">{{ __('Keep setup, operations, and analytics separate so each page stays easy to scan.') }}</div>
     </section>
@@ -156,7 +160,9 @@
             <div class="gm-box"><strong>{{ __('1. Check the engine') }}</strong><div class="gm-help">{{ __('Enable the engine first. Leave customer messaging off until the journey is ready.') }}</div></div>
             <div class="gm-box"><strong>{{ __('2. Build the journey') }}</strong><div class="gm-help">{{ __('Create the campaign, then add only the rules, templates, segments, or experiments it needs.') }}</div></div>
             <div class="gm-box"><strong>{{ __('3. Validate safely') }}</strong><div class="gm-help">{{ __('Use Operations to inspect triggers and delivery behavior before enabling real sends.') }}</div></div>
+            @if($canViewAnalytics)
             <div class="gm-box"><strong>{{ __('4. Measure the result') }}</strong><div class="gm-help">{{ __('Use Insights to review revenue, retention, experiments, and customer risk.') }}</div></div>
+            @endif
         </div>
     </section>
 </div>

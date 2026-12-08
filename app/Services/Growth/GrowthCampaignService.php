@@ -89,6 +89,22 @@ class GrowthCampaignService
 
     public function dashboardSnapshot(string $page = 'full'): array
     {
+        // Internal callers retain the existing full snapshot contract.
+        return $this->buildDashboardSnapshot($page, true, true, false);
+    }
+
+    public function dashboardSnapshotForViewer(string $page, bool $canViewAnalytics, bool $canViewCustomerNames): array
+    {
+        if (! in_array($page, ['overview', 'content', 'operations', 'insights'], true)
+            || ($page === 'insights' && ! $canViewAnalytics)) {
+            throw new \InvalidArgumentException('Unauthorized Growth report scope.');
+        }
+
+        return $this->buildDashboardSnapshot($page, $canViewAnalytics, $canViewCustomerNames, true);
+    }
+
+    private function buildDashboardSnapshot(string $page, bool $includeAnalytics, bool $includeCustomerNames, bool $forViewer): array
+    {
         $this->ensureDefaults();
 
         $page = in_array($page, ['full', 'overview', 'content', 'operations', 'insights'], true)
@@ -167,7 +183,14 @@ class GrowthCampaignService
         $triggerLogs = collect();
         if (($isFull || $isOperations) && Schema::hasTable('growth_trigger_logs')) {
             $triggerQuery = GrowthTriggerLog::query()
-                ->with(['campaign', 'user'])
+                ->with(['campaign'])
+                ->when(! $forViewer || $includeCustomerNames, fn ($query) => $query->with($forViewer ? 'user:id,name' : 'user'))
+                ->when($forViewer, function ($query) use ($includeCustomerNames) {
+                    $query->select(['id', 'campaign_id', 'trigger_event', 'triggered_at']);
+                    if ($includeCustomerNames) {
+                        $query->addSelect('user_id');
+                    }
+                })
                 ->latest('triggered_at')
                 ->latest('id');
 
@@ -179,7 +202,14 @@ class GrowthCampaignService
         $messageLogs = collect();
         if (($isFull || $isOperations) && Schema::hasTable('growth_message_logs')) {
             $messageQuery = GrowthMessageLog::query()
-                ->with(['campaign', 'user', 'experiment'])
+                ->with(['campaign', 'experiment'])
+                ->when(! $forViewer || $includeCustomerNames, fn ($query) => $query->with($forViewer ? 'user:id,name' : 'user'))
+                ->when($forViewer, function ($query) use ($includeCustomerNames) {
+                    $query->select(['id', 'campaign_id', 'experiment_id', 'channel', 'sent_at']);
+                    if ($includeCustomerNames) {
+                        $query->addSelect('user_id');
+                    }
+                })
                 ->latest('sent_at')
                 ->latest('id');
 
@@ -191,7 +221,14 @@ class GrowthCampaignService
         $deliveries = collect();
         if (($isFull || $isOperations) && Schema::hasTable('growth_deliveries')) {
             $deliveryQuery = GrowthDelivery::query()
-                ->with(['campaign', 'user', 'experiment'])
+                ->with(['campaign', 'experiment'])
+                ->when(! $forViewer || $includeCustomerNames, fn ($query) => $query->with($forViewer ? 'user:id,name' : 'user'))
+                ->when($forViewer, function ($query) use ($includeCustomerNames) {
+                    $query->select(['id', 'campaign_id', 'experiment_id', 'status', 'created_at']);
+                    if ($includeCustomerNames) {
+                        $query->addSelect('user_id');
+                    }
+                })
                 ->latest('created_at')
                 ->latest('id');
 
@@ -284,35 +321,35 @@ class GrowthCampaignService
             }
         }
 
-        $attributionSummary = ($isFull || $isOverview || $isInsights)
+        $attributionSummary = $includeAnalytics && ($isFull || $isOverview || $isInsights)
             ? app(GrowthAttributionService::class)->summary()
             : [];
-        $attributionBreakdown = ($isFull || $isInsights)
+        $attributionBreakdown = $includeAnalytics && ($isFull || $isInsights)
             ? app(GrowthAttributionService::class)->campaignBreakdown(12)
             : collect();
-        $cohortSummary = ($isFull || $isOverview || $isInsights)
+        $cohortSummary = $includeAnalytics && ($isFull || $isOverview || $isInsights)
             ? app(GrowthCohortRetentionService::class)->summary()
             : [];
-        $cohortRows = ($isFull || $isInsights)
+        $cohortRows = $includeAnalytics && ($isFull || $isInsights)
             ? app(GrowthCohortRetentionService::class)->latestRows()
             : collect();
-        $predictiveSummary = ($isFull || $isOverview || $isInsights)
+        $predictiveSummary = $includeAnalytics && ($isFull || $isOverview || $isInsights)
             ? app(GrowthPredictiveIntelligenceService::class)->summary()
             : [];
-        $predictiveRows = ($isFull || $isInsights)
+        $predictiveRows = ! $forViewer && $includeAnalytics && ($isFull || $isInsights)
             ? app(GrowthPredictiveIntelligenceService::class)->topRows(5)
             : collect();
-        $adaptiveLearningSummary = ($isFull || $isInsights)
+        $adaptiveLearningSummary = $includeAnalytics && ($isFull || $isInsights)
             ? app(GrowthAdaptiveLearningService::class)->summary()
             : [];
-        $adaptiveLearningRows = ($isFull || $isInsights)
+        $adaptiveLearningRows = $includeAnalytics && ($isFull || $isInsights)
             ? app(GrowthAdaptiveLearningService::class)->topRows(5)
             : collect();
 
         $experimentPerformance = collect();
-        if ($isFull) {
+        if ($includeAnalytics && $isFull) {
             $experimentPerformance = $this->experimentPerformanceSummary($experiments);
-        } elseif ($isInsights && method_exists($experiments, 'getCollection')) {
+        } elseif ($includeAnalytics && $isInsights && method_exists($experiments, 'getCollection')) {
             $experimentPerformance = $this->experimentPerformanceSummary($experiments->getCollection());
         }
 
@@ -340,7 +377,7 @@ class GrowthCampaignService
             'deliveries' => $deliveries,
             'overview_health' => $overviewHealth,
             'operations_summary' => $operationsSummary,
-            'performance' => $isFull ? $this->buildPerformance() : [],
+            'performance' => $includeAnalytics && $isFull ? $this->buildPerformance() : [],
             'trigger_logs' => $triggerLogs,
             'message_logs' => $messageLogs,
             'experiment_performance' => $experimentPerformance,

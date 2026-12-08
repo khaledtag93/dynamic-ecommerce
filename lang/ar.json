@@ -6239,5 +6239,8 @@
     "Invalid reporting period": "فترة التقرير غير صالحة",
     "Choose valid calendar dates in YYYY-MM-DD format, from oldest to newest, ending no later than today, for a maximum of 90 days.": "اختر تواريخ صحيحة بتنسيق YYYY-MM-DD، من الأقدم إلى الأحدث، بحيث لا يتجاوز تاريخ النهاية اليوم، وبحد أقصى 90 يومًا.",
     "Return to report": "العودة إلى التقرير",
-    "The report was not generated. Choose a valid period and try again.": "لم يتم إنشاء التقرير. اختر فترة صالحة وحاول مرة أخرى."
+    "The report was not generated. Choose a valid period and try again.": "لم يتم إنشاء التقرير. اختر فترة صالحة وحاول مرة أخرى.",
+    "Record ID": "رقم السجل",
+    "Customers ready for win-back": "العملاء المؤهلون للاستعادة",
+    "Customers scored": "العملاء الذين تم تقييمهم"
 }

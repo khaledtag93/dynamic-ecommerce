@@ -45,13 +45,19 @@ class GrowthController extends Controller
 
     protected function renderModulePage(string $page): View
     {
-        $snapshot = $this->growthCampaignService->dashboardSnapshot($page);
+        $viewer = auth()->user();
+        $canViewAnalytics = $viewer?->hasPermission('analytics.growth.view') ?? false;
+        $canViewCustomerNames = $viewer?->hasPermission('customers.manage') ?? false;
+        abort_unless($page !== 'insights' || $canViewAnalytics, 403);
+        $snapshot = $this->growthCampaignService->dashboardSnapshotForViewer($page, $canViewAnalytics, $canViewCustomerNames);
         $settings = $snapshot['settings'] ?? [];
 
         $viewPage = $page === 'overview' ? 'index' : $page;
 
         return view('admin.growth.'.$viewPage, [
             'snapshot' => $snapshot,
+            'canViewAnalytics' => $canViewAnalytics,
+            'canViewCustomerNames' => $canViewCustomerNames,
             'pageMeta' => $this->pageMeta($page),
             'engineOn' => ! empty($settings['engine_enabled']),
             'messagingOn' => ! empty($settings['messaging_enabled']),
@@ -79,7 +85,7 @@ class GrowthController extends Controller
                 'overview' => route('admin.growth.index'),
                 'content' => route('admin.growth.content'),
                 'operations' => route('admin.growth.operations'),
-                'insights' => route('admin.growth.insights'),
+                'insights' => $canViewAnalytics ? route('admin.growth.insights') : null,
             ],
             'deliveryStatusLabels' => [
                 'pending' => __('Pending'),

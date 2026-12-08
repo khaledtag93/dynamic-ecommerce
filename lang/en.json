@@ -5520,5 +5520,9 @@
     "Invalid reporting period": "Invalid reporting period",
     "Choose valid calendar dates in YYYY-MM-DD format, from oldest to newest, ending no later than today, for a maximum of 90 days.": "Choose valid calendar dates in YYYY-MM-DD format, from oldest to newest, ending no later than today, for a maximum of 90 days.",
     "Return to report": "Return to report",
-    "The report was not generated. Choose a valid period and try again.": "The report was not generated. Choose a valid period and try again."
+    "The report was not generated. Choose a valid period and try again.": "The report was not generated. Choose a valid period and try again.",
+    "Record ID": "Record ID",
+    "At-risk customers": "At-risk customers",
+    "Customers ready for win-back": "Customers ready for win-back",
+    "Customers scored": "Customers scored"
 }
