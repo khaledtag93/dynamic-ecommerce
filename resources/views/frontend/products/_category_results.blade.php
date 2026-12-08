@@ -1,33 +1,26 @@
 <div data-live-results aria-busy="false">
-<div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3">
-    <div>
-        <span class="lc-section-kicker">{{ __('Products') }}</span>
-        <h2 class="lc-section-title mb-0">{{ __('Products in this category') }}</h2>
-    </div>
-    <div class="category-grid-meta">
-        <span><i class="bi bi-stars"></i> {{ __('Clear prices') }}</span>
-        <span><i class="bi bi-lightning-charge"></i> {{ __('Easy ordering') }}</span>
-        <span><i class="bi bi-search-heart"></i> {{ __('Quick view') }}</span>
-    </div>
-</div>
-
-<div class="category-results-bar mb-4">
-    <div>
-        <strong>{{ $products->total() }}</strong>
-        <span>{{ __('Products found') }}</span>
-    </div>
-    @if($filters['q'] || $filters['availability'] !== 'all' || $filters['offer'] !== 'all')
+<div class="category-browse-results-head">
+    <h2>{{ __('Products found: :count', ['count' => number_format($products->total())]) }}</h2>
+    @if($filters['q'] || $filters['availability'] !== 'all' || $filters['offer'] !== 'all' || $filters['sort'] !== 'latest')
         <div class="category-results-active-filters">
             @if($filters['q'])<span>{{ __('Search') }}: {{ $filters['q'] }}</span>@endif
             @if($filters['availability'] === 'in_stock')<span>{{ __('In stock only') }}</span>@endif
             @if($filters['offer'] === 'on_sale')<span>{{ __('Discounted only') }}</span>@endif
+            @if($filters['sort'] !== 'latest')
+                <span>{{ match($filters['sort']) {
+                    'price_low_high' => __('Price: low to high'),
+                    'price_high_low' => __('Price: high to low'),
+                    'name_az' => __('Name: A to Z'),
+                    default => __('Newest first'),
+                } }}</span>
+            @endif
         </div>
     @endif
 </div>
 
 <div class="row g-4">
     @forelse($products as $product)
-        <div class="col-md-6 col-xxl-4 d-flex">
+        <div class="col-sm-6 col-lg-4 col-xl-3 d-flex">
             @include('frontend.sections.partials.product-card', ['product' => $product, 'showQuickView' => true])
         </div>
     @empty
