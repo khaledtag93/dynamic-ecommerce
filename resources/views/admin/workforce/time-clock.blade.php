@@ -12,6 +12,17 @@
         @endif
     </x-admin.page-header>
 
+    @if($canUsePos)
+        <div class="admin-card mb-3" data-own-register-state="{{ $hasOpenCashShift ? 'open' : 'closed' }}">
+            <div class="admin-card-body d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div><strong>{{ __('Cash shift') }} · {{ $hasOpenCashShift ? __('Open') : __('Not opened') }}</strong>
+                    <div class="text-muted small">{{ __('Attendance and cash shifts are separate records. Closing one does not close the other.') }}</div>
+                </div>
+                <a href="{{ route('admin.pos.index') }}" class="btn btn-light border">{{ __('Open POS') }}</a>
+            </div>
+        </div>
+    @endif
+
     @if(!$employee)
         <div class="admin-card">
             <div class="admin-card-body">
