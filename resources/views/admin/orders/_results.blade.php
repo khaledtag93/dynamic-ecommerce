@@ -5,6 +5,7 @@
     $sortLink = function (string $column) use ($filters, $sort, $direction) {
         $query = array_filter([
             'search' => $filters['search'] ?? null,
+            'customer_id' => $filters['customer_id'] ?? null,
             'status' => $filters['status'] ?? null,
             'payment_status' => $filters['payment_status'] ?? null,
             'payment_method' => $filters['payment_method'] ?? null,
@@ -44,7 +45,7 @@
                 <div class="text-muted small">{{ __('Showing :count order(s) on this page.', ['count' => $orders->count()]) }}</div>
             </div>
             <div class="d-flex flex-wrap gap-2 align-items-center">
-                @if($filters['status'] || $filters['payment_status'] || $filters['payment_method'] || $filters['search'] || $filters['queue'] || ($filters['sales_channel'] ?? ''))
+                @if($filters['status'] || $filters['payment_status'] || $filters['payment_method'] || $filters['search'] || $filters['queue'] || ($filters['sales_channel'] ?? '') || ($filters['customer_id'] ?? null))
                     <span class="admin-chip">{{ __('Filtered results') }}</span>
                 @endif
                 @if(auth()->user()?->hasPermission('promotions.manage'))
