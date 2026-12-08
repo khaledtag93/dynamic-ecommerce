@@ -56,6 +56,14 @@ class PosController extends Controller
             ->take(8)
             ->get();
 
+        $attendanceState = null;
+        if ($request->user()->hasPermission('workforce.clock')) {
+            $employee = $request->user()->employeeProfile()->with('openAttendanceSession.openBreak')->first();
+            $attendanceState = !$employee ? 'not_configured'
+                : ($employee->openAttendanceSession?->openBreak ? 'on_break'
+                    : ($employee->openAttendanceSession ? 'clocked_in' : 'clocked_out'));
+        }
+
         $cashPaymentMethod = Order::PAYMENT_METHOD_POS_CASH;
         $cardPaymentMethod = Order::PAYMENT_METHOD_POS_CARD;
 
@@ -69,6 +77,7 @@ class PosController extends Controller
             'cashShiftSummary',
             'recentCashShifts',
             'recentSales',
+            'attendanceState',
             'cashPaymentMethod',
             'cardPaymentMethod'
         ));
