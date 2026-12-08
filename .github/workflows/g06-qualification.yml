@@ -1,0 +1,100 @@
+name: G06 bounded qualification
+
+on:
+  push:
+    branches:
+      - qa/g06-qualification-r3-99c22ab7
+
+permissions:
+  contents: read
+
+jobs:
+  g06:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: dynamic_test
+          MYSQL_ROOT_PASSWORD: g06-disposable-test
+          MYSQL_ROOT_HOST: "%"
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pg06-disposable-test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Confirm exact application source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = '99c22ab702c981ccf09c2edcff2d8151b8b9f385'
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/g06-qualification.yml'
+          git diff --check HEAD^ HEAD
+          if git grep -n -E 'top_buyers|top_sessions' -- app resources; then
+            echo "Unexpected remaining application consumer of removed fields"
+            exit 1
+          fi
+          git grep -l -E 'admin\.analytics\.' -- resources/views app routes
+          echo EXACT_APPLICATION_SOURCE_AND_CONSUMER_SCAN=PASS
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: mbstring, dom, xml, xmlwriter, pdo_mysql, bcmath, intl, curl, zip
+          coverage: none
+          tools: composer:v2
+      - name: Install locked dependencies without app boot
+        run: composer install --no-interaction --prefer-dist --no-progress --no-scripts --no-plugins
+      - name: Qualify under isolated test user
+        shell: bash
+        env:
+          G06_DB_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          set -euo pipefail
+          test ! -e .env
+          test ! -e bootstrap/cache/config.php
+          DB_IP="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$G06_DB_CONTAINER")"
+          [[ "$DB_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sudo useradd --system --create-home --shell /bin/bash flowrag06
+          uid="$(id -u flowrag06)"
+          sudo iptables -I OUTPUT 1 -m owner --uid-owner "$uid" -j REJECT
+          sudo iptables -I OUTPUT 1 -m owner --uid-owner "$uid" -p tcp -d "$DB_IP" --dport 3306 -j ACCEPT
+          sudo ip6tables -I OUTPUT 1 -m owner --uid-owner "$uid" -j REJECT
+          sudo iptables -C OUTPUT -m owner --uid-owner "$uid" -j REJECT
+          sudo iptables -C OUTPUT -m owner --uid-owner "$uid" -p tcp -d "$DB_IP" --dport 3306 -j ACCEPT
+          sudo ip6tables -C OUTPUT -m owner --uid-owner "$uid" -j REJECT
+          if sudo -u flowrag06 timeout 3 bash -c 'exec 3<>/dev/tcp/192.0.2.1/443'; then exit 1; fi
+          echo TEST_UID_NETWORK_GUARD=PASS
+          app=/tmp/flowra-g06-app
+          sudo install -d -o flowrag06 -g flowrag06 "$app"
+          sudo rsync -a --exclude=.git --chown=flowrag06:flowrag06 ./ "$app/"
+          sudo -u flowrag06 sh -c 'printf "APP_ENV=testing\n" > /tmp/flowra-g06-app/.env'
+          key="$(php -r 'echo "base64:".base64_encode(random_bytes(32));')"
+          sudo -u flowrag06 env -i PATH="$PATH" HOME=/home/flowrag06 \
+            APP_ENV=testing APP_DEBUG=false APP_URL=http://localhost FORCE_HTTPS=false APP_KEY="$key" \
+            DB_CONNECTION=mysql DB_HOST="$DB_IP" DB_PORT=3306 DB_DATABASE=dynamic_test \
+            DB_USERNAME=root DB_PASSWORD=g06-disposable-test CACHE_DRIVER=array SESSION_DRIVER=array \
+            QUEUE_CONNECTION=sync MAIL_MAILER=array FILESYSTEM_DISK=local LOCAL_SAFE_BOOT=false \
+            ALLOW_DEPLOY_CENTER=false OUTBOUND_LIVE_EMAIL_ENABLED=false OUTBOUND_LIVE_WHATSAPP_ENABLED=false \
+            QAS_MAILTRAP_ENABLED=false PAYMOB_API_KEY= PAYMOB_HMAC_SECRET= PAYMOB_INTEGRATION_ID= PAYMOB_IFRAME_ID= \
+            bash -c '
+            set -euo pipefail
+            cd /tmp/flowra-g06-app
+            php -r '"'"'$pdo=new PDO("mysql:host=".getenv("DB_HOST").";dbname=".getenv("DB_DATABASE"),getenv("DB_USERNAME"),getenv("DB_PASSWORD")); if($pdo->query("SELECT DATABASE()")->fetchColumn()!=="dynamic_test")exit(1); echo "DISPOSABLE_DATABASE_IDENTITY=PASS\n";'"'"'
+            php -l routes/web.php
+            php -l app/Http/Controllers/Admin/AnalyticsController.php
+            php -l app/Services/Auth/AuthorizationService.php
+            php -l app/Services/Analytics/AnalyticsDashboardService.php
+            php -l tests/Feature/AnalyticsAuthorizationG06Test.php
+            php artisan package:discover --ansi
+            php artisan view:cache
+            php artisan view:clear
+            php vendor/bin/phpunit --display-warnings --fail-on-warning --filter="AnalyticsAuthorizationG06Test|AdminAnalyticsExperienceTest|AnalyticsWorkspaceV2Test|AdminDashboardExperienceTest|ExplicitAdminRoleHardeningTest|PermissionEscalationHardeningTest|PermissionsWorkspaceV2Test"
+            echo G06_TARGETED_TESTS=PASS
+          '
