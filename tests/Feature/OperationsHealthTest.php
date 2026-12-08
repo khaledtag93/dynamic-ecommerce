@@ -101,13 +101,15 @@ class OperationsHealthTest extends TestCase
         $this->assertFalse($fresh['releaseChecklist'][3]['done']);
         $this->assertSame(0, Artisan::call('ops:health',['--strict'=>true,'--json'=>true]));
         $this->assertTrue(json_decode(Artisan::output(),true)['healthy']);
+        $admin=$this->createSuperAdmin();
+        $this->actingAs($admin)->get(route('admin.settings.notifications.diagnostics'))->assertOk()
+            ->assertSee('Runtime check passed')->assertSee('No delivery evidence')->assertDontSee('Runtime not verified');
         DB::table('operations_heartbeats')->where('name','queue')->update(['last_seen_at'=>now()->subMinutes(10)]);
         $stale=$monitor->dashboard();
         $this->assertFalse($stale['runtime']['healthy']);
         $this->assertFalse($stale['releaseChecklist'][0]['done']);
         $this->assertSame(1, Artisan::call('ops:health',['--strict'=>true,'--json'=>true]));
         $this->assertFalse(json_decode(Artisan::output(),true)['healthy']);
-        $admin=$this->createSuperAdmin();
         $this->actingAs($admin)->get(route('admin.settings.notifications.diagnostics'))->assertOk()
             ->assertSee('Runtime not verified')->assertSee('No delivery evidence');
     }

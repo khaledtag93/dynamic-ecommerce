@@ -216,11 +216,21 @@ final class NotificationPrivacy
     public static function monitoring(array $data): array
     {
         $data = array_intersect_key($data, array_flip([
-            'queue', 'channelHealth', 'dispatchTrend', 'whatsAppHealth', 'observability',
+            'queue', 'runtime', 'channelHealth', 'dispatchTrend', 'whatsAppHealth', 'observability',
             'incidentSummary', 'retryGuardBreakdown', 'providerFailureBreakdown', 'recentIncidents',
             'workerResilience', 'recoveryPlaybook', 'providerTuning', 'releaseChecklist',
             'pendingJobs', 'failedJobs', 'recommendations', 'health', 'next_action',
         ]));
+        // Runtime evidence is an intentionally narrow projection, never raw heartbeat context.
+        $runtime = $data['runtime'] ?? [];
+        $data['runtime'] = ['healthy' => ($runtime['healthy'] ?? false) === true];
+        foreach (['scheduler', 'queue'] as $key) {
+            $lastSeen = data_get($runtime, $key.'.last_seen_at');
+            $data['runtime'][$key] = [
+                'healthy' => data_get($runtime, $key.'.healthy') === true,
+                'last_seen_at' => is_string($lastSeen) && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/D', $lastSeen) ? $lastSeen : null,
+            ];
+        }
         foreach (['pendingJobs', 'failedJobs'] as $key) {
             $data[$key] = collect($data[$key] ?? [])->map(self::job(...));
         }

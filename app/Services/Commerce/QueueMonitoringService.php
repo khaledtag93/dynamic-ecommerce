@@ -24,6 +24,7 @@ class QueueMonitoringService
     {
         $runtime = app(\App\Services\Operations\OperationsHealthService::class)->inspect(180, true);
         $queueStats = $this->queueStats();
+        $queueStats['driver'] = $runtime['queue_driver'];
         if (! $runtime['healthy']) {
             $queueStats['health_status'] = 'critical';
             $queueStats['health_score'] = min(59, $queueStats['health_score']);
