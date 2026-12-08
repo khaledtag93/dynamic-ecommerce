@@ -248,11 +248,13 @@ Route::prefix('admin')
             ->middleware('throttle:30,1')->name('qa.commerce-evidence');
         Route::get('/', fn () => redirect()->route('admin.dashboard'));
         Route::middleware('permission:dashboard.view')->get('/dashboard', [DashBoardController::class, 'index'])->name('dashboard');
-        Route::middleware('permission:dashboard.view')->controller(AnalyticsController::class)->group(function () {
-            Route::get('/analytics', 'index')->name('analytics.index');
-            Route::get('/analytics/growth', 'growth')->name('analytics.growth');
-            Route::get('/analytics/offers', 'offers')->name('analytics.offers');
-            Route::get('/analytics/products/{product}', 'product')->name('analytics.products.show');
+        Route::controller(AnalyticsController::class)->group(function () {
+            Route::middleware('permission:analytics.revenue.view')->group(function () {
+                Route::get('/analytics', 'index')->name('analytics.index');
+                Route::get('/analytics/offers', 'offers')->name('analytics.offers');
+                Route::get('/analytics/products/{product}', 'product')->name('analytics.products.show');
+            });
+            Route::middleware('permission:analytics.growth.view')->get('/analytics/growth', 'growth')->name('analytics.growth');
         });
         Route::middleware('permission:growth.view')->controller(GrowthController::class)->group(function () {
             Route::get('/growth', 'index')->name('growth.index');

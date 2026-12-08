@@ -75,7 +75,7 @@
         :title="__('Growth Automation')"
         :description="__('Audience signals, conversion gaps, and campaign opportunities for :from → :to', ['from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d')])"
         :breadcrumbs="[
-            ['label' => __('Dashboard'), 'url' => route('admin.dashboard')],
+            ['label' => __('Dashboard'), 'url' => auth()->user()?->hasPermission('dashboard.view') ? route('admin.dashboard') : null],
             ['label' => __('Growth Automation'), 'current' => true],
         ]"
     >
@@ -244,7 +244,11 @@
                         <tr>
                             <td>
                                 <div class="fw-bold">{{ $row->product_name }}</div>
+                                @if(auth()->user()?->hasPermission('analytics.revenue.view'))
                                 <a href="{{ route('admin.analytics.products.show', ['product' => $row->product_id, 'range' => $range, 'from_date' => request('from_date'), 'to_date' => request('to_date')]) }}" class="text-muted small">#{{ $row->product_id }}</a>
+                                @else
+                                    <span class="text-muted small">#{{ $row->product_id }}</span>
+                                @endif
                             </td>
                             <td>{{ number_format((int) $row->views) }}</td>
                             <td>{{ number_format((int) $row->add_to_cart_count) }}</td>

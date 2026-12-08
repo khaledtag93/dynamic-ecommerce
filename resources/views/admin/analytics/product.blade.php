@@ -90,6 +90,7 @@
             'description' => __('Return to the executive board when you need the fastest operating picture and next actions.'),
             'meta' => __('Executive summary'),
             'icon' => 'mdi-view-dashboard-outline',
+            'permission' => 'dashboard.view',
             'url' => route('admin.dashboard'),
         ],
         [
@@ -136,7 +137,7 @@
     :title="$product->name"
     :description="__('Product drilldown for :from → :to', ['from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d')])"
     :breadcrumbs="[
-        ['label' => __('Dashboard'), 'url' => route('admin.dashboard')],
+        ['label' => __('Dashboard'), 'url' => auth()->user()?->hasPermission('dashboard.view') ? route('admin.dashboard') : null],
         ['label' => __('Revenue Intelligence'), 'url' => route('admin.analytics.index', ['range' => $range, 'from_date' => request('from_date'), 'to_date' => request('to_date')])],
         ['label' => __('Product drilldown'), 'current' => true],
     ]"

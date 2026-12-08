@@ -20,7 +20,6 @@
     $isAggregated = (bool) data_get($current, 'is_aggregated', false);
     $lastAggregatedAt = data_get($current, 'last_aggregated_at');
     $lastEventAt = data_get($current, 'last_event_at');
-    $topSessions = collect($userInsights['top_sessions'] ?? []);
 
     $topProductForFlow = $topProducts->first();
     $topProductFlowMeta = $topProductForFlow
@@ -38,6 +37,7 @@
             'description' => __('Return to the executive board for the fastest operational view and next-step actions.'),
             'meta' => __('Executive summary'),
             'icon' => 'mdi-view-dashboard-outline',
+            'permission' => 'dashboard.view',
             'url' => route('admin.dashboard'),
         ],
         [
@@ -437,7 +437,7 @@
         :title="__('Revenue Intelligence')"
         :description="__('Showing :from → :to', ['from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d')])"
         :breadcrumbs="[
-            ['label' => __('Dashboard'), 'url' => route('admin.dashboard')],
+            ['label' => __('Dashboard'), 'url' => auth()->user()?->hasPermission('dashboard.view') ? route('admin.dashboard') : null],
             ['label' => __('Revenue Intelligence'), 'current' => true],
         ]"
     >
@@ -724,21 +724,7 @@
             </div>
         </details>
 
-        @if ($topSessions->isNotEmpty() && ($uiState['show_watchlist'] ?? false))
-            <div class="analytics-panel" data-admin-section-panel="drilldowns">
-                <div class="analytics-section-head"><div><div class="analytics-title">{{ __('Session watchlist') }}</div><div class="analytics-subtitle">{{ __('High-value sessions for focused retention review.') }}</div></div></div>
-                <div class="analytics-table-wrap">
-                    <table class="analytics-table">
-                        <thead><tr><th>{{ __('Customer') }}</th><th>{{ __('Orders') }}</th><th>{{ __('Revenue') }}</th><th>{{ __('Last order') }}</th></tr></thead>
-                        <tbody>
-                            @foreach ($topSessions as $session)
-                                <tr><td>{{ data_get($session, 'customer_name', __('Guest')) }}</td><td>{{ number_format((int) data_get($session, 'orders_count', 0)) }}</td><td>EGP {{ number_format((float) data_get($session, 'revenue_gross', 0), 2) }}</td><td>{{ data_get($session, 'last_order_at', '—') }}</td></tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        @endif
+
     @endif
     </div>
 </div>

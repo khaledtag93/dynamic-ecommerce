@@ -34,6 +34,7 @@
             'description' => __('Return to the executive board when you need the fastest operational summary and action queue.'),
             'meta' => __('Executive summary'),
             'icon' => 'mdi-view-dashboard-outline',
+            'permission' => 'dashboard.view',
             'url' => route('admin.dashboard'),
         ],
         [
@@ -115,7 +116,7 @@
     :title="__('Offers drilldown')"
     :description="__('Review coupon performance and active promotions for the selected reporting window.')"
     :breadcrumbs="[
-        ['label' => __('Dashboard'), 'url' => route('admin.dashboard')],
+        ['label' => __('Dashboard'), 'url' => auth()->user()?->hasPermission('dashboard.view') ? route('admin.dashboard') : null],
         ['label' => __('Revenue Intelligence'), 'url' => route('admin.analytics.index', ['range' => $range, 'from_date' => request('from_date'), 'to_date' => request('to_date')])],
         ['label' => __('Offers drilldown'), 'current' => true],
     ]"

@@ -13,6 +13,8 @@ class AuthorizationService
     {
         return [
             ['group' => 'dashboard', 'slug' => 'dashboard.view', 'name' => 'View dashboard', 'description' => 'Access the admin dashboard and overview widgets.'],
+            ['group' => 'dashboard', 'slug' => 'analytics.revenue.view', 'name' => 'View financial analytics', 'description' => 'Access revenue, product profitability, costs and offer performance reports.'],
+            ['group' => 'dashboard', 'slug' => 'analytics.growth.view', 'name' => 'View growth analytics', 'description' => 'Access growth analytics including commercial signals, without granting automation actions.'],
             ['group' => 'growth', 'slug' => 'growth.view', 'name' => 'View growth', 'description' => 'Review growth dashboards, operations, content, and insights.'],
             ['group' => 'growth', 'slug' => 'growth.manage', 'name' => 'Manage growth', 'description' => 'Create, update, run, toggle, seed, retry, or delete growth automation resources.'],
             ['group' => 'catalog', 'slug' => 'catalog.manage', 'name' => 'Manage catalog', 'description' => 'Create and edit categories, products, brands, and attributes.'],
@@ -129,6 +131,7 @@ class AuthorizationService
                 'description' => 'Focuses on payments, refunds, and revenue operations.',
                 'permissions' => [
                     'dashboard.view',
+                    'analytics.revenue.view',
                     'orders.view',
                     'payments.view',
                     'payments.manage',

@@ -1,7 +1,7 @@
 @php
     $flowTitle = $flowTitle ?? __('Cross-page flow');
     $flowSubtitle = $flowSubtitle ?? __('Move from the current signal into the next best page without losing the same reporting context.');
-    $flowItems = collect($flowItems ?? [])->values();
+    $flowItems = collect($flowItems ?? [])->filter(fn ($item) => empty($item['permission']) || (auth()->user()?->hasPermission($item['permission']) ?? false))->values();
 @endphp
 
 @if ($flowItems->isNotEmpty())
