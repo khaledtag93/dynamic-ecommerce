@@ -966,6 +966,46 @@ class WorkforcePayrollTest extends TestCase
         $this->assertSame('80.25', $entry->fresh()->net_pay);
     }
 
+    public function test_corrected_attendance_outside_raw_period_and_draft_drift(): void
+    {
+        config(['workforce.timezone' => 'UTC']);
+        Carbon::setTestNow(Carbon::parse('2026-10-25 12:00:00', 'UTC'));
+        app(AuthorizationService::class)->syncDefaults();
+        $finance = $this->staffWithRole('finance_manager');
+        $worker = $this->staffWithRole('cashier');
+        $employee = $this->employeeFor($worker, 'EMP-CORRECTED');
+        $this->compensation($employee, EmployeeCompensation::BASIS_HOURLY, 60, 'EGP');
+        $session = EmployeeAttendanceSession::query()->create([
+            'employee_profile_id' => $employee->id, 'source' => 'admin',
+            'clock_in_at' => '2026-10-01 09:00:00', 'clock_out_at' => '2026-10-01 10:00:00',
+        ]);
+        $correction = $session->corrections()->create([
+            'employee_profile_id' => $employee->id,
+            'previous_clock_in_at' => '2026-10-01 09:00:00',
+            'previous_clock_out_at' => '2026-10-01 10:00:00',
+            'requested_clock_in_at' => '2026-10-20 09:00:00',
+            'requested_clock_out_at' => '2026-10-20 10:00:00',
+            'reason' => 'Synthetic date correction', 'status' => 'pending',
+        ]);
+        $service = app(PayrollService::class);
+        $period = $service->createPeriod([
+            'name' => 'Corrected period', 'starts_on' => '2026-10-20', 'ends_on' => '2026-10-21',
+        ], $finance);
+        $this->assertValidationError(fn () => $service->generateRun($period, $finance), 'payroll');
+        $correction->update(['status' => 'approved']);
+        $run = $service->generateRun($period, $finance);
+        $entry = $run->entries()->firstOrFail();
+        $this->assertSame(60, $entry->net_work_minutes);
+        $this->assertSame('60.00', $entry->base_pay);
+        EmployeeAttendanceBreak::query()->create([
+            'employee_attendance_session_id' => $session->id,
+            'starts_at' => '2026-10-20 09:15:00', 'ends_at' => '2026-10-20 09:30:00',
+        ]);
+        $this->assertValidationError(fn () => $service->approveRun($run, $finance), 'payroll');
+        $this->assertSame(PayrollRun::STATUS_DRAFT, $run->fresh()->status);
+        $this->assertSame('60.00', $entry->fresh()->base_pay);
+    }
+
     private function assertValidationError(callable $callback, string $field): void
     {
         try {
