@@ -115,7 +115,7 @@
             <div class="admin-card mb-4"><div class="admin-card-body">
                 <h4 class="mb-3">{{ __('Order snapshot') }}</h4>
                 <div class="row g-4">
-                    <div class="col-md-6"><div class="admin-inline-label">{{ __('Order') }}</div><a href="{{ route('admin.orders.show', $payment->order) }}" class="fw-semibold">{{ $payment->order->order_number }}</a></div>
+                    <div class="col-md-6"><div class="admin-inline-label">{{ __('Order') }}</div>@if(auth()->user()?->hasPermission('orders.view'))<a href="{{ route('admin.orders.show', $payment->order) }}" class="fw-semibold" data-payment-order-link>{{ $payment->order->order_number }}</a>@else<span class="fw-semibold">{{ $payment->order->order_number }}</span>@endif</div>
                     <div class="col-md-6"><div class="admin-inline-label">{{ __('Customer') }}</div><div>{{ $payment->order->customer_name }}</div></div>
                     <div class="col-md-6"><div class="admin-inline-label">{{ __('Order status') }}</div><span class="badge admin-status-badge {{ $payment->order->status_badge_class }}">{{ $payment->order->status_label }}</span></div>
                     <div class="col-md-6"><div class="admin-inline-label">{{ __('Payment status') }}</div><span class="badge admin-status-badge {{ $payment->order->payment_status_badge_class }}">{{ $payment->order->payment_status_label }}</span></div>
