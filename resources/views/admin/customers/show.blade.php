@@ -98,7 +98,9 @@
                         <h4 class="mb-1">{{ __('Recent orders') }}</h4>
                         <p class="mb-0 text-muted small">{{ __('Latest orders linked to this account.') }}</p>
                     </div>
-                    <a href="{{ route('admin.orders.index', ['search' => $user->email]) }}" class="btn btn-light border btn-sm btn-text-icon"><i class="mdi mdi-open-in-new"></i><span>{{ __('Open in orders') }}</span></a>
+                    @if(auth()->user()->hasPermission('orders.view'))
+                        <a data-customer-order-ledger href="{{ route('admin.orders.index', ['customer_id' => $user->id]) }}" class="btn btn-light border btn-sm btn-text-icon"><i class="mdi mdi-open-in-new"></i><span>{{ __('Open in orders') }}</span></a>
+                    @endif
                 </div>
                 <div class="admin-card-body pt-0">
                     @if($user->orders->count())
@@ -132,7 +134,9 @@
                                                 <div class="text-muted small">{{ $order->created_at?->format('h:i A') }}</div>
                                             </td>
                                             <td class="text-end">
-                                                <a href="{{ route('admin.orders.show', $order) }}" class="btn btn-light border btn-sm btn-text-icon"><i class="mdi mdi-eye-outline"></i><span>{{ __('View order') }}</span></a>
+                                                @if(auth()->user()->hasPermission('orders.view'))
+                                                    <a href="{{ route('admin.orders.show', $order) }}" class="btn btn-light border btn-sm btn-text-icon"><i class="mdi mdi-eye-outline"></i><span>{{ __('View order') }}</span></a>
+                                                @endif
                                             </td>
                                         </tr>
                                     @endforeach
