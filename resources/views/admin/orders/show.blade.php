@@ -330,7 +330,9 @@
                     <div class="summary-row"><span class="text-muted">{{ __('Shipped at') }}</span><strong>{{ optional($order->shipped_at)->format('d M Y, h:i A') ?: '—' }}</strong></div>
                     <div class="summary-row"><span class="text-muted">{{ __('Delivered at') }}</span><strong>{{ optional($order->delivered_at)->format('d M Y, h:i A') ?: '—' }}</strong></div>
                 </div>
-                @if($can('delivery.manage'))
+                @if($order->sales_channel === \App\Models\Order::SALES_CHANNEL_POS)
+                    <p class="text-muted small" data-counter-handover>{{ __('This purchase was completed at the store counter. No shipping address is required.') }}</p>
+                @elseif($can('delivery.manage'))
                 <form method="POST" action="{{ route('admin.deliveries.update', $order) }}" data-submit-loading data-delivery-form data-current-status="{{ $order->delivery_status }}">
                     @csrf
                     @method('PATCH')
@@ -368,7 +370,7 @@
         </div>
         @endif
 
-        @if($can('delivery.manage'))
+        @if($can('delivery.manage') && $order->sales_channel !== \App\Models\Order::SALES_CHANNEL_POS)
         <div class="modal fade" id="deliveryStatusConfirmModal" tabindex="-1" aria-labelledby="deliveryStatusConfirmTitle" aria-hidden="true">
             <div class="modal-dialog modal-dialog-centered">
                 <div class="modal-content">
