@@ -112,7 +112,7 @@
                             <td><div>{{ $movement['occurred_at']->format('d M Y') }}</div><div class="text-muted small">{{ $movement['occurred_at']->format('H:i') }}</div></td>
                             <td>{{ $movement['type_label'] }}</td>
                             <td>
-                                @if($movement['url'])
+                                @if($movement['url'] && auth()->user()?->hasPermission($movement['type'] === 'payment' ? 'payments.view' : 'orders.view'))
                                     <a href="{{ $movement['url'] }}" class="fw-semibold">{{ $movement['reference'] }}</a>
                                 @else
                                     <span class="fw-semibold">{{ $movement['reference'] }}</span>
