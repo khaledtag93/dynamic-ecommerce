@@ -362,7 +362,10 @@
     </section>
 
     <section class="receipt-payment">
-        <div class="receipt-meta-row"><span>{{ __('Payment status') }}</span><strong>{{ $order->payment_status_label }}</strong></div>
+        <div class="receipt-meta-row"><span>{{ __('Payment status') }}</span><strong data-pos-receipt-payment-status="{{ $order->payment_status }}">{{ $order->payment_status_label }}</strong></div>
+            @if((float) $order->refund_total > 0)
+                <div class="receipt-meta-row" data-pos-receipt-refund-total><span>{{ __('Refunded so far') }}</span><strong>{{ $currency }} {{ number_format((float) $order->refund_total, 2) }}</strong></div>
+            @endif
         @if($order->payment_method === \App\Models\Order::PAYMENT_METHOD_POS_CASH && $cashReceived !== null)
             <div class="receipt-meta-row"><span>{{ __('Cash received') }}</span><strong>{{ $currency }} {{ number_format((float) $cashReceived, 2) }}</strong></div>
             <div class="receipt-meta-row"><span>{{ __('Change due') }}</span><strong>{{ $currency }} {{ number_format($changeDue, 2) }}</strong></div>
