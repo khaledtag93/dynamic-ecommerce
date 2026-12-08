@@ -18,6 +18,23 @@ class DeliveryHardeningTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_delivery_previous_values_come_from_locked_row_not_stale_model(): void
+    {
+        Notification::fake();
+        $order = $this->createOrder(['shipping_provider' => 'Original Courier', 'tracking_number' => 'OLD']);
+        Order::query()->whereKey($order->id)->update(['shipping_provider' => 'Current Courier', 'tracking_number' => 'CURRENT']);
+        $whatsApp = Mockery::mock(WhatsAppServiceInterface::class);
+        $whatsApp->shouldNotReceive('queueDeliveryUpdate');
+        $result = (new DeliveryService($whatsApp, app(OrderActionService::class)))->update($order, [
+            'shipping_provider' => 'New Courier',
+        ]);
+        $this->assertSame('Current Courier', $result['previous']['provider']);
+        $this->assertSame('CURRENT', $result['previous']['tracking']);
+        $this->assertSame('New Courier', $order->fresh()->shipping_provider);
+        $this->assertSame('CURRENT', $order->fresh()->tracking_number);
+        Notification::assertNothingSent();
+    }
+
     public function test_metadata_only_update_preserves_delivered_timestamp_and_sends_no_status_message(): void
     {
         Notification::fake();

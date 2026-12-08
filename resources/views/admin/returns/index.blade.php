@@ -6,23 +6,6 @@
 <div class="admin-page-shell" data-live-list>
     <x-admin.page-header :kicker="__('Operations')" :title="__('Returns & RMA')" :description="__('Review customer return requests, approve quantities, receive physical items, control restock, and link the final refund or exchange outcome.')" />
 
-    <div class="row g-3 mb-4">
-        @foreach([
-            ['label'=>__('Requested'),'value'=>$stats['requested'],'icon'=>'mdi-file-clock-outline'],
-            ['label'=>__('Approved'),'value'=>$stats['approved'],'icon'=>'mdi-check-decagram-outline'],
-            ['label'=>__('Received'),'value'=>$stats['received'],'icon'=>'mdi-package-down'],
-            ['label'=>__('Completed'),'value'=>$stats['completed'],'icon'=>'mdi-package-check']
-        ] as $card)
-            <div class="col-md-6 col-xl-3">
-                <div class="admin-card admin-stat-card h-100">
-                    <span class="admin-stat-icon"><i class="mdi {{ $card['icon'] }}"></i></span>
-                    <div class="admin-stat-label">{{ $card['label'] }}</div>
-                    <div class="admin-stat-value">{{ $card['value'] }}</div>
-                </div>
-            </div>
-        @endforeach
-    </div>
-
     <div class="admin-card mb-4">
         <div class="admin-card-body">
             <form method="GET" action="{{ route('admin.returns.index') }}" class="row g-3 align-items-end" data-live-filter>

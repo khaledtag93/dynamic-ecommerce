@@ -1,4 +1,11 @@
 <div data-live-results aria-busy="false">
+<div class="admin-card mb-3"><div class="admin-card-body">
+    <div class="d-flex flex-wrap gap-2" aria-label="{{ __('Returns & RMA') }}">
+        @foreach(['requested'=>__('Requested'),'approved'=>__('Approved'),'received'=>__('Received'),'completed'=>__('Completed')] as $status => $label)
+            <a href="{{ route('admin.returns.index', ['status'=>$status]) }}" data-live-link @if($filters['status']===$status) aria-current="true" @endif class="btn btn-sm {{ $filters['status']===$status ? 'btn-primary' : 'btn-light border' }}">{{ $label }} · {{ $stats[$status] }}</a>
+        @endforeach
+    </div>
+</div></div>
 <div class="admin-card">
     <div class="admin-card-body">
         <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap mb-3">
@@ -9,7 +16,7 @@
             <span class="text-muted small">{{ __(':count total matching return request(s)', ['count' => $returns->total()]) }}</span>
         </div>
 
-        <div class="table-responsive">
+        <div class="table-responsive" role="region" aria-label="{{ __('Return requests') }}" tabindex="0">
             <table class="table admin-table align-middle mb-0">
                 <thead>
                     <tr>
@@ -34,7 +41,7 @@
                             <td>{{ $returnRequest->items_count }}</td>
                             <td><span class="badge admin-status-badge {{ $returnRequest->status_badge_class }}">{{ $returnRequest->status_label }}</span></td>
                             <td>{{ optional($returnRequest->requested_at)->format('M d, Y H:i') ?: '—' }}</td>
-                            <td class="text-end"><a href="{{ route('admin.returns.show', $returnRequest) }}" class="btn btn-sm btn-light border">{{ __('Review') }}</a></td>
+                            <td class="text-end"><a href="{{ route('admin.returns.show', $returnRequest) }}" class="btn btn-sm btn-light border">{{ match($returnRequest->status) { 'requested' => __('Review'), 'approved' => __('Receive items'), 'received' => __('Complete return'), default => __('View') } }}</a></td>
                         </tr>
                     @empty
                         <tr><td colspan="7" class="py-5"><div class="admin-empty-state py-4"><div class="empty-icon"><i class="mdi mdi-package-variant-closed-remove"></i></div><h5>{{ __('No return requests found') }}</h5><p class="text-muted mb-0">{{ __('Try clearing the filters or wait for a new customer return request.') }}</p></div></td></tr>

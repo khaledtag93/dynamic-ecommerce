@@ -96,10 +96,6 @@ class DeliveryController extends Controller
             'delivery_notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        $oldStatus = $order->delivery_status;
-        $oldProvider = $order->shipping_provider;
-        $oldTracking = $order->tracking_number;
-
         try {
             $result = $this->deliveryService->update($order, $validated);
         } catch (ValidationException $e) {
@@ -115,11 +111,11 @@ class DeliveryController extends Controller
             $request->user()?->id,
             $updatedOrder,
             [
-                'old_status' => $oldStatus,
+                'old_status' => $result['previous']['status'],
                 'new_status' => $updatedOrder->delivery_status,
-                'old_provider' => $oldProvider,
+                'old_provider' => $result['previous']['provider'],
                 'new_provider' => $updatedOrder->shipping_provider,
-                'old_tracking' => $oldTracking,
+                'old_tracking' => $result['previous']['tracking'],
                 'new_tracking' => $updatedOrder->tracking_number,
             ]
         );

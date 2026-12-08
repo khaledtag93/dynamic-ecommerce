@@ -6325,5 +6325,7 @@
     "Queue configuration and heartbeat evidence do not prove that a provider delivered a message.": "إعداد الطابور وإشارات التشغيل لا يثبتان وصول الرسالة من المزود.",
     "No delivery evidence": "لا توجد أدلة إرسال",
     "More filters": "المزيد من عوامل التصفية",
-    "Support cases": "حالات الدعم"
+    "Support cases": "حالات الدعم",
+    "Active pickup methods: :pickup. Active rates with active shipping methods and zones containing cities: :rates. Configuration is not proof of coverage or provider readiness.": "طرق الاستلام المفعّلة: :pickup. التعريفات المفعّلة المرتبطة بطرق شحن ومناطق مفعّلة تحتوي على مدن: :rates. الإعدادات لا تثبت التغطية أو جاهزية مزود الخدمة.",
+    "Receive items": "استلام المنتجات"
 }

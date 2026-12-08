@@ -18,13 +18,14 @@ class DeliveryService
     }
 
     /**
-     * @return array{order: Order, status_changed: bool}
+     * @return array{order: Order, status_changed: bool, previous: array}
      */
     public function update(Order $order, array $attributes): array
     {
         $statusChanged = false;
+        $previous = [];
 
-        $updatedOrder = DB::transaction(function () use ($order, $attributes, &$statusChanged): Order {
+        $updatedOrder = DB::transaction(function () use ($order, $attributes, &$statusChanged, &$previous): Order {
             $lockedOrder = Order::query()
                 ->with('user')
                 ->lockForUpdate()
@@ -35,6 +36,12 @@ class DeliveryService
                     'delivery_status' => __('This purchase was completed at the store counter. No shipping address is required.'),
                 ]);
             }
+
+            $previous = [
+                'status' => $lockedOrder->delivery_status,
+                'provider' => $lockedOrder->shipping_provider,
+                'tracking' => $lockedOrder->tracking_number,
+            ];
 
             $newStatus = (string) ($attributes['delivery_status'] ?? $lockedOrder->delivery_status);
             $statusChanged = $newStatus !== $lockedOrder->delivery_status;
@@ -161,6 +168,7 @@ class DeliveryService
         return [
             'order' => $updatedOrder,
             'status_changed' => $statusChanged,
+            'previous' => $previous,
         ];
     }
 

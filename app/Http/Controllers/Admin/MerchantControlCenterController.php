@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\ShippingMethod;
+use App\Models\ShippingRate;
 use App\Services\Commerce\StoreSettingsService;
 use App\Support\MerchantControlCenter;
 use Illuminate\Http\Request;
@@ -43,7 +44,18 @@ final class MerchantControlCenterController extends Controller
                 'footer_show_whatsapp'=>'WhatsApp link', 'footer_show_website'=>'Website link',
                 'footer_show_social'=>'Social links',
             ]), 'section'=>'footer'];
-            $cards['shipping'] = ['kind'=>'Operational configuration', 'summary'=>__('Active shipping methods: :count', ['count'=>ShippingMethod::query()->where('is_active', true)->count()]), 'note'=>'Active methods do not establish coverage or rates.'];
+            $activeMethods = ShippingMethod::query()->where('is_active', true);
+            $configuredRates = ShippingRate::query()->where('is_active', true)
+                ->whereHas('method', fn ($q) => $q->where('is_active', true)->where('type', ShippingMethod::TYPE_SHIPPING))
+                ->whereHas('zone', fn ($q) => $q->where('is_active', true)->whereHas('cities'))->count();
+            $cards['shipping'] = [
+                'kind'=>'Operational configuration',
+                'summary'=>__('Active shipping methods: :count', ['count'=>(clone $activeMethods)->count()]),
+                'note'=>__('Active pickup methods: :pickup. Active rates with active shipping methods and zones containing cities: :rates. Configuration is not proof of coverage or provider readiness.', [
+                    'pickup'=>(clone $activeMethods)->where('type', ShippingMethod::TYPE_PICKUP)->count(),
+                    'rates'=>$configuredRates,
+                ]),
+            ];
             $cards['whatsapp'] = ['kind'=>'Configured activation', 'flags'=>$flags(['whatsapp_enabled'=>'WhatsApp','whatsapp_queue_enabled'=>'WhatsApp queue']), 'note'=>'Provider readiness not verified.'];
             $cards['notifications'] = ['kind'=>'Configured activation', 'flags'=>$flags([
                 'notification_channel_database_enabled'=>'In-app notifications','notification_channel_email_enabled'=>'Email',

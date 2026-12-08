@@ -45,16 +45,16 @@ class ReturnRequestController extends Controller
             ->paginate($filters['per_page'])
             ->withQueryString();
 
-        if ($request->header('X-Live-List') === '1') {
-            return response()->view('admin.returns._results', compact('returns', 'filters'));
-        }
-
         $stats = [
             'requested' => ReturnRequest::where('status', ReturnRequest::STATUS_REQUESTED)->count(),
             'approved' => ReturnRequest::where('status', ReturnRequest::STATUS_APPROVED)->count(),
             'received' => ReturnRequest::where('status', ReturnRequest::STATUS_RECEIVED)->count(),
             'completed' => ReturnRequest::where('status', ReturnRequest::STATUS_COMPLETED)->count(),
         ];
+
+        if ($request->header('X-Live-List') === '1') {
+            return response()->view('admin.returns._results', compact('returns', 'filters', 'stats'));
+        }
 
         return view('admin.returns.index', [
             'returns' => $returns,

@@ -66,6 +66,20 @@ class MerchantControlCenterTest extends TestCase
             ->assertSee('مركز تحكم التاجر')->assertSee('الاستحقاق التجاري');
     }
 
+    public function test_shipping_summary_distinguishes_pickup_and_configured_active_rates(): void
+    {
+        $method = \App\Models\ShippingMethod::create(['code'=>'qa-ship','name'=>'QA Shipping','type'=>'shipping','is_active'=>true,'sort_order'=>1]);
+        \App\Models\ShippingMethod::create(['code'=>'qa-pickup','name'=>'QA Pickup','type'=>'pickup','is_active'=>true,'sort_order'=>2]);
+        $zone = \App\Models\ShippingZone::create(['code'=>'QA-ZONE','name'=>'QA Zone','country_code'=>'EG','country_name'=>'Egypt','is_active'=>true,'priority'=>1]);
+        \App\Models\ShippingRate::create(['shipping_method_id'=>$method->id,'shipping_zone_id'=>$zone->id,'amount'=>'25.00','is_active'=>true,'threshold_basis'=>'subtotal_before_discounts']);
+        $this->actingAs($this->createSuperAdmin())->withSession(['locale'=>'en']);
+        $this->get(route('admin.settings.control'))->assertOk()->assertSee('Active pickup methods: 1.')->assertSee('cities: 0.');
+        $zone->cities()->create(['name'=>'QA City','normalized_name'=>'qa city']);
+        $this->get(route('admin.settings.control'))->assertOk()->assertSee('cities: 1.');
+        $method->update(['is_active'=>false]);
+        $this->get(route('admin.settings.control'))->assertOk()->assertSee('cities: 0.');
+    }
+
     public function test_existing_editors_have_shared_navigation_and_deep_link_contract(): void
     {
         $this->actingAs($this->createSuperAdmin());
