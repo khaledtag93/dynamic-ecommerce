@@ -163,16 +163,25 @@ class AnalyticsAuthorizationG06Test extends TestCase
         $this->app->instance(GrowthAutomationService::class, $growth);
         $viewer = $this->customStaff(['analytics.revenue.view']);
         Cache::put("admin.analytics.snapshot.today.$date.$date", ['obsolete_marker' => 'G06-OLD'], 300);
-        $this->actingAs($viewer)->get($urls[0])->assertOk()->assertDontSee('G06-OLD');
-        $this->assertTrue(Cache::has($key));
+        $revenueResponse = $this->actingAs($viewer)->get($urls[0])->assertOk()->assertDontSee('G06-OLD');
+        $revenueSnapshot = $revenueResponse->viewData('snapshot');
+        $this->assertArrayHasKey('current', $revenueSnapshot);
+        $this->assertArrayNotHasKey('obsolete_marker', $revenueSnapshot);
+        $this->assertEquals($revenueSnapshot, Cache::get($key));
         $this->assertFalse(Cache::has($growthKey));
+        // Distinct cache identities must survive even if two valid reports contain equal values.
+        $revenueSnapshot['g06_cache_probe'] = 'revenue-only';
+        Cache::put($key, $revenueSnapshot, 300);
         $viewer->roles()->firstOrFail()->permissions()->detach();
         $this->actingAs($viewer->fresh())->get($urls[0])->assertForbidden();
         $this->actingAs($cashier)->get($urls[0])->assertForbidden();
         $this->assertTrue(Cache::has($key));
-        $this->actingAs($this->staff('super_admin'))->get($urls[3])->assertOk();
-        $this->assertTrue(Cache::has($growthKey));
-        $this->assertNotEquals(Cache::get($key), Cache::get($growthKey));
+        $growthResponse = $this->actingAs($this->staff('super_admin'))->get($urls[3])->assertOk();
+        $growthSnapshot = $growthResponse->viewData('snapshot');
+        $this->assertArrayHasKey('summary', $growthSnapshot);
+        $this->assertEquals($growthSnapshot, Cache::get($growthKey));
+        $this->assertSame('revenue-only', Cache::get($key)['g06_cache_probe']);
+        $this->assertArrayNotHasKey('g06_cache_probe', Cache::get($growthKey));
     }
 
     public function test_custom_range_rejects_invalid_input_before_snapshot_and_accepts_ninety_days(): void
