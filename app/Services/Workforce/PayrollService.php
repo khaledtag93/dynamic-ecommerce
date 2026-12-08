@@ -436,9 +436,23 @@ class PayrollService
         $pendingCorrection = EmployeeAttendanceSession::query()
             ->whereNull('voided_at')
             ->whereIn('employee_profile_id', $employeeIds)
-            ->where('clock_in_at', '<', $endExclusive)
-            ->where('clock_out_at', '>=', $start)
             ->whereHas('pendingCorrection')
+            ->where(function ($query) use ($start, $endExclusive) {
+                $query->where(function ($raw) use ($start, $endExclusive) {
+                    $raw->where('clock_in_at', '<', $endExclusive)
+                        ->where('clock_out_at', '>', $start);
+                })->orWhereHas('approvedCorrection', function ($corrected) use ($start, $endExclusive) {
+                    $corrected->where('requested_clock_in_at', '<', $endExclusive)
+                        ->where(function ($end) use ($start) {
+                            $end->whereNull('requested_clock_out_at')->orWhere('requested_clock_out_at', '>', $start);
+                        });
+                })->orWhereHas('pendingCorrection', function ($pending) use ($start, $endExclusive) {
+                    $pending->where('requested_clock_in_at', '<', $endExclusive)
+                        ->where(function ($end) use ($start) {
+                            $end->whereNull('requested_clock_out_at')->orWhere('requested_clock_out_at', '>', $start);
+                        });
+                });
+            })
             ->exists();
 
         if ($pendingCorrection) {
@@ -473,8 +487,18 @@ class PayrollService
             ->whereNull('voided_at')
             ->with(['breaks', 'approvedCorrection'])
             ->where('employee_profile_id', $employee->id)
-            ->where('clock_in_at', '<', $endExclusive->copy()->addDays(2))
-            ->where('clock_out_at', '>=', $start->copy()->subDays(2))
+            ->where(function ($query) use ($start, $endExclusive) {
+                $query->where(function ($raw) use ($start, $endExclusive) {
+                    $raw->where('clock_in_at', '<', $endExclusive)
+                        ->where('clock_out_at', '>', $start);
+                })->orWhereHas('approvedCorrection', function ($corrected) use ($start, $endExclusive) {
+                    $corrected->where('requested_clock_in_at', '<', $endExclusive)
+                        ->where(function ($end) use ($start) {
+                            $end->whereNull('requested_clock_out_at')
+                                ->orWhere('requested_clock_out_at', '>', $start);
+                        });
+                });
+            })
             ->orderBy('clock_in_at')
             ->get();
 
