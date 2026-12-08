@@ -68,6 +68,7 @@
         <a href="#pos-shift" class="btn btn-light border" data-pos-shift-link>{{ __('Cash shift') }} · {{ $cashShift ? __('Open') : __('Not opened') }}</a>
         @if($heldCarts->isNotEmpty())<a href="#pos-held" class="btn btn-light border">{{ __('Held sales') }} ({{ $heldCarts->count() }})</a>@endif
         @if($recentSales->isNotEmpty())<a href="#pos-recent" class="btn btn-light border">{{ __('Your recent POS sales') }}</a>@endif
+        @if(auth()->user()->hasPermission('orders.view'))<a data-pos-orders-ledger href="{{ route('admin.orders.index', ['sales_channel'=>\App\Models\Order::SALES_CHANNEL_POS]) }}" class="btn btn-light border">{{ __('Orders') }}</a>@endif
         @if(auth()->user()->hasPermission('pos.shifts.review'))<a href="{{ route('admin.pos.shifts.index') }}" class="btn btn-light border">{{ __('Cash Shift Review') }}</a>@endif
         <span class="pos-task-total" data-pos-server-total>EGP {{ number_format($summary['grand_total'], 2) }}</span>
     </nav>
