@@ -8,6 +8,7 @@
             'status' => $filters['status'] ?? null,
             'payment_status' => $filters['payment_status'] ?? null,
             'payment_method' => $filters['payment_method'] ?? null,
+            'sales_channel' => $filters['sales_channel'] ?? null,
             'queue' => $filters['queue'] ?? null,
             'per_page' => $filters['per_page'] ?? 12,
             'sort' => $column,
@@ -23,7 +24,7 @@
     <div class="admin-card-body">
         <div class="d-flex flex-column flex-xl-row justify-content-between align-items-xl-center gap-3">
             <div>
-                <h4 class="mb-1">{{ __('Order operations') }}</h4>
+                <h4 class="mb-1">{{ __('Order operations') }} · {{ __('All channels') }}</h4>
                 <p class="text-muted small mb-0">{{ __('Jump directly into orders that need operational attention.') }}</p>
             </div>
             <div class="d-flex flex-wrap gap-2">
@@ -43,7 +44,7 @@
                 <div class="text-muted small">{{ __('Showing :count order(s) on this page.', ['count' => $orders->count()]) }}</div>
             </div>
             <div class="d-flex flex-wrap gap-2 align-items-center">
-                @if($filters['status'] || $filters['payment_status'] || $filters['payment_method'] || $filters['search'] || $filters['queue'])
+                @if($filters['status'] || $filters['payment_status'] || $filters['payment_method'] || $filters['search'] || $filters['queue'] || ($filters['sales_channel'] ?? ''))
                     <span class="admin-chip">{{ __('Filtered results') }}</span>
                 @endif
                 @if(auth()->user()?->hasPermission('promotions.manage'))
@@ -76,6 +77,9 @@
                             <tr>
                                 <td>
                                     <div class="fw-bold">{{ $order->order_number }}</div>
+                                    @if(in_array($order->sales_channel, [\App\Models\Order::SALES_CHANNEL_POS, \App\Models\Order::SALES_CHANNEL_STOREFRONT], true))
+                                        <div class="small text-muted" data-order-sales-channel="{{ $order->sales_channel }}">{{ $order->sales_channel === \App\Models\Order::SALES_CHANNEL_POS ? __('Point of Sale') : __('Storefront') }}</div>
+                                    @endif
                                     <div class="text-muted small">{{ $order->payment_method_label }}</div>
                                     @if($order->coupon_code)
                                         <div class="mt-2"><span class="admin-coupon-code">{{ $order->coupon_code }}</span></div>
