@@ -652,9 +652,10 @@
         }
 
     </style>
+    @include('layouts.inc.storefront-discovery-styles')
     @stack('styles')
 </head>
-<body>
+<body @if(request()->routeIs('frontend.home', 'frontend.search', 'category.products')) class="flowra-browse-shell" @endif>
 <a class="lc-skip-link" href="#storefrontMainContent">{{ __('Skip to main content') }}</a>
 <header class="retail-header sticky-top">
     <div class="retail-topbar">
@@ -728,7 +729,7 @@
                             <i class="bi bi-person"></i><span>{{ __('Login') }}</span>
                         </a>
                     @endauth
-                    <a class="retail-action retail-action--cart" href="{{ route('cart.index') }}" @if(request()->routeIs('cart.*')) aria-current="page" @endif>
+                    <a class="retail-action retail-action--cart" aria-label="{{ __('Cart') }}" href="{{ route('cart.index') }}" @if(request()->routeIs('cart.*')) aria-current="page" @endif>
                         <i class="bi bi-bag"></i><span class="d-none d-sm-inline">{{ __('Cart') }}</span><em data-layout-cart-count>{{ $layoutCartCount }}</em>
                     </a>
                     <button class="retail-menu-toggle d-xl-none" type="button" data-bs-toggle="collapse" data-bs-target="#retailNav" aria-controls="retailNav" aria-expanded="false" aria-label="{{ __('Toggle navigation') }}">
@@ -736,6 +737,12 @@
                     </button>
                 </div>
             </div>
+
+            <form class="retail-search retail-search--mobile d-xl-none" action="{{ route('frontend.search') }}" method="GET" role="search">
+                    <i class="bi bi-search"></i>
+                    <input type="search" name="q" maxlength="100" value="{{ request('q') }}" placeholder="{{ __('Search products') }}" aria-label="{{ __('Search products') }}" data-storefront-search>
+                    <button type="submit">{{ __('Search') }}</button>
+            </form>
 
             <div class="collapse retail-nav-collapse" id="retailNav">
                 <div class="retail-nav-row">
@@ -804,15 +811,24 @@
                     </div>
                 </div>
 
-                <form class="retail-search retail-search--mobile d-xl-none" action="{{ route('frontend.search') }}" method="GET" role="search">
-                    <i class="bi bi-search"></i>
-                    <input type="search" name="q" maxlength="100" value="{{ request('q') }}" placeholder="{{ __('Search products') }}" aria-label="{{ __('Search products') }}" data-storefront-search>
-                    <button type="submit">{{ __('Search') }}</button>
-                </form>
             </div>
         </div>
     </nav>
 </header>
+
+@if(request()->routeIs('frontend.home', 'frontend.search', 'category.products'))
+    <nav class="flowra-mobile-nav" aria-label="{{ __('Shopping shortcuts') }}">
+        <a href="{{ route('frontend.home') }}" @if(request()->routeIs('frontend.home')) aria-current="page" @endif><i class="bi bi-house" aria-hidden="true"></i><span>{{ __('Home') }}</span></a>
+        <a href="{{ route('frontend.search') }}" @if(request()->routeIs('frontend.search') && !request('offer')) aria-current="page" @endif><i class="bi bi-search" aria-hidden="true"></i><span>{{ __('Search') }}</span></a>
+        <a href="{{ $storefrontNavigation['offers'] }}" @if(request()->routeIs('frontend.search') && request('offer') === 'on_sale') aria-current="page" @endif><i class="bi bi-tags" aria-hidden="true"></i><span>{{ __('Offers') }}</span></a>
+        <a href="{{ route('cart.index') }}"><i class="bi bi-bag" aria-hidden="true"></i><em data-layout-cart-count>{{ $layoutCartCount }}</em><span>{{ __('Cart') }}</span></a>
+        @auth
+            <a href="{{ route('account.index') }}"><i class="bi bi-person" aria-hidden="true"></i><span>{{ __('My account') }}</span></a>
+        @else
+            <a href="{{ route('login') }}"><i class="bi bi-person" aria-hidden="true"></i><span>{{ __('Login') }}</span></a>
+        @endauth
+    </nav>
+@endif
 
 @if (session('success') || session('message') || session('status'))
     <div class="lc-toast-stack" id="storefrontToastStack" aria-live="polite" aria-atomic="true">

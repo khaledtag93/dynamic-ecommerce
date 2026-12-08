@@ -45,6 +45,7 @@
             </div>
 
             @if($products->isNotEmpty())
+                @if(!empty($actionLink) && empty($actionText))
                 <div class="retail-products-v5__campaign">
                     <div>
                         <span>{{ $campaignLabel }}</span>
@@ -54,6 +55,7 @@
                         <a href="{{ $actionLink }}">{{ __('Explore') }} <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
                     @endif
                 </div>
+                @endif
 
                 <div class="retail-products-v5__grid">
                     @foreach($previewProducts as $product)
@@ -97,7 +99,8 @@
 [dir="rtl"] .flowra-discovery-products .retail-products-v5__action i,[dir="rtl"] .flowra-discovery-products .retail-products-v5__campaign a i{transform:scaleX(-1)}
 @media(max-width:1199.98px){.flowra-discovery-products .retail-products-v5__grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:991.98px){.flowra-discovery-products .retail-products-v5__grid{grid-template-columns:repeat(2,minmax(0,1fr))}.flowra-discovery-products .retail-products-v5__head{align-items:flex-start;flex-direction:column;gap:.65rem}}
-@media(max-width:575.98px){.flowra-discovery-products .retail-products-v5__grid{grid-template-columns:1fr;gap:.8rem}.flowra-discovery-products .retail-products-v5__campaign{align-items:flex-start;flex-wrap:wrap}.flowra-discovery-products .commerce-product-card-v4__media img{aspect-ratio:1.65/1}}
+@media(max-width:575.98px){.flowra-discovery-products .retail-products-v5__grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}.flowra-discovery-products .retail-products-v5__campaign{align-items:flex-start;flex-wrap:wrap}}
+@media(max-width:359.98px){.flowra-discovery-products .retail-products-v5__grid{grid-template-columns:1fr}}
 </style>
     @endpush
 @endonce
