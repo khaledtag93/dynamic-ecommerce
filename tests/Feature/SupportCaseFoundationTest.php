@@ -379,9 +379,12 @@ class SupportCaseFoundationTest extends TestCase
         $this->withHeader('X-Live-List','1')->get(route('admin.support.index',['queue'=>'mine']))->assertOk()
             ->assertSee($case->case_number)->assertDontSee($other->case_number);
         $this->flushHeaders();
-        $revision = $case->fresh()->workflowRevision();
+        $displayed = $case->fresh(['messages']);
+        $revision = $displayed->workflowRevision();
         $stale = $case->fresh();
         $service->addCustomerReply($case,$customer,'New customer message');
+        $this->assertSame($revision, $displayed->workflowRevision());
+        $this->assertNotSame($revision, $case->fresh()->workflowRevision());
         $this->patch(route('admin.support.update',$case),['status'=>'closed','priority'=>'normal','assigned_to_user_id'=>$agent->id,'workflow_revision'=>$revision])
             ->assertSessionHasErrors('workflow_revision');
         $this->assertSame('open',$case->fresh()->status);
@@ -396,6 +399,10 @@ class SupportCaseFoundationTest extends TestCase
         }
         $this->assertDatabaseMissing('support_case_messages',['support_case_id'=>$case->id,'body'=>'Stale reply must fail']);
         $this->assertSame('closed',$case->fresh()->status);
+        $service->updateCase($case,$agent,['status'=>'resolved']);
+        $this->assertNull($case->fresh()->closed_at);
+        $this->assertNotNull($case->fresh()->resolved_at);
+        $service->updateCase($case,$agent,['status'=>'closed']);
         $this->get(route('admin.support.index',['queue'=>'overdue']))->assertOk()->assertDontSee($case->case_number);
         $this->actingAs($customer)->get(route('support.show',$case))->assertOk()->assertSee('New customer message');
     }

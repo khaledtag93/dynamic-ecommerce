@@ -77,7 +77,7 @@ class SupportCase extends Model
     {
         return hash('sha256', json_encode([
             $this->id, $this->status, $this->priority, $this->assigned_to_user_id,
-            $this->messages()->reorder()->max('id'),
+            $this->relationLoaded('messages') ? $this->messages->max('id') : $this->messages()->reorder()->max('id'),
         ], JSON_THROW_ON_ERROR));
     }
 
