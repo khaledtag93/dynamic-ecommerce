@@ -1,0 +1,134 @@
+name: G06 G08 focused integration qualification
+
+on:
+  push:
+    branches:
+      - qa/g06-g08-integrated-r2-b93c9269
+
+permissions:
+  contents: read
+
+jobs:
+  g06:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: dynamic_test
+          MYSQL_ROOT_PASSWORD: g06-disposable-test
+          MYSQL_ROOT_HOST: "%"
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pg06-disposable-test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Confirm exact application source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 'b93c926928c6bfe5624801ff6e2b9363774356b4'
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/g06-g08-integration.yml'
+          git diff --check HEAD^ HEAD
+          test "$(git rev-parse HEAD^^1)" = '20b82b5936cc94107e3a57beb8ea1624025d0ee4'
+          test "$(git rev-parse HEAD^^2)" = '3ff2a0f979e5fa7c8ec33c17dd2719492dbc06ed'
+          echo EXACT_INTEGRATED_SOURCE=PASS
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: mbstring, dom, xml, xmlwriter, pdo_mysql, bcmath, intl, curl, zip
+          coverage: none
+          tools: composer:v2
+      - name: Install locked dependencies without app boot
+        run: composer install --no-interaction --prefer-dist --no-progress --no-scripts --no-plugins
+      - name: Qualify under isolated test user
+        shell: bash
+        env:
+          G06_DB_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          set -euo pipefail
+          test ! -e .env
+          test ! -e bootstrap/cache/config.php
+          DB_IP="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$G06_DB_CONTAINER")"
+          [[ "$DB_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sudo useradd --system --create-home --shell /bin/bash flowrag06
+          uid="$(id -u flowrag06)"
+          sudo iptables -I OUTPUT 1 -m owner --uid-owner "$uid" -j REJECT
+          sudo iptables -I OUTPUT 1 -m owner --uid-owner "$uid" -p tcp -d "$DB_IP" --dport 3306 -j ACCEPT
+          sudo ip6tables -I OUTPUT 1 -m owner --uid-owner "$uid" -j REJECT
+          sudo iptables -C OUTPUT -m owner --uid-owner "$uid" -j REJECT
+          sudo iptables -C OUTPUT -m owner --uid-owner "$uid" -p tcp -d "$DB_IP" --dport 3306 -j ACCEPT
+          sudo ip6tables -C OUTPUT -m owner --uid-owner "$uid" -j REJECT
+          if sudo -u flowrag06 timeout 3 bash -c 'exec 3<>/dev/tcp/192.0.2.1/443'; then exit 1; fi
+          echo TEST_UID_NETWORK_GUARD=PASS
+          app=/tmp/flowra-g06-app
+          sudo install -d -o flowrag06 -g flowrag06 "$app"
+          sudo rsync -a --exclude=.git --chown=flowrag06:flowrag06 ./ "$app/"
+          cat > "$app/tests/Feature/IntegratedG06G08BoundaryTest.php" <<'PHP'
+          <?php
+          namespace Tests\Feature;
+          use App\Models\User;
+          use App\Models\Role;
+          use App\Models\Permission;
+          use App\Models\WebsiteSetting;
+          use App\Services\Auth\AuthorizationService;
+          use Illuminate\Foundation\Testing\RefreshDatabase;
+          use Tests\TestCase;
+
+          class IntegratedG06G08BoundaryTest extends TestCase
+          {
+              use RefreshDatabase;
+
+              public function test_storefront_settings_and_localization_coexist_with_role_scoped_analytics(): void
+              {
+                  app(AuthorizationService::class)->syncDefaults();
+                  $role = Role::query()->create(['name'=>'Integration viewer','slug'=>'integration-viewer','is_system'=>false]);
+                  $role->permissions()->sync(Permission::query()->whereIn('slug',['growth.view'])->pluck('id'));
+                  $viewer=User::factory()->create(['role_as'=>1]);
+                  $viewer->roles()->attach($role->id);
+                  $before=$role->permissions()->pluck('slug')->sort()->values()->all();
+                  $order='latest_products,hero,featured_products,promo_banners';
+                  WebsiteSetting::setValue('homepage_sections_order',$order,'branding');
+                  $this->withSession(['locale'=>'ar'])->get(route('frontend.home'))->assertOk()
+                      ->assertSeeInOrder(['id="latest-products"','id="hero"','id="featured-products"'],false);
+                  $html=$this->get(route('frontend.search',['q'=>'lamp']))->assertOk()->getContent();
+                  $this->assertStringContainsString('تصفية / الترتيب حسب',$html);
+                  $this->assertSame($order,WebsiteSetting::getValue('homepage_sections_order'));
+                  $this->withSession(['locale'=>'en'])->actingAs($viewer)->get(route('admin.growth.index'))
+                      ->assertOk()->assertDontSee(route('admin.growth.insights'));
+                  $this->get(route('admin.growth.insights'))->assertForbidden();
+                  $this->get(route('admin.analytics.index'))->assertForbidden();
+                  $this->assertSame($before,$role->fresh()->permissions()->pluck('slug')->sort()->values()->all());
+                  $this->actingAs($this->createSuperAdmin())->get(route('admin.analytics.index',['range'=>'today']))->assertOk();
+              }
+          }
+
+          PHP
+          sudo chown flowrag06:flowrag06 "$app/tests/Feature/IntegratedG06G08BoundaryTest.php"
+          sudo -u flowrag06 sh -c 'printf "APP_ENV=testing\n" > /tmp/flowra-g06-app/.env'
+          key="$(php -r 'echo "base64:".base64_encode(random_bytes(32));')"
+          sudo -u flowrag06 env -i PATH="$PATH" HOME=/home/flowrag06 \
+            APP_ENV=testing APP_DEBUG=false APP_URL=http://localhost FORCE_HTTPS=false APP_KEY="$key" \
+            DB_CONNECTION=mysql DB_HOST="$DB_IP" DB_PORT=3306 DB_DATABASE=dynamic_test \
+            DB_USERNAME=root DB_PASSWORD=g06-disposable-test CACHE_DRIVER=array SESSION_DRIVER=array \
+            QUEUE_CONNECTION=sync MAIL_MAILER=array FILESYSTEM_DISK=local LOCAL_SAFE_BOOT=false \
+            ALLOW_DEPLOY_CENTER=false OUTBOUND_LIVE_EMAIL_ENABLED=false OUTBOUND_LIVE_WHATSAPP_ENABLED=false \
+            QAS_MAILTRAP_ENABLED=false PAYMOB_API_KEY= PAYMOB_HMAC_SECRET= PAYMOB_INTEGRATION_ID= PAYMOB_IFRAME_ID= \
+            bash -c '
+            set -euo pipefail
+            cd /tmp/flowra-g06-app
+            php -r '"'"'$pdo=new PDO("mysql:host=".getenv("DB_HOST").";dbname=".getenv("DB_DATABASE"),getenv("DB_USERNAME"),getenv("DB_PASSWORD")); if($pdo->query("SELECT DATABASE()")->fetchColumn()!=="dynamic_test")exit(1); echo "DISPOSABLE_DATABASE_IDENTITY=PASS\n";'"'"'
+            php -l tests/Feature/IntegratedG06G08BoundaryTest.php
+            php artisan package:discover --ansi
+            php artisan view:cache
+            php artisan view:clear
+            php vendor/bin/phpunit --display-warnings --fail-on-warning --fail-on-risky --filter="IntegratedG06G08BoundaryTest|AnalyticsAuthorizationG06Test::test_guest_customer_and_roleless_admin_are_rejected|StorefrontAddToCartLiveTest::test_add_to_cart_can_return_server_confirmed_live_count_and_quantity|StorefrontExperienceTest::test_storefront_footer_renders_only_configured_social_channels_when_enabled|ProductFirstStorefrontTest::test_search_has_one_query_control_and_preserves_filter_values"
+            echo INTEGRATION_TARGETED_TESTS=PASS
+          '
