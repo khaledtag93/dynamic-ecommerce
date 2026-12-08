@@ -105,6 +105,13 @@ class PayrollController extends Controller
             ->with('success', __('Payroll adjustment removed.'));
     }
 
+    public function refresh(Request $request, PayrollRun $payrollRun)
+    {
+        $this->payrollService->refreshDraft($payrollRun, $request->user());
+        return redirect()->route('admin.workforce.payroll.runs.show', $payrollRun)
+            ->with('success', __('Payroll draft refreshed.'));
+    }
+
     public function approve(Request $request, PayrollRun $payrollRun)
     {
         $this->payrollService->approveRun($payrollRun, $request->user());
