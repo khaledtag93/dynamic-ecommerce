@@ -3,6 +3,10 @@
 set -Eeuo pipefail
 umask 077
 
+# Retained legacy implementation is not an authorized production execution path.
+printf '%s\n' 'BLOCKED: legacy production mutation is disabled. Use the reviewed exact-SHA operator release/recovery contract.' >&2
+exit 78
+
 #############################################
 # Dynamic E-commerce System - Production Deploy
 # Hostinger-safe one-click deploy

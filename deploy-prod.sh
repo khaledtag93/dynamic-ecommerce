@@ -29,6 +29,11 @@ DB_USER=""
 DB_PASS=""
 BACKUP_DIR=""
 COOKIE_FILE=""
+INCIDENT_FILE="$LOG_DIR/production-recovery-required"
+INCIDENT_OWNED=0
+DEPLOY_PHASE=preflight
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/ops/production-recovery-guard.sh"
 
 log() {
     printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
@@ -39,83 +44,29 @@ fail() {
     return 1
 }
 
-on_error() {
-    local STATUS="$1"
-    local LINE="$2"
-
-    trap - ERR
+on_exit() {
+    local status=$?
+    trap - EXIT
     set +e
-
-    log "❌ Deployment failed at line $LINE (exit $STATUS)"
-
-    if [ "$MODE" = "--execute" ] && [ "$PROD_MUTATED" -eq 1 ] && [ "$BACKUP_READY" -eq 1 ]; then
-        log "⚠ Automatic rollback starting..."
-
-        cd "$APP_DIR" 2>/dev/null || true
-
-        if [ "$MAINTENANCE_ACTIVE" -ne 1 ]; then
-            "$PHP_BIN" artisan down --retry=60 >/dev/null 2>&1 || true
-            MAINTENANCE_ACTIVE=1
+    if [ "$status" -ne 0 ]; then
+        log "Deployment failed during $DEPLOY_PHASE (exit $status)"
+        if ! production_guard_fail "$status" "$DEPLOY_PHASE"; then
+            log "RECOVERY_BLOCKED: no verified isolation."
         fi
-
-        log "Restoring application files..."
-        rsync -a --delete \
-    --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
-            --exclude='.env' \
-            --exclude='.env.backup_*' \
-            --exclude='storage' \
-            "$BACKUP_DIR/app/" "$APP_DIR/" || true
-
-        log "Restoring public files..."
-        rsync -a --delete \
-    --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
-            --exclude='uploads' \
-            --exclude='storage' \
-            --exclude='v42' \
-            "$BACKUP_DIR/public/" "$PUBLIC_DIR/" || true
-
-        if [ "$DB_SNAPSHOT_READY" -eq 1 ] && [ -s "$BACKUP_DIR/database.sql" ] && [ -n "$DB_PASS" ]; then
-            log "Restoring pre-deploy database snapshot..."
-            MYSQL_PWD="$DB_PASS" mysql \
-                --host="$DB_HOST" \
-                --user="$DB_USER" \
-                "$EXPECTED_DB" < "$BACKUP_DIR/database.sql" || true
-        fi
-
-        cd "$APP_DIR" 2>/dev/null || true
-        "$PHP_BIN" artisan optimize:clear >/dev/null 2>&1 || true
-        "$PHP_BIN" artisan config:cache >/dev/null 2>&1 || true
-        "$PHP_BIN" artisan view:cache >/dev/null 2>&1 || true
-        "$PHP_BIN" artisan up >/dev/null 2>&1 || true
-        MAINTENANCE_ACTIVE=0
-
-        ROLLBACK_HTTP="$(
-            curl -L -sS -o /dev/null -w '%{http_code}' \
-                --max-time 20 "$HEALTHCHECK_URL" 2>/dev/null || true
-        )"
-
-        log "Rollback health check: HTTP ${ROLLBACK_HTTP:-unknown}"
-        log "⚠ Automatic rollback finished. Review logs before retrying."
-    elif [ "$MODE" = "--execute" ] && [ "$MAINTENANCE_ACTIVE" -eq 1 ]; then
-        cd "$APP_DIR" 2>/dev/null || true
-        "$PHP_BIN" artisan up >/dev/null 2>&1 || true
-        MAINTENANCE_ACTIVE=0
-        log "Production maintenance mode cleared."
     fi
-
-    [ -n "$COOKIE_FILE" ] && rm -f "$COOKIE_FILE"
-    unset DB_PASS 2>/dev/null || true
-
-    exit "$STATUS"
+    [ -z "$COOKIE_FILE" ] || rm -f -- "$COOKIE_FILE"
+    [ -z "${LOG_PIPE:-}" ] || rm -f -- "$LOG_PIPE"
+    unset DB_PASS DB_PASS_B64
+    exit "$status"
 }
-
-trap 'on_error $? $LINENO' ERR
-trap 'rm -f "${LOG_PIPE:-}" "${COOKIE_FILE:-}"' EXIT
+trap on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 [ -n "$TARGET_COMMIT" ] || fail "Usage: ./deploy-prod.sh <commit> --dry-run|--execute"
 [ "$MODE" = "--dry-run" ] || [ "$MODE" = "--execute" ] || fail "Second argument must be --dry-run or --execute"
 
-for CMD in git tar rsync mysqldump mysql curl base64 "$PHP_BIN" "$COMPOSER_BIN"; do
+for CMD in git tar rsync mysqldump curl base64 sha256sum flock "$PHP_BIN" "$COMPOSER_BIN"; do
     command -v "$CMD" >/dev/null 2>&1 || fail "Required command not found: $CMD"
 done
 
@@ -126,10 +77,13 @@ done
 [ -f "$APP_DIR/artisan" ] || fail "Production artisan not found"
 
 mkdir -p "$BACKUP_ROOT" "$LOG_DIR" "$RELEASE_ROOT"
+production_guard_lock || fail "Production operation locked or unresolved recovery incident; operator review required."
 
 cd "$SOURCE_DIR"
 
+[[ "$TARGET_COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "An exact reviewed 40-character commit is required."
 git cat-file -e "${TARGET_COMMIT}^{commit}" 2>/dev/null || fail "Commit not found: $TARGET_COMMIT"
+git merge-base --is-ancestor "$TARGET_COMMIT" refs/remotes/origin/main || fail "Target is not in locally verified origin/main history."
 
 TARGET_COMMIT_FULL="$(git rev-parse "${TARGET_COMMIT}^{commit}")"
 TARGET_COMMIT_SHORT="$(git rev-parse --short "$TARGET_COMMIT_FULL")"
@@ -278,6 +232,8 @@ cd "$APP_DIR"
 MAINT_SECRET="$("$PHP_BIN" -r 'echo bin2hex(random_bytes(24));')"
 COOKIE_FILE="/tmp/dynamic-prod-deploy-${BUILD_ID}.cookie"
 
+DEPLOY_PHASE=maintenance_requested
+production_guard_begin
 log "Putting Production into maintenance mode..."
 "$PHP_BIN" artisan down --secret="$MAINT_SECRET" --retry=60
 MAINTENANCE_ACTIVE=1
@@ -306,6 +262,8 @@ DB_PASS="$(printf '%s' "$DB_PASS_B64" | base64 -d)"
 [ -n "$DB_USER" ] || fail "DB username is empty"
 [ -n "$DB_PASS" ] || fail "DB password is empty"
 
+DEPLOY_PHASE=database_snapshot
+production_guard_phase "$DEPLOY_PHASE"
 log "Creating pre-migration database snapshot..."
 
 MYSQL_PWD="$DB_PASS" mysqldump \
@@ -315,6 +273,7 @@ MYSQL_PWD="$DB_PASS" mysqldump \
     --no-tablespaces \
     --default-character-set=utf8mb4 \
     --host="$DB_HOST" \
+    --port="$DB_PORT" \
     --user="$DB_USER" \
     --result-file="$BACKUP_DIR/database.sql" \
     "$EXPECTED_DB"
@@ -329,6 +288,9 @@ echo "database_sha256=$DB_SHA256" >> "$BACKUP_DIR/metadata.txt"
 
 log "✅ DB snapshot complete: $DB_SHA256"
 
+[ "$(sha256sum "$BACKUP_DIR/database.sql" | awk '{print $1}')" = "$DB_SHA256" ] || fail "Database snapshot digest mismatch."
+DEPLOY_PHASE=application_sync
+production_guard_phase "$DEPLOY_PHASE"
 log "Deploying application files..."
 PROD_MUTATED=1
 
@@ -351,6 +313,8 @@ POST_SYNC_DB="$(
 
 [ "$POST_SYNC_DB" = "$EXPECTED_DB" ] || fail "DB mismatch after code sync: $POST_SYNC_DB"
 
+DEPLOY_PHASE=migration
+production_guard_phase "$DEPLOY_PHASE"
 log "Running database migrations..."
 "$PHP_BIN" artisan migrate --force
 
@@ -358,6 +322,8 @@ log "Building Laravel caches..."
 "$PHP_BIN" artisan config:cache
 "$PHP_BIN" artisan view:cache
 
+DEPLOY_PHASE=public_sync
+production_guard_phase "$DEPLOY_PHASE"
 log "Syncing public assets..."
 rsync -a --delete \
     --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
@@ -371,6 +337,8 @@ install -m 644 "$PROD_INDEX" "$PUBLIC_DIR/index.php"
 
 "$PHP_BIN" -l "$PUBLIC_DIR/index.php"
 
+DEPLOY_PHASE=maintenance_health
+production_guard_phase "$DEPLOY_PHASE"
 log "Testing new release through maintenance secret..."
 
 SECRET_HTTP="$(curl -sS -c "$COOKIE_FILE" -o /dev/null -w "%{http_code}" --max-time 20 "$HEALTHCHECK_URL/$MAINT_SECRET" || true)"
@@ -380,10 +348,10 @@ log "✅ Maintenance secret accepted: HTTP $SECRET_HTTP"
 
 BYPASS_HTTP=""
 for ATTEMPT in 1 2 3 4 5; do
-    BYPASS_HTTP="$(curl -sS -L -c "$COOKIE_FILE" -b "$COOKIE_FILE" -o /dev/null -w "%{http_code}" --max-time 20 "$HEALTHCHECK_URL" || true)"
+    BYPASS_HTTP="$(curl -sS -c "$COOKIE_FILE" -b "$COOKIE_FILE" -o /dev/null -w "%{http_code}" --max-time 20 "$HEALTHCHECK_URL" || true)"
 
     case "$BYPASS_HTTP" in
-        200|301|302)
+        200)
             log "✅ Maintenance-bypass health check passed: HTTP $BYPASS_HTTP (attempt $ATTEMPT)"
             break
             ;;
@@ -395,21 +363,23 @@ for ATTEMPT in 1 2 3 4 5; do
 done
 
 case "$BYPASS_HTTP" in
-    200|301|302) ;;
+    200) ;;
     *) fail "Maintenance-bypass health check failed after 5 attempts: HTTP ${BYPASS_HTTP:-unknown}" ;;
 esac
 
+DEPLOY_PHASE=final_health
+production_guard_phase "$DEPLOY_PHASE"
 log "Leaving maintenance mode..."
 "$PHP_BIN" artisan up
 MAINTENANCE_ACTIVE=0
 
 FINAL_HTTP="$(
-    curl -L -sS -o /dev/null -w '%{http_code}' \
+    curl -sS -o /dev/null -w '%{http_code}' \
         --max-time 20 "$HEALTHCHECK_URL" || true
 )"
 
 case "$FINAL_HTTP" in
-    200|301|302)
+    200)
         log "✅ Production health check passed: HTTP $FINAL_HTTP"
         ;;
     *)
@@ -417,6 +387,7 @@ case "$FINAL_HTTP" in
         ;;
 esac
 
+production_guard_complete
 rm -f "$COOKIE_FILE"
 COOKIE_FILE=""
 

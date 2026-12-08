@@ -190,6 +190,15 @@ class DeployExecutorService
             ];
         }
 
+        if (app()->environment('production') && $actionMode !== 'dry_run') {
+            return [
+                'ok' => false, 'status' => 'blocked',
+                'message' => __('Production changes require the reviewed operator release and recovery contract.'),
+                'output' => '', 'exit_code' => null, 'action_mode' => $actionMode,
+                'git' => $git, 'readiness' => $readiness,
+            ];
+        }
+
         $scriptPath = $command[0] ?? null;
 
         if (! $scriptPath || ! File::exists($scriptPath)) {

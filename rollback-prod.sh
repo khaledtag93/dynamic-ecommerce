@@ -29,6 +29,8 @@ fail() {
 [ "$MODE" = "--dry-run" ] || [ "$MODE" = "--execute" ] || fail "Second argument must be --dry-run or --execute"
 [ -z "$DB_MODE" ] || [ "$DB_MODE" = "--with-db" ] || fail "Third argument may only be --with-db"
 
+[[ "$BACKUP_ID" =~ ^[0-9]{8}_[0-9]{6}_[0-9a-f]{7,40}$ ]] || fail "Invalid pinned production backup ID."
+[ "$MODE" = --dry-run ] || fail "Production restore is blocked until a separately approved recovery contract verifies writer quiescence, snapshot integrity, schema and post-restore reconciliation."
 BACKUP_DIR="$BACKUP_ROOT/$BACKUP_ID"
 
 [ -d "$BACKUP_DIR/app" ] || fail "Backup app directory not found: $BACKUP_DIR/app"
