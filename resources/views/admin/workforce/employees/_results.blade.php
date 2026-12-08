@@ -6,7 +6,7 @@
                 <h4 class="mb-1">{{ __('Employee directory') }}</h4>
                 <div class="text-muted small">{{ __('Showing :count employee(s) on this page.', ['count' => $employees->count()]) }}</div>
             </div>
-            @if($filters['search'] || $filters['status'] || $filters['employment_type'] || $filters['department'])
+            @if($filters['search'] || $filters['status'] || $filters['employment_type'] || $filters['department'] || ($filters['attendance'] ?? ''))
                 <span class="admin-chip">{{ __('Filtered results') }}</span>
             @endif
         </div>
