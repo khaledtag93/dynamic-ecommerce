@@ -22,17 +22,23 @@ class QueueMonitoringService
 
     public function dashboard(): array
     {
+        $runtime = app(\App\Services\Operations\OperationsHealthService::class)->inspect(180, true);
         $queueStats = $this->queueStats();
+        if (! $runtime['healthy']) {
+            $queueStats['health_status'] = 'critical';
+            $queueStats['health_score'] = min(59, $queueStats['health_score']);
+        }
         $channelHealth = $this->channelHealth();
         $dispatchTrend = $this->dispatchTrend();
         $whatsAppHealth = $this->whatsAppHealth();
 
         $observability = $this->observability();
-        $incidentSummary = $this->incidentSummary($queueStats, $dispatchTrend, $whatsAppHealth, $observability);
+        $incidentSummary = $this->incidentSummary($queueStats, $dispatchTrend, $whatsAppHealth, $observability, $runtime);
 
         return [
             'queue' => $queueStats,
-            'healthChecks' => $this->healthChecks(),
+            'runtime' => $runtime,
+            'healthChecks' => $this->healthChecks($runtime),
             'channelHealth' => $channelHealth,
             'dispatchTrend' => $dispatchTrend,
             'whatsAppHealth' => $whatsAppHealth,
@@ -41,13 +47,13 @@ class QueueMonitoringService
             'retryGuardBreakdown' => $this->retryGuardBreakdown(),
             'providerFailureBreakdown' => $this->providerFailureBreakdown(),
             'recentIncidents' => $this->recentIncidents(),
-            'workerResilience' => $this->workerResilience($queueStats),
+            'workerResilience' => $this->workerResilience($queueStats, $runtime),
             'recoveryPlaybook' => $this->recoveryPlaybook(),
             'providerTuning' => $this->providerTuning(),
-            'releaseChecklist' => $this->releaseChecklist($queueStats, $channelHealth, $dispatchTrend, $whatsAppHealth),
+            'releaseChecklist' => $this->releaseChecklist($queueStats, $channelHealth, $dispatchTrend, $whatsAppHealth, $runtime),
             'pendingJobs' => $this->recentPendingJobs(),
             'failedJobs' => $this->recentFailedJobs(),
-            'recommendations' => $this->recommendations($queueStats, $channelHealth, $dispatchTrend, $whatsAppHealth),
+            'recommendations' => $this->recommendations($queueStats, $channelHealth, $dispatchTrend, $whatsAppHealth, $runtime),
             'health' => [
                 'label' => $incidentSummary['status_label'] ?? __('Needs review'),
                 'tone' => $incidentSummary['tone'] ?? 'warning',
@@ -57,7 +63,7 @@ class QueueMonitoringService
         ];
     }
 
-    protected function healthChecks(): array
+    protected function healthChecks(array $runtime): array
     {
         $settings = $this->storeSettingsService->all();
         $checks = [];
@@ -77,10 +83,10 @@ class QueueMonitoringService
         $checks[] = [
             'key' => 'queue_driver',
             'title' => __('Queue worker readiness'),
-            'status' => $queueDriver === 'sync' ? 'warning' : 'healthy',
-            'message' => $queueDriver === 'sync'
-                ? __('The application is still using the sync queue driver. Production recovery is safer with a real queue worker.')
-                : __('Queue driver is :driver and is suitable for monitored background processing.', ['driver' => strtoupper($queueDriver)]),
+            'status' => $runtime['healthy'] ? 'healthy' : 'critical',
+            'message' => $runtime['healthy']
+                ? __('Recent scheduler and queue heartbeats passed the strict runtime check.')
+                : __('Worker or scheduler readiness is unverified. Check heartbeats and queue telemetry before relying on delivery.'),
         ];
 
         $checks[] = [
@@ -425,7 +431,7 @@ class QueueMonitoringService
         ];
     }
 
-    protected function recommendations(array $queueStats, array $channelHealth, array $dispatchTrend, array $whatsAppHealth): array
+    protected function recommendations(array $queueStats, array $channelHealth, array $dispatchTrend, array $whatsAppHealth, array $runtime): array
     {
         $items = [];
 
@@ -453,7 +459,7 @@ class QueueMonitoringService
             ];
         }
 
-        if (($channelHealth['email']['success_rate'] ?? 100) < 80) {
+        if (($channelHealth['email']['sent'] ?? 0) + ($channelHealth['email']['failed'] ?? 0) + ($channelHealth['email']['pending'] ?? 0) > 0 && ($channelHealth['email']['success_rate'] ?? 100) < 80) {
             $items[] = [
                 'tone' => 'warning',
                 'title' => __('Email delivery health dropped'),
@@ -469,7 +475,7 @@ class QueueMonitoringService
             ];
         }
 
-        if ($dispatchTrend['success_rate'] >= 95 && $queueStats['stale_total'] === 0 && $queueStats['failed_notification_total'] === 0) {
+        if ($runtime['healthy'] && ($dispatchTrend['last_24h_sent'] ?? 0) > 0 && $dispatchTrend['success_rate'] >= 95 && $queueStats['stale_total'] === 0 && $queueStats['failed_notification_total'] === 0) {
             $items[] = [
                 'tone' => 'success',
                 'title' => __('Notification health looks strong'),
@@ -589,7 +595,7 @@ class QueueMonitoringService
     }
 
 
-    protected function workerResilience(array $queueStats): array
+    protected function workerResilience(array $queueStats, array $runtime): array
     {
         $driver = (string) ($queueStats['driver'] ?? 'sync');
         $retryAfter = (int) config('queue.connections.'.config('queue.default').'.retry_after', 90);
@@ -611,8 +617,8 @@ class QueueMonitoringService
         }
 
         return [
-            'score' => max(0, $score),
-            'status' => $score >= 85 ? 'healthy' : ($score >= 60 ? 'warning' : 'critical'),
+            'score' => $runtime['healthy'] ? max(0, $score) : max(0, min(59, $score)),
+            'status' => ! $runtime['healthy'] ? 'critical' : ($score >= 85 ? 'healthy' : ($score >= 60 ? 'warning' : 'critical')),
             'queue_driver' => strtoupper($driver),
             'job_timeout_seconds' => $jobTimeout,
             'retry_after_seconds' => $retryAfter,
@@ -657,42 +663,47 @@ class QueueMonitoringService
         ];
     }
 
-    protected function releaseChecklist(array $queueStats, array $channelHealth, array $dispatchTrend, array $whatsAppHealth): array
+    protected function releaseChecklist(array $queueStats, array $channelHealth, array $dispatchTrend, array $whatsAppHealth, array $runtime): array
     {
         return [
             [
-                'label' => __('Queue worker is running on a non-sync driver'),
-                'done' => ($queueStats['driver'] ?? 'sync') !== 'sync',
+                'label' => __('Recent scheduler and queue heartbeats passed the strict runtime check.'),
+                'done' => $runtime['healthy'],
             ],
             [
                 'label' => __('No stale notification jobs are waiting in the queue'),
-                'done' => ((int) ($queueStats['stale_total'] ?? 0)) === 0,
+                'done' => $runtime['queue_driver'] === 'database' && $runtime['pending_jobs'] !== null && ((int) ($queueStats['stale_total'] ?? 0)) === 0,
             ],
             [
                 'label' => __('No failed notification jobs are pending manual recovery'),
-                'done' => ((int) ($queueStats['failed_notification_total'] ?? 0)) === 0,
+                'done' => $runtime['failed_jobs'] !== null && ((int) ($queueStats['failed_notification_total'] ?? 0)) === 0,
             ],
             [
                 'label' => __('Dispatch success rate in the last 24 hours is healthy'),
-                'done' => ((int) ($dispatchTrend['success_rate'] ?? 0)) >= 95,
+                'done' => ($dispatchTrend['last_24h_sent'] ?? 0) > 0 && ((int) ($dispatchTrend['success_rate'] ?? 0)) >= 95,
             ],
             [
                 'label' => __('WhatsApp provider failures are under control'),
-                'done' => ((int) ($whatsAppHealth['last_24h_failed'] ?? 0)) === 0,
+                'done' => ($whatsAppHealth['last_24h_sent'] ?? 0) > 0 && ((int) ($whatsAppHealth['last_24h_failed'] ?? 0)) === 0,
             ],
             [
                 'label' => __('Email channel maintained a safe success rate'),
-                'done' => ((int) data_get($channelHealth, 'email.success_rate', 100)) >= 80,
+                'done' => data_get($channelHealth, 'email.sent', 0) > 0 && ((int) data_get($channelHealth, 'email.success_rate', 0)) >= 80,
             ],
         ];
     }
 
 
-    protected function incidentSummary(array $queueStats, array $dispatchTrend, array $whatsAppHealth, array $observability): array
+    protected function incidentSummary(array $queueStats, array $dispatchTrend, array $whatsAppHealth, array $observability, array $runtime): array
     {
         $score = 100;
         $openIncidents = 0;
         $attentionReasons = [];
+        if (! $runtime['healthy']) {
+            $score -= 40;
+            $openIncidents++;
+            $attentionReasons[] = __('Worker or scheduler readiness is unverified. Check heartbeats and queue telemetry before relying on delivery.');
+        }
 
         if (($queueStats['stale_total'] ?? 0) > 0) {
             $openIncidents++;
@@ -728,7 +739,9 @@ class QueueMonitoringService
         $statusLabel = $score >= 90 ? __('Stable') : ($score >= 70 ? __('Needs review') : __('At risk'));
 
         $nextAction = __('Review diagnostics');
-        if (($queueStats['stale_total'] ?? 0) > 0) {
+        if (! $runtime['healthy']) {
+            $nextAction = __('Check scheduler and worker heartbeats');
+        } elseif (($queueStats['stale_total'] ?? 0) > 0) {
             $nextAction = __('Check workers and stale jobs');
         } elseif (($queueStats['failed_notification_total'] ?? 0) > 0) {
             $nextAction = __('Review failed queue jobs');

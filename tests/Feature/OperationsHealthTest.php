@@ -81,6 +81,37 @@ class OperationsHealthTest extends TestCase
         $this->assertStringContainsString('heartbeat timestamp is in the future',Artisan::output());
     }
 
+    public function test_notification_monitoring_uses_strict_runtime_evidence_and_does_not_greenlight_empty_delivery_history(): void
+    {
+        config(['queue.default'=>'database']);
+        $monitor = app(\App\Services\Commerce\QueueMonitoringService::class);
+        $missing = $monitor->dashboard();
+        $this->assertFalse($missing['runtime']['healthy']);
+        $this->assertSame('critical', $missing['workerResilience']['status']);
+        $this->assertFalse($missing['releaseChecklist'][0]['done']);
+        $this->assertNotSame('success',$missing['health']['tone']);
+        $this->assertFalse($missing['releaseChecklist'][3]['done']);
+        $this->assertFalse($missing['releaseChecklist'][4]['done']);
+        $this->assertFalse($missing['releaseChecklist'][5]['done']);
+        $hb=app(HeartbeatService::class);
+        $hb->beat('scheduler'); $hb->beat('queue',['connection'=>'database']);
+        $fresh=$monitor->dashboard();
+        $this->assertTrue($fresh['runtime']['healthy']);
+        $this->assertTrue($fresh['releaseChecklist'][0]['done']);
+        $this->assertFalse($fresh['releaseChecklist'][3]['done']);
+        $this->assertSame(0, Artisan::call('ops:health',['--strict'=>true,'--json'=>true]));
+        $this->assertTrue(json_decode(Artisan::output(),true)['healthy']);
+        DB::table('operations_heartbeats')->where('name','queue')->update(['last_seen_at'=>now()->subMinutes(10)]);
+        $stale=$monitor->dashboard();
+        $this->assertFalse($stale['runtime']['healthy']);
+        $this->assertFalse($stale['releaseChecklist'][0]['done']);
+        $this->assertSame(1, Artisan::call('ops:health',['--strict'=>true,'--json'=>true]));
+        $this->assertFalse(json_decode(Artisan::output(),true)['healthy']);
+        $admin=$this->createSuperAdmin();
+        $this->actingAs($admin)->get(route('admin.settings.notifications.diagnostics'))->assertOk()
+            ->assertSee('Runtime not verified')->assertSee('No delivery evidence');
+    }
+
     public function test_strict_database_queue_health_reports_pending_and_failed_jobs(): void
     {
         config(['queue.default' => 'database']);

@@ -6313,5 +6313,15 @@
     "Work queue": "قائمة العمل",
     "All cases": "كل الحالات",
     "First response overdue": "تأخر الرد الأول",
-    "Resolution overdue": "تأخر الحل"
+    "Resolution overdue": "تأخر الحل",
+    "Recent scheduler and queue heartbeats passed the strict runtime check.": "اجتازت إشارات المجدول وعامل الطابور الحديثة فحص التشغيل الصارم.",
+    "Worker or scheduler readiness is unverified. Check heartbeats and queue telemetry before relying on delivery.": "لم يتم التحقق من جاهزية عامل الطابور أو المجدول. راجع إشارات التشغيل وبيانات الطابور قبل الاعتماد على الإرسال.",
+    "Check scheduler and worker heartbeats": "راجع إشارات المجدول وعامل الطابور",
+    "Runtime evidence": "أدلة التشغيل",
+    "Runtime check passed": "نجح فحص التشغيل",
+    "Runtime not verified": "التشغيل غير متحقق منه",
+    "Recent heartbeat": "إشارة تشغيل حديثة",
+    "Missing or invalid heartbeat": "إشارة التشغيل مفقودة أو غير صالحة",
+    "Queue configuration and heartbeat evidence do not prove that a provider delivered a message.": "إعداد الطابور وإشارات التشغيل لا يثبتان وصول الرسالة من المزود.",
+    "No delivery evidence": "لا توجد أدلة إرسال"
 }

@@ -5,6 +5,7 @@
     $healthLabel = data_get($monitoring, 'health.label', __('Unknown'));
     $nextAction = data_get($monitoring, 'next_action', __('Review diagnostics'));
     $incidentSummary = $monitoring['incidentSummary'] ?? [];
+    $runtime = $monitoring['runtime'] ?? [];
 @endphp
 
 <div id="notification-monitoring" class="notification-section-title mt-2">
@@ -14,6 +15,27 @@
         <p class="admin-section-subtitle mb-0">{{ __('Monitor queue stability, stale jobs, failures, and recent delivery behavior from one cleaner operational view.') }}</p>
     </div>
     <span class="admin-chip">{{ __('Monitoring') }}</span>
+</div>
+
+<div class="admin-card mb-3" data-runtime-evidence>
+    <div class="admin-card-body">
+        <div class="d-flex flex-wrap justify-content-between gap-2 align-items-center">
+            <h4 class="h5 mb-0">{{ __('Runtime evidence') }}</h4>
+            <span class="badge {{ ($runtime['healthy'] ?? false) ? 'text-bg-success' : 'text-bg-warning' }}">{{ ($runtime['healthy'] ?? false) ? __('Runtime check passed') : __('Runtime not verified') }}</span>
+        </div>
+        <div class="row g-2 mt-2">
+            @foreach(['scheduler'=>'Scheduler','queue'=>'Queue worker'] as $key=>$label)
+                <div class="col-md-6">
+                    <div class="border rounded-3 p-2">
+                        <div class="fw-semibold">{{ __($label) }}</div>
+                        <div>{{ data_get($runtime,$key.'.healthy') ? __('Recent heartbeat') : __('Missing or invalid heartbeat') }}</div>
+                        <div class="small text-muted">{{ data_get($runtime,$key.'.last_seen_at') ?? '—' }}</div>
+                    </div>
+                </div>
+            @endforeach
+        </div>
+        <p class="small text-muted mb-0 mt-2">{{ __('Queue configuration and heartbeat evidence do not prove that a provider delivered a message.') }}</p>
+    </div>
 </div>
 
 <div class="notification-workspace-strip">
@@ -39,7 +61,7 @@
     </div>
     <div class="notification-metric-card">
         <div class="eyebrow">{{ __('WhatsApp success rate') }}</div>
-        <div class="value">{{ $whatsAppHealth['success_rate'] ?? 100 }}%</div>
+        <div class="value">{{ (($whatsAppHealth['last_24h_sent'] ?? 0) + ($whatsAppHealth['last_24h_failed'] ?? 0)) > 0 ? ($whatsAppHealth['success_rate'] ?? 0).'%' : __('No delivery evidence') }}</div>
         <div class="caption">{{ __('Last 24h delivery success for the WhatsApp provider path.') }}</div>
     </div>
 </div>
@@ -71,7 +93,7 @@
                         <div class="admin-helper-text d-grid gap-2">
                             <div>{{ __('Total dispatches: :count', ['count' => number_format($dispatchTrend['last_24h_total'] ?? 0)]) }}</div>
                             <div>{{ __('Failed dispatches: :count', ['count' => number_format($dispatchTrend['last_24h_failed'] ?? 0)]) }}</div>
-                            <div>{{ __('WhatsApp success rate: :rate%', ['rate' => $whatsAppHealth['success_rate'] ?? 100]) }}</div>
+                            <div>{{ (($whatsAppHealth['last_24h_sent'] ?? 0) + ($whatsAppHealth['last_24h_failed'] ?? 0)) > 0 ? __('WhatsApp success rate: :rate%', ['rate' => $whatsAppHealth['success_rate'] ?? 0]) : __('No delivery evidence') }}</div>
                             <div>{{ __('Duplicate-guard skips: :count', ['count' => number_format($whatsAppHealth['duplicate_skipped'] ?? 0)]) }}</div>
                         </div>
                     </div>
@@ -106,8 +128,12 @@
                                         <td>{{ number_format($health['pending'] ?? 0) }}</td>
                                         <td>{{ number_format($health['skipped'] ?? 0) }}</td>
                                         <td>
-                                            @php($rate = (int) ($health['success_rate'] ?? 100))
-                                            <span class="badge bg-{{ $rate >= 90 ? 'success' : ($rate >= 70 ? 'warning' : 'danger') }}">{{ $rate }}%</span>
+                                            @if(($health['sent'] ?? 0) + ($health['failed'] ?? 0) + ($health['pending'] ?? 0) > 0)
+                                                @php($rate = (int) ($health['success_rate'] ?? 0))
+                                                <span class="badge bg-{{ $rate >= 90 ? 'success' : ($rate >= 70 ? 'warning' : 'danger') }}">{{ $rate }}%</span>
+                                            @else
+                                                <span class="text-muted">{{ __('No delivery evidence') }}</span>
+                                            @endif
                                         </td>
                                     </tr>
                                 @endforeach
