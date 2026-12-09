@@ -11,7 +11,7 @@
         : collect([(object) ['image_url' => $product->main_image_url ?: asset('images/storefront-placeholder.svg')]]);
     $stockQty = (int) ($product->quantity_value ?? 0);
     $defaultImage = optional($galleryImages->first())->image_url ?: asset('images/storefront-placeholder.svg');
-    $activeVariants = ($product->activeVariants ?? collect())->values();
+    $activeVariants = $product->has_variants ? ($product->activeVariants ?? collect())->values() : collect();
     $requestedOption = request()->query('variant_id');
     $requestedOptionId = is_scalar($requestedOption) && ctype_digit((string) $requestedOption) ? (int) $requestedOption : null;
     $defaultVariant = $product->preferredStorefrontVariant($requestedOptionId);
