@@ -193,6 +193,60 @@ class CheckoutQuoteProtectionTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_storefront_option_price_and_cart_revisit_match_confirmed_order(): void
+    {
+        [$user, $product, $cart] = $this->fixture();
+        $cart->delete();
+        $product->update(['has_variants' => true, 'base_price' => 50, 'sale_price' => 40]);
+        $variants = [];
+        foreach ([
+            ['OPTION-DEFAULT', 60, null, 0, true],
+            ['OPTION-SALE', 100, 80, 4, false],
+            ['OPTION-REGULAR', 120, null, 3, false],
+        ] as $index => [$sku, $price, $sale, $stock, $default]) {
+            $variants[] = ProductVariant::create([
+                'product_id' => $product->id, 'sku' => $sku, 'price' => $price,
+                'sale_price' => $sale, 'cost_price' => 20, 'stock' => $stock,
+                'status' => true, 'is_default' => $default, 'sort_order' => $index,
+            ]);
+        }
+        [$soldOut, $sale, $regular] = $variants;
+        $url = route('frontend.products.show', $product->slug);
+        $revisit = route('frontend.products.show', ['product' => $product->slug, 'variant_id' => $regular->id]);
+        $this->withSession(['locale' => 'en']);
+        $this->get(route('frontend.search', ['q' => $product->name]))->assertOk()
+            ->assertSee('data-choose-product-option', false)->assertSee('EGP 80.00')->assertSee('OPTION-SALE');
+        $page = $this->get($url)->assertOk();
+        $dom = new \DOMDocument();
+        @$dom->loadHTML($page->getContent(), LIBXML_NONET);
+        $xpath = new \DOMXPath($dom);
+        $selected = $xpath->query('//*[@id="productVariantSelect"]/option[@selected]')->item(0);
+        $this->assertSame((string) $sale->id, $selected->getAttribute('value'));
+        $this->assertSame('20', $selected->getAttribute('data-discount-percent'));
+        $this->assertStringContainsString('EGP 80.00', $xpath->query('//*[@id="productMainPrice"]')->item(0)->textContent);
+        $this->assertStringContainsString('EGP 100.00', $xpath->query('//*[@id="productOriginalPrice"]')->item(0)->textContent);
+        $this->get($revisit)->assertOk()->assertSee('EGP 120.00')->assertSee('id="productDiscountDetails" class="d-none"', false);
+        $this->postJson(route('cart.store', $product), ['variant_id' => $regular->id, 'quantity' => 1])
+            ->assertOk()->assertJsonPath('item.variant_id', $regular->id)->assertJsonPath('item.line_total', 120);
+        $this->get(route('cart.index'))->assertOk()->assertSee($revisit)->assertSee('OPTION-REGULAR')->assertSee('120.00');
+        $data = $this->payload($user);
+        $quote = $this->quote($data);
+        $this->assertSame(12000, $quote['breakdown']['total_cents']);
+        $this->post(route('checkout.store'), $data + ['quote_reference' => $quote['quote_reference']])->assertSessionHasNoErrors();
+        $order = $user->orders()->sole();
+        $this->assertSame('120.00', $order->grand_total);
+        $this->assertSame('120.00', $order->payments()->sole()->amount);
+        $this->assertSame((int) $regular->id, (int) $order->items()->sole()->product_variant_id);
+        $this->assertSame('120.00', $order->items()->sole()->unit_price);
+        $this->get(route('orders.show', $order))->assertOk()->assertSee('OPTION-REGULAR')->assertSee('120.00');
+        $this->get(route('orders.success', $order))->assertOk()->assertSee('120.00');
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseCount('cart_items', 0);
+        $this->assertSame(0, (int) $soldOut->fresh()->stock);
+        $this->assertSame(4, (int) $sale->fresh()->stock);
+        Http::assertNothingSent();
+    }
+
     private function fixture(): array
     {
         $user = User::factory()->create();
