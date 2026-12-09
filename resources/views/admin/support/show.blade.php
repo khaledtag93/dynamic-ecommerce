@@ -49,7 +49,7 @@
                                         <span class="text-muted small">{{ $message->created_at?->format('Y-m-d H:i') }}</span>
                                     </div>
                                 </div>
-                                <div class="text-break" style="white-space:pre-wrap">{{ $message->body }}</div>
+                                <div class="text-break" translate="no" style="white-space:pre-wrap">{{ $message->body }}</div>
                             </div>
                         @empty
                             <div class="text-muted">{{ __('No messages yet.') }}</div>
@@ -72,16 +72,18 @@
                                     <select id="supportReplyTemplate" class="form-select" data-support-template>
                                         <option value="">{{ __('Write without a template') }}</option>
                                         @foreach($replyTemplates as $template)
-                                            <option value="{{ $template->id }}">{{ $template->displayName() }}</option>
+                                            <option translate="no" value="{{ $template->id }}">{{ $template->displayName() }}</option>
                                         @endforeach
                                     </select>
+                                    <button type="button" class="btn btn-light border mt-2" data-support-template-apply disabled>{{ __('Apply template') }}</button>
+                                    <div class="small text-muted mt-2">{{ __('Templates only prefill the reply composer. Staff can always edit the text before sending or saving an internal note.') }}</div>
                                 </div>
                                 @endif
                                 <div class="col-md-4">
                                     <label class="form-label fw-semibold" for="supportReplyVisibility">{{ __('Visibility') }}</label>
                                     <select id="supportReplyVisibility" name="visibility" class="form-select" data-support-visibility>
-                                        <option value="{{ \App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER }}">{{ __('Customer-visible reply') }}</option>
-                                        <option value="{{ \App\Models\SupportCaseMessage::VISIBILITY_INTERNAL }}">{{ __('Internal note') }}</option>
+                                        <option value="{{ \App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER }}" @selected(old('visibility', \App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER) === \App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER)>{{ __('Customer-visible reply') }}</option>
+                                        <option value="{{ \App\Models\SupportCaseMessage::VISIBILITY_INTERNAL }}" @selected(old('visibility', \App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER) === \App\Models\SupportCaseMessage::VISIBILITY_INTERNAL)>{{ __('Internal note') }}</option>
                                     </select>
                                 </div>
                                 <div class="col-12">
@@ -263,11 +265,15 @@ document.addEventListener('DOMContentLoaded', function () {
     const visibility = document.querySelector('[data-support-visibility]');
     const templates = @json($replyTemplatePayload);
 
-    if (!select || !message) return;
+    const apply = document.querySelector('[data-support-template-apply]');
+    if (!select || !message || !apply) return;
 
-    select.addEventListener('change', function () {
-        const template = templates[this.value];
+    select.addEventListener('change', () => { apply.disabled = !templates[select.value]; });
+    apply.addEventListener('click', () => {
+        const template = templates[select.value];
         if (!template) return;
+        if ((message.value.trim() || (visibility && template.visibility !== visibility.value))
+            && !window.confirm(@json(__('Apply this template? It replaces the draft and sets its visibility.')))) return;
         message.value = template.body || '';
         if (visibility && template.visibility) visibility.value = template.visibility;
         message.focus();
