@@ -337,6 +337,13 @@
         .lc-summary-list .row-item { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: .8rem; }
         .lc-empty-state { padding: 3rem 1.25rem; text-align: center; }
         .lc-empty-icon { width: 80px; height: 80px; display: inline-flex; align-items: center; justify-content: center; border-radius: 24px; background: linear-gradient(135deg, var(--lc-soft), color-mix(in srgb, var(--lc-bg) 92%, white)); color: var(--lc-primary-dark); font-size: 2rem; margin-bottom: 1rem; box-shadow: 0 18px 36px color-mix(in srgb, var(--lc-primary) 12%, transparent); }
+        /* Keep pagination controls atomic in narrow/zoomed list layouts (including Livewire). */
+        nav[role="navigation"] > .d-sm-flex { flex-wrap: wrap; gap: .5rem; min-width: 0; }
+        .pagination { flex-wrap: wrap; gap: .25rem; max-width: 100%; }
+        .pagination .page-item { flex: 0 0 auto; min-width: max-content; }
+        .pagination .page-link { white-space: nowrap; word-break: normal; overflow-wrap: normal; }
+        .flowra-pagination-summary { min-width: 0; overflow-wrap: normal; word-break: normal; }
+        .flowra-pagination-summary bdi { white-space: nowrap; }
         .page-link { border-radius: .85rem !important; color: var(--lc-primary-dark); border-color: color-mix(in srgb, var(--lc-primary) 18%, white); margin-inline: .18rem; }
         .page-item.active .page-link { background: linear-gradient(135deg, var(--lc-primary), var(--lc-primary-dark)); border-color: transparent; }
         .lc-table-hover tbody tr:hover { background: color-mix(in srgb, var(--lc-primary) 4%, white); }
