@@ -232,7 +232,7 @@ class SupportCaseController extends Controller
 
     public function storeTemplate(Request $request): RedirectResponse
     {
-        $validated = $this->validateTemplate($request);
+        $validated = $this->validateTemplate($request, 'supportTemplateCreate');
         $validated['created_by_user_id'] = $request->user()->id;
 
         SupportReplyTemplate::query()->create($validated);
@@ -242,7 +242,7 @@ class SupportCaseController extends Controller
 
     public function updateTemplate(Request $request, SupportReplyTemplate $supportReplyTemplate): RedirectResponse
     {
-        $supportReplyTemplate->update($this->validateTemplate($request));
+        $supportReplyTemplate->update($this->validateTemplate($request, 'supportTemplate'.$supportReplyTemplate->id));
 
         return back()->with('success', __('Support reply template updated.'));
     }
@@ -254,9 +254,9 @@ class SupportCaseController extends Controller
         return back()->with('success', __('Support reply template status updated.'));
     }
 
-    private function validateTemplate(Request $request): array
+    private function validateTemplate(Request $request, string $errorBag): array
     {
-        return $request->validate([
+        return $request->validateWithBag($errorBag, [
             'name' => ['required', 'string', 'max:160'],
             'name_ar' => ['nullable', 'string', 'max:160'],
             'body' => ['required', 'string', 'max:5000'],
