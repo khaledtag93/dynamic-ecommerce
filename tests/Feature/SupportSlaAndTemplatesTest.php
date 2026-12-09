@@ -179,6 +179,67 @@ class SupportSlaAndTemplatesTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_support_configuration_validation_keeps_drafts_and_internal_visibility_isolated(): void
+    {
+        app(AuthorizationService::class)->syncDefaults();
+        $agent = $this->staffWithRole('support_agent');
+        $customer = User::factory()->create(['role_as' => 0]);
+        $base = [
+            'body' => 'Original template body', 'visibility' => SupportCaseMessage::VISIBILITY_INTERNAL,
+            'sort_order' => 10, 'is_active' => true, 'created_by_user_id' => $agent->id,
+        ];
+        $one = SupportReplyTemplate::create(['name' => 'Original internal template'] + $base);
+        $two = SupportReplyTemplate::create(['name' => 'Other saved template'] + $base);
+        $settings = route('admin.support.settings');
+        $this->actingAs($agent)->withSession(['locale' => 'en'])
+            ->from($settings)->put(route('admin.support.templates.update', $one), [
+                'name' => 'Unsaved template name', 'body' => 'Unsaved internal draft',
+                'visibility' => SupportCaseMessage::VISIBILITY_INTERNAL, 'sort_order' => 10001,
+            ])->assertRedirect($settings)->assertSessionHasErrors('sort_order', null, 'supportTemplate'.$one->id);
+        $page = $this->get($settings)->assertOk()->assertSee('data-template-edit-errors="'.$one->id.'"', false)
+            ->assertDontSee('data-template-create-errors', false);
+        $dom = new \DOMDocument();
+        @$dom->loadHTML($page->getContent(), LIBXML_NONET);
+        $xpath = new \DOMXPath($dom);
+        $this->assertSame('Unsaved template name', $xpath->query('//*[@id="supportTemplateNameEn-'.$one->id.'"]')->item(0)->getAttribute('value'));
+        $this->assertSame('Unsaved internal draft', $xpath->query('//*[@id="supportTemplateBodyEn-'.$one->id.'"]')->item(0)->textContent);
+        $this->assertSame('Other saved template', $xpath->query('//*[@id="supportTemplateNameEn-'.$two->id.'"]')->item(0)->getAttribute('value'));
+        $this->assertSame('', $xpath->query('//*[@id="supportTemplateNewNameEn"]')->item(0)->getAttribute('value'));
+        $this->assertSame(SupportCaseMessage::VISIBILITY_INTERNAL, $xpath->query('//*[@id="supportTemplateVisibility-'.$one->id.'"]/option[@selected]')->item(0)->getAttribute('value'));
+        $this->assertSame('Original internal template', $one->fresh()->name);
+        $this->assertSame(10, (int) $one->fresh()->sort_order);
+        $this->put(route('admin.support.templates.update', $one), [
+            'name' => 'Corrected internal template', 'body' => 'Corrected template body',
+            'visibility' => SupportCaseMessage::VISIBILITY_INTERNAL, 'sort_order' => 20,
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('Corrected internal template', $one->fresh()->name);
+        $case = SupportCase::create([
+            'case_number' => 'CS-DRAFT-SCOPE', 'customer_id' => $customer->id,
+            'subject' => 'Synthetic draft case', 'priority' => SupportCase::PRIORITY_NORMAL,
+            'status' => SupportCase::STATUS_OPEN, 'source' => 'customer_portal',
+        ]);
+        $url = route('admin.support.show', $case);
+        $draft = str_repeat('Private internal draft. ', 260);
+        $this->from($url)->post(route('admin.support.reply', $case), [
+            'visibility' => SupportCaseMessage::VISIBILITY_INTERNAL, 'message' => $draft,
+        ])->assertRedirect($url)->assertSessionHasErrors('message');
+        $page = $this->get($url)->assertOk()->assertSee('data-support-template-apply', false);
+        @$dom->loadHTML($page->getContent(), LIBXML_NONET);
+        $xpath = new \DOMXPath($dom);
+        $this->assertSame(trim($draft), trim($xpath->query('//*[@id="supportAdminReplyMessage"]')->item(0)->textContent));
+        $this->assertSame(SupportCaseMessage::VISIBILITY_INTERNAL, $xpath->query('//*[@id="supportReplyVisibility"]/option[@selected]')->item(0)->getAttribute('value'));
+        $this->assertDatabaseCount('support_case_messages', 0);
+        $this->post(route('admin.support.reply', $case), [
+            'visibility' => SupportCaseMessage::VISIBILITY_INTERNAL, 'message' => 'Private corrected note',
+        ])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('support_case_messages', ['support_case_id' => $case->id, 'visibility' => SupportCaseMessage::VISIBILITY_INTERNAL, 'body' => 'Private corrected note']);
+        $this->actingAs($customer)->get(route('support.show', $case))->assertOk()->assertDontSee('Private corrected note');
+        $this->actingAs($this->staffWithRole('cashier'))->put(route('admin.support.templates.update', $one), [
+            'name' => 'Unauthorized change', 'body' => 'Denied', 'visibility' => SupportCaseMessage::VISIBILITY_CUSTOMER, 'sort_order' => 1,
+        ])->assertForbidden();
+        $this->assertSame('Corrected internal template', $one->fresh()->name);
+    }
+
     private function staffWithRole(string $slug): User
     {
         $user = User::factory()->create(['role_as' => 1]);
