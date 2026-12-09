@@ -16,7 +16,7 @@
         \App\Models\Order::STATUS_COMPLETED => 3,
         \App\Models\Order::STATUS_CANCELLED => 1,
     ][$order->status] ?? 1;
-    $currency = $order->currency ?: 'EGP';
+    $currency = $order->display_currency;
 @endphp
 
 <x-admin.page-header :kicker="__('Order details')" :title="$order->order_number" :description="__('Placed :date', ['date' => optional($order->placed_at)->format('d M Y, h:i A') ?: $order->created_at->format('d M Y, h:i A')])">
