@@ -45,6 +45,9 @@
                 <div class="text-muted small">{{ __('Showing :count order(s) on this page.', ['count' => $orders->count()]) }}</div>
             </div>
             <div class="d-flex flex-wrap gap-2 align-items-center">
+                @if(!empty($filters['customer_id']))
+                    <span class="admin-chip" data-customer-order-scope>{{ __('Customer') }} <bdi>#{{ $filters['customer_id'] }}</bdi></span>
+                @endif
                 @if($filters['status'] || $filters['payment_status'] || $filters['payment_method'] || $filters['search'] || $filters['queue'] || ($filters['sales_channel'] ?? '') || !empty($filters['customer_id']))
                     <span class="admin-chip">{{ __('Filtered results') }}</span>
                 @endif
