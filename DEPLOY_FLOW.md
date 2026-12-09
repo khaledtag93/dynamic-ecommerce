@@ -1,63 +1,25 @@
-# Deploy Flow
+# Deploy Flow — release boundary and QAS readiness
 
-> **Superseded for production mutation:** see [Production recovery boundary](docs/PRODUCTION_RECOVERY_BOUNDARY.md). The historical commands below are not approved execution instructions. Legacy mutation and remote execution are blocked in the source candidate until qualified operator recovery is available.
+This guide describes review and release preparation, not execution authorization. The historical production mutation commands were superseded by [Production recovery boundary](docs/PRODUCTION_RECOVERY_BOUNDARY.md). Legacy deploy and rollback scripts intentionally refuse execution. Do not enable them, or invoke Deploy Center or operational workflows as a substitute for an unavailable or stopped execution channel.
 
 ## Source-control workflow
 
-`main` is the canonical production branch.
+- `main` remains the canonical production branch.
+- Prepare and qualify an exact integrated application commit on a separate release candidate ref. A workflow-only qualification child is not a release artifact.
+- Review the actual candidate versus the last verified deployed source, including application and public assets, dependencies, migrations, configuration, permission definitions, operational code and protected paths.
+- Keep credentials, private environment files, customer data and host snapshots out of Git.
 
-Normal change flow:
+## QAS promotion review (not execution)
 
-```bash
-git checkout main
-git pull
-git checkout -b feature/<short-name>
-# make and test changes
-git add .
-git commit -m "describe the change"
-# review/merge to main
-```
+QAS is a separate experimental environment, not production. The existing owner-approved QAS-proportionate delivery policy does not confer automatic permission for a different commit. The historical role-only preflight cannot certify a later integrated release. For the new candidate:
 
-Do not commit `.env`, passwords, private keys, or production secrets.
+- Establish exact source and current QAS identity, host/DB/runtime and provider isolation using an authorized channel. An old observation is not a fresh host attestation.
+- Confirm exact release CI, migration/dependency differences, required public assets and configuration compatibility. An unchanged migration tree does not establish a read-only upgrade: framework boot can synchronize system permissions and roles.
+- Verify scoped role changes and all existing assignments/custom grants. Stop on unexplained state drift or writes beyond the approved change.
+- Establish a reviewable, host-compatible maintenance/quiescence and recovery contract, with protected configuration/data/media, known recoverability, and bounded post-checks. No broad backup waiver or automatic database restore. A quiet observation or HTTP 503 alone does not prove writers stopped.
+- Preserve the stopped recovery boundary and disabled legacy execution paths. If required protection or authorized execution is unavailable, keep promotion NO-GO and continue independent source work.
+- Require a separate explicit owner decision for the exact QAS candidate and approved execution scope. No production access, real provider activation, or actual role change is authorized by this guide.
 
-## Production server
+## Production and operational workflows
 
-- App: `/home/u637857322/domains/tag-marketplace.com/laravel_app`
-- Public: `/home/u637857322/domains/tag-marketplace.com/public_html`
-- Backups: `/home/u637857322/domains/tag-marketplace.com/deploy_backups`
-- Logs: `/home/u637857322/domains/tag-marketplace.com/deploy_logs`
-
-## Manual deploy fallback
-
-```bash
-cd /home/u637857322/domains/tag-marketplace.com/laravel_app
-chmod +x deploy.sh rollback.sh
-./deploy.sh main
-```
-
-`deploy.sh` creates a backup, resets the server working tree to `origin/main`, preserves the server `.env`, installs Composer dependencies, runs migrations, rebuilds caches, syncs public assets, performs a health check, and automatically restores application files from the pre-deploy backup if deployment fails.
-
-## Manual rollback fallback
-
-```bash
-cd /home/u637857322/domains/tag-marketplace.com/laravel_app
-./rollback.sh
-# or
-./rollback.sh backup_YYYYMMDD_HHMMSS
-```
-
-`rollback.sh` restores application/public files while preserving the current server `.env` and uploads.
-
-> Database schema/data are not automatically reversed by the file rollback. Any release containing destructive or non-backward-compatible migrations requires an explicit database rollback strategy.
-
-## Controlled GitHub operations
-
-Operational workflows are maintained on the dedicated `ops-control` branch. They use GitHub Actions secrets rather than credentials committed to source.
-
-Required secrets:
-- `PROD_SSH_HOST`
-- `PROD_SSH_PORT`
-- `PROD_SSH_USER`
-- `PROD_SSH_PRIVATE_KEY`
-
-The target production deploy always deploys the current `main` branch.
+Production release requires its own complete commercial and operational gates and operator authorization. See [Production recovery boundary](docs/PRODUCTION_RECOVERY_BOUNDARY.md) and [Protected recovery qualification](docs/PROTECTED_RECOVERY_QUALIFICATION.md). Operational workflows are maintained separately on `ops-control`; this guide does not qualify, enable, or change them.
