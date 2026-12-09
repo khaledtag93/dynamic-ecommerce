@@ -24,6 +24,41 @@ class MerchantControlCenterTest extends TestCase
         return $user;
     }
 
+    public function test_merchant_sample_sale_uses_catalog_stock_shipping_and_checkout_options_without_writes(): void
+    {
+        $category = \App\Models\Category::create(['name'=>'Sample sale','slug'=>'sample-sale-category','status'=>false,'description'=>'Synthetic','meta_title'=>'Synthetic','meta_keyword'=>'Synthetic','meta_description'=>'Synthetic']);
+        $product = \App\Models\Product::create(['name'=>'Sample sale item','slug'=>'sample-sale-item','category_id'=>$category->id,'base_price'=>100,'quantity'=>5,'has_variants'=>false,'status'=>true]);
+        \App\Models\ShippingMethod::query()->update(['is_active'=>false]);
+        $method = \App\Models\ShippingMethod::create(['code'=>'qa-sale-pickup','name'=>'Sample pickup','type'=>'pickup','is_active'=>true,'sort_order'=>1]);
+        WebsiteSetting::setValue('payment_cod_enabled','1','payment');
+        WebsiteSetting::setValue('payment_online_enabled','0','payment');
+        WebsiteSetting::setValue('legal_privacy_body','<p>Synthetic review only</p>','content');
+        WebsiteSetting::setValue('paymob_api_key','SECRET_SAMPLE_SALE_NEVER_RENDER','payment');
+        $before = WebsiteSetting::query()->orderBy('id')->get()->toArray();
+        $url = route('admin.settings.control');
+        $input = ['review_product'=>$product->id,'review_delivery'=>$method->code,'review_payment'=>\App\Models\Order::PAYMENT_METHOD_COD,'review_run'=>'1'];
+        $this->actingAs($this->createSuperAdmin())->withSession(['locale'=>'en']);
+        $response = $this->get(route('admin.settings.control',$input))->assertOk()
+            ->assertSee('data-sale-review-result',false)->assertSee('Sample sale item')->assertSee('100.00')->assertSee('0.00')
+            ->assertDontSee('SECRET_SAMPLE_SALE_NEVER_RENDER');
+        $result = $response->viewData('saleReview')['result'];
+        $this->assertSame(5,$result['stock']);
+        $this->assertSame('100.00',$result['price']);
+        $this->assertSame('0.00',$result['shipping']);
+        $this->assertTrue($response->viewData('saleReview')['policies']['privacy']['ar']);
+        $this->get(route('admin.settings.control',array_replace($input,['review_payment'=>\App\Models\Order::PAYMENT_METHOD_ONLINE])))
+            ->assertOk()->assertSee('data-sale-review-errors',false)->assertDontSee('data-sale-review-result',false);
+        $product->update(['quantity'=>0]);
+        $this->get(route('admin.settings.control',$input))->assertOk()->assertSee('data-sale-review-errors',false)->assertDontSee('data-sale-review-result',false);
+        $this->assertSame($before,WebsiteSetting::query()->orderBy('id')->get()->toArray());
+        $this->assertDatabaseCount('cart_items',0);
+        $this->assertDatabaseCount('orders',0);
+        $this->assertDatabaseCount('payments',0);
+        $this->actingAs($this->viewer(['settings.manage'],'sample-sale-settings-only'))->get($url)->assertOk()
+            ->assertDontSee('data-merchant-sale-review',false)->assertDontSee('data-onboarding-operation',false);
+        $this->get(route('admin.settings.control',$input))->assertForbidden();
+    }
+
     public function test_control_center_respects_existing_permission_boundaries(): void
     {
         $url = route('admin.settings.control');

@@ -6,17 +6,22 @@ use App\Http\Controllers\Controller;
 use App\Models\ShippingMethod;
 use App\Models\ShippingRate;
 use App\Services\Commerce\StoreSettingsService;
+use App\Services\Commerce\MerchantSaleReviewService;
 use App\Support\MerchantControlCenter;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 final class MerchantControlCenterController extends Controller
 {
-    public function __invoke(Request $request, StoreSettingsService $settingsService): View
+    public function __invoke(Request $request, StoreSettingsService $settingsService, MerchantSaleReviewService $saleReview): View
     {
         $groups = MerchantControlCenter::groups($request->user());
         abort_if($groups === [], 403);
 
+        $canReviewSale = MerchantSaleReviewService::canReview($request->user());
+        abort_if($request->hasAny(['review_search','review_product','review_variant','review_delivery','review_city','review_country','review_payment','review_run']) && ! $canReviewSale, 403);
+        $review = $canReviewSale ? $saleReview->review($request) : null;
+        $operationalTasks = $saleReview->operationalTasks($request->user());
         $settings = $settingsService->all();
         $flags = static function (array $keys) use ($settings): array {
             $rows = [];
@@ -75,6 +80,8 @@ final class MerchantControlCenterController extends Controller
 
         return view('admin.settings.control-center', [
             'groups'=>$groups,
+            'saleReview'=>$review,
+            'operationalTasks'=>$operationalTasks,
             'cards'=>array_intersect_key($cards, array_flip(array_column(array_merge(...array_column($groups, 'items')), 'id'))),
         ]);
     }

@@ -6349,5 +6349,16 @@
     "Content available": "المحتوى متاح",
     "No policy text available": "لا يوجد نص للسياسة",
     "Open saved policy": "فتح السياسة المحفوظة",
-    "Saved content only, including language fallback. Availability does not establish legal approval.": "المحتوى المحفوظ فقط، بما في ذلك اللغة البديلة. توفر النص لا يثبت اعتماده قانونيًا."
+    "Saved content only, including language fallback. Availability does not establish legal approval.": "المحتوى المحفوظ فقط، بما في ذلك اللغة البديلة. توفر النص لا يثبت اعتماده قانونيًا.",
+    "Prepare your first sale": "جهّز أول عملية بيع",
+    "Check one catalog item against current sellable stock, shipping and checkout payment options. This is a read-only sample, not a checkout quote or proof of commercial readiness.": "راجع صنفًا من الكتالوج وفق المخزون المتاح للبيع وخيارات الشحن والدفع الحالية. هذه معاينة للقراءة فقط وليست عرض سعر نهائيًا أو إثباتًا للجاهزية التجارية.",
+    "Continue daily operations": "متابعة العمليات اليومية",
+    "Orders needing action": "طلبات تحتاج إلى إجراء",
+    "Review public content": "مراجعة المحتوى العام",
+    "Select a sample product": "اختر منتجًا للتجربة",
+    "Review sample sale": "راجع عملية البيع التجريبية",
+    "Configure at least one available delivery and payment option.": "اضبط خيار توصيل وطريقة دفع متاحين على الأقل.",
+    "Sample sale checks completed": "اكتملت مراجعة عناصر البيع التجريبي",
+    "One unit before discounts and tax. No cart, order or payment was created. Provider connectivity, legal requirements and actual checkout acceptance remain separate.": "وحدة واحدة قبل الخصومات والضريبة. لم يتم إنشاء سلة أو طلب أو دفعة. اتصال المزود والمتطلبات القانونية واعتماد إتمام الشراء الفعلي تظل منفصلة.",
+    "Choose an available payment method.": "اختر طريقة دفع متاحة."
 }

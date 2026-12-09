@@ -7,6 +7,19 @@
     <x-admin.page-header :kicker="__('Settings')" :title="__('Merchant Control Center')" :description="__('Manage your store from one workspace. Current settings are shown below; changes use the existing editors.')">
         <a href="{{ route('frontend.home') }}" class="btn btn-outline-primary" target="_blank" rel="noopener">{{ __('Open storefront') }}</a>
     </x-admin.page-header>
+    @if($saleReview)
+        @include('admin.settings._sale-review', ['review'=>$saleReview])
+    @endif
+    @if($operationalTasks)
+        <section class="merchant-card" aria-labelledby="merchant-operation-heading">
+            <h3 id="merchant-operation-heading">{{ __('Continue daily operations') }}</h3>
+            <div class="merchant-actions">
+                @foreach($operationalTasks as $task)
+                    <a class="btn btn-light border" data-onboarding-operation="{{ $task['id'] }}" href="{{ $task['url'] }}">{{ $task['label'] }} · {{ $task['count'] }}</a>
+                @endforeach
+            </div>
+        </section>
+    @endif
     <details class="merchant-contract" data-control-boundaries><summary>{{ __('Feature & module management') }}</summary><div class="merchant-contract-grid">
         <div><strong>{{ __('Presentation visibility') }}</strong><span>{{ __('Controls what customers see, not module access.') }}</span></div>
         <div><strong>{{ __('Configured activation') }}</strong><span>{{ __('Enabled settings do not prove provider readiness.') }}</span></div>
