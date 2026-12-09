@@ -61,6 +61,13 @@ class Payment extends Model
         ];
     }
 
+    public function getDisplayCurrencyAttribute(): string
+    {
+        $currency = strtoupper(trim((string) $this->currency, ' '));
+
+        return $currency !== '' ? $currency : ($this->order?->display_currency ?? 'EGP');
+    }
+
     public function order()
     {
         return $this->belongsTo(Order::class);
