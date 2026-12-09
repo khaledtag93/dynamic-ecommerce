@@ -48,6 +48,25 @@ class MerchantControlCenterTest extends TestCase
         $this->assertTrue($response->viewData('saleReview')['policies']['privacy']['ar']);
         $this->get(route('admin.settings.control',array_replace($input,['review_payment'=>\App\Models\Order::PAYMENT_METHOD_ONLINE])))
             ->assertOk()->assertSee('data-sale-review-errors',false)->assertDontSee('data-sale-review-result',false);
+        $shipping = \App\Models\ShippingMethod::create(['code'=>'qa-sale-ship','name'=>'Sample delivery','type'=>'shipping','is_active'=>true,'sort_order'=>2]);
+        $zone = \App\Models\ShippingZone::create(['code'=>'QA-SALE-ZONE','name'=>'Sample zone','country_code'=>'EG','country_name'=>'Egypt','is_active'=>true,'priority'=>1]);
+        $zone->cities()->create(['country_code'=>'EG','name'=>'QA City','normalized_name'=>'qa city']);
+        \App\Models\ShippingRate::create(['shipping_method_id'=>$shipping->id,'shipping_zone_id'=>$zone->id,'amount'=>'25.00','is_active'=>true,'threshold_basis'=>'subtotal_before_discounts']);
+        $shipInput = array_replace($input,['review_delivery'=>$shipping->code,'review_city'=>'QA City','review_country'=>'EG']);
+        $this->get(route('admin.settings.control',$shipInput))->assertOk()
+            ->assertViewHas('saleReview',fn ($review) => $review['result']['shipping']==='25.00');
+        $this->get(route('admin.settings.control',array_replace($shipInput,['review_city'=>'Unknown QA City'])))->assertOk()
+            ->assertSee('data-sale-review-errors',false)->assertDontSee('data-sale-review-result',false);
+        $variantProduct = \App\Models\Product::create(['name'=>'Sample variants','slug'=>'sample-sale-variants','category_id'=>$category->id,'base_price'=>50,'quantity'=>20,'has_variants'=>true,'status'=>true]);
+        $variant = $variantProduct->variants()->create(['sku'=>'QA-SALE-VARIANT','price'=>80,'stock'=>4,'status'=>true]);
+        $variantInput = array_replace($input,['review_product'=>$variantProduct->id,'review_variant'=>$variant->id]);
+        $this->get(route('admin.settings.control',$variantInput))->assertOk()
+            ->assertViewHas('saleReview',fn ($review) => $review['result']['price']==='80.00' && $review['result']['stock']===4);
+        $this->get(route('admin.settings.control',array_replace($input,['review_variant'=>$variant->id])))->assertOk()
+            ->assertSee('data-sale-review-errors',false)->assertDontSee('data-sale-review-result',false);
+        $this->withSession(['locale'=>'ar'])->get(route('admin.settings.control',$variantInput))->assertOk()
+            ->assertSee('جهّز أول عملية بيع')->assertSee('data-sale-review-result',false);
+        $this->withSession(['locale'=>'en']);
         $product->update(['quantity'=>0]);
         $this->get(route('admin.settings.control',$input))->assertOk()->assertSee('data-sale-review-errors',false)->assertDontSee('data-sale-review-result',false);
         $this->assertSame($before,WebsiteSetting::query()->orderBy('id')->get()->toArray());

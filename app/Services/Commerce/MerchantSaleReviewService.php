@@ -89,6 +89,9 @@ final class MerchantSaleReviewService
             }
         }
 
+        if (! $selected && $request->query('review_run') === '1' && ! $errors) {
+            $errors[] = __('Select product');
+        }
         if ($selected && $request->query('review_run') === '1' && ! $errors) {
             try {
                 if ($selected->has_variants && ! isset($input['review_variant'])) {

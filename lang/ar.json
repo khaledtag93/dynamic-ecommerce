@@ -6360,5 +6360,6 @@
     "Configure at least one available delivery and payment option.": "اضبط خيار توصيل وطريقة دفع متاحين على الأقل.",
     "Sample sale checks completed": "اكتملت مراجعة عناصر البيع التجريبي",
     "One unit before discounts and tax. No cart, order or payment was created. Provider connectivity, legal requirements and actual checkout acceptance remain separate.": "وحدة واحدة قبل الخصومات والضريبة. لم يتم إنشاء سلة أو طلب أو دفعة. اتصال المزود والمتطلبات القانونية واعتماد إتمام الشراء الفعلي تظل منفصلة.",
-    "Choose an available payment method.": "اختر طريقة دفع متاحة."
+    "Choose an available payment method.": "اختر طريقة دفع متاحة.",
+    "Search by catalog name or SKU. Up to 30 matching products are shown.": "ابحث باسم المنتج في الكتالوج أو رمز SKU. يتم عرض حتى 30 منتجًا مطابقًا."
 }

@@ -19,6 +19,7 @@
         </div>
         <div class="border rounded-3 p-3">
             <h3 class="h6">{{ __('Select a sample product') }}</h3>
+            <p class="merchant-note">{{ __('Search by catalog name or SKU. Up to 30 matching products are shown.') }}</p>
             <form action="{{ route('admin.settings.control') }}#sale-review" method="GET" class="mb-3">
                 <label for="reviewSearch" class="form-label">{{ __('Search products') }}</label>
                 <div class="d-flex gap-2 flex-wrap">
