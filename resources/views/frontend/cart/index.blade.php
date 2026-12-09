@@ -401,8 +401,41 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         if (reload) reload.hidden = !uncertain;
     };
+    // Coupon actions are blocked from enqueue through completion, including
+    // time spent waiting for a preceding quantity mutation.
+    const couponButtonState = new WeakMap();
+    const setCouponPending = (form, pending) => {
+        const button = form.querySelector('button[type="submit"]');
+        if (pending) {
+            form.dataset.cartCouponPending = '1';
+            form.setAttribute('aria-busy', 'true');
+            form.classList.add('lc-loading');
+            if (button && !couponButtonState.has(button)) {
+                couponButtonState.set(button, {disabled: button.disabled, ariaDisabled: button.getAttribute('aria-disabled'), children: [...button.childNodes]});
+                button.disabled = true;
+                button.setAttribute('aria-disabled', 'true');
+                const spinner = document.createElement('span');
+                spinner.className = 'lc-loading-spinner';
+                spinner.setAttribute('aria-hidden', 'true');
+                button.replaceChildren(spinner, document.createTextNode(button.dataset.loadingText || button.textContent));
+            }
+        } else {
+            delete form.dataset.cartCouponPending;
+            form.removeAttribute('aria-busy');
+            form.classList.remove('lc-loading');
+            const previous = button && couponButtonState.get(button);
+            if (previous) {
+                button.replaceChildren(...previous.children);
+                button.disabled = previous.disabled;
+                if (previous.ariaDisabled === null) button.removeAttribute('aria-disabled');
+                else button.setAttribute('aria-disabled', previous.ariaDisabled);
+                couponButtonState.delete(button);
+            }
+        }
+    };
     const resetPending = () => {
         const skipped = queue.length > 0 || drafts.size > 0;
+        for (const job of queue) if (!job.input) setCouponPending(job.form, false);
         queue.length = 0;
         for (const draft of drafts.values()) clearTimeout(draft.timer);
         drafts.clear();
@@ -426,7 +459,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 const job = queue.shift();
                 if (job.input && job.value === job.input.dataset.lastQuantity) continue;
                 const form = job.form;
-                form.setAttribute('aria-busy','true');
+                form.setAttribute('aria-busy', 'true');
                 showStatus(@json(__('Updating...')));
                 try {
                     const body = job.body || new FormData(form);
@@ -434,7 +467,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     const response = await fetch(form.action,{
                         method:'POST', credentials:'same-origin', cache:'no-store', redirect:'error',
                         headers:{'Accept':'application/json','X-Requested-With':'XMLHttpRequest',
-                            ...(job.input ? {'X-Cart-Live':'1'} : {'X-Cart-Coupon-Live':'1'})}, body,
+                            ...(job.input ? {'X-Cart-Live': '1'} : {'X-Cart-Coupon-Live': '1'})}, body,
                     });
                     const payload = await response.json();
                     if (response.status === 422) {
@@ -457,7 +490,8 @@ document.addEventListener('DOMContentLoaded', function () {
                     updateSummary(payload.cart);
                     showStatus(payload.message || @json(__('Cart updated successfully.')));
                 } finally {
-                    form.removeAttribute('aria-busy');
+                    if (job.input) form.removeAttribute('aria-busy');
+                    else setCouponPending(form, false);
                 }
             }
         } catch (error) {
@@ -524,7 +558,9 @@ document.addEventListener('DOMContentLoaded', function () {
             }
             if (queue.some(job=>job.form===form) || form.getAttribute('aria-busy')==='true') return;
             for (const input of [...drafts.keys()]) flush(input,false);
-            queue.push({form,body:new FormData(form)}); sync(); drain();
+            const body = new FormData(form);
+            setCouponPending(form, true);
+            queue.push({form,body}); sync(); drain();
         } else if (blocked()) {
             event.preventDefault(); event.stopImmediatePropagation();
             showStatus(uncertain ? unknownMessage : pendingMessage,true);
