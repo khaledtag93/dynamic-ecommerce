@@ -5660,5 +5660,7 @@
     "Optional JSON object mapping target fields to source column names. No file is uploaded or processed.": "Optional JSON object mapping target fields to source column names. No file is uploaded or processed.",
     "The leave request changed. Refresh and review it again.": "The leave request changed. Refresh and review it again.",
     "Changes were not saved.": "Changes were not saved.",
-    "Saved theme currently used by the admin and storefront. Preview changes are not published until saved.": "Saved theme currently used by the admin and storefront. Preview changes are not published until saved."
+    "Saved theme currently used by the admin and storefront. Preview changes are not published until saved.": "Saved theme currently used by the admin and storefront. Preview changes are not published until saved.",
+    "Product, SKU, order number, purchase reference, or reason": "Product, SKU, order number, purchase reference, or reason",
+    "More filters": "More filters"
 }
