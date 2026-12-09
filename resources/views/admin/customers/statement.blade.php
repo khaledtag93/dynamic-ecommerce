@@ -18,7 +18,7 @@
         <div class="admin-card-body d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div class="min-w-0">
                 <div class="admin-inline-label">{{ __('Customer') }} <bdi>#{{ $user->id }}</bdi></div>
-                <div class="fw-bold text-break">{{ $user->name }}</div>
+                <div class="fw-bold text-break"><span translate="no">{{ $user->name }}</span></div>
             </div>
             <div>
                 <div class="admin-inline-label">{{ __('Period') }}</div>
@@ -132,13 +132,13 @@
                             <td role="cell"><span class="statement-field-label" aria-hidden="true">{{ __('Type') }}</span>{{ $movement['type_label'] }}</td>
                             <td role="cell"><span class="statement-field-label" aria-hidden="true">{{ __('Reference') }}</span>
                                 @if($movement['url'] && auth()->user()?->hasPermission($movement['type'] === 'payment' ? 'payments.view' : 'orders.view'))
-                                    <a href="{{ $movement['url'] }}" class="fw-semibold">{{ $movement['reference'] }}</a>
+                                    <a href="{{ $movement['url'] }}" class="fw-semibold"><span translate="no">{{ $movement['reference'] }}</span></a>
                                 @else
-                                    <span class="fw-semibold">{{ $movement['reference'] }}</span>
+                                    <span class="fw-semibold"><span translate="no">{{ $movement['reference'] }}</span></span>
                                 @endif
                             </td>
                             <td role="cell"><span class="statement-field-label" aria-hidden="true">{{ __('Status') }}</span>{{ $movement['status_label'] }}</td>
-                            <td class="text-muted small" role="cell"><span class="statement-field-label" aria-hidden="true">{{ __('Details') }}</span>{{ $movement['details'] }}</td>
+                            <td class="text-muted small" role="cell"><span class="statement-field-label" aria-hidden="true">{{ __('Details') }}</span><span translate="no">{{ $movement['details'] }}</span></td>
                             <td class="text-end fw-semibold" role="cell"><span class="statement-field-label" aria-hidden="true">{{ __('Amount') }}</span>
                                 @if($movement['amount'] !== null)
                                     <bdi dir="ltr">{{ $movement['currency'] }} {{ number_format($movement['amount'], 2) }}</bdi>
