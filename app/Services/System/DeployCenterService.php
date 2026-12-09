@@ -23,6 +23,9 @@ class DeployCenterService
 
         $response = $this->send('GET', $this->statusUrl(), $payload);
         $data = (array) ($response['data'] ?? []);
+        $reportedReadiness = $data['readiness'] ?? null;
+        $readinessEvidence = ($response['ok'] ?? false) && $this->hasReadinessEvidence($reportedReadiness);
+        $readiness = $readinessEvidence ? $reportedReadiness : [];
 
         $logs = collect($data['logs'] ?? [])->map(function (array $log) {
             $log['modified_at'] = $this->reportedTimestamp($log['modified_at'] ?? null);
@@ -39,7 +42,7 @@ class DeployCenterService
         $selectedLog = $data['selected_log'] ?? ($selectedLog ?: ($logs[0]['name'] ?? null));
         $activityFeed = $this->activityFeed();
         $activity = $activityFeed['recent'] ?? [];
-        $monitoring = $this->buildMonitoringSnapshot($activityFeed, $logs, $backups, (array) ($data['active_lock'] ?? null), (array) ($data['readiness'] ?? []));
+        $monitoring = $this->buildMonitoringSnapshot($activityFeed, $logs, $backups, (array) ($data['active_lock'] ?? null), $readiness);
         $git = (array) ($data['git'] ?? []);
 
         return [
@@ -73,7 +76,8 @@ class DeployCenterService
                 'authored_at' => ! empty($git['authored_at']) ? Carbon::parse($git['authored_at']) : null,
                 'dirty' => (bool) ($git['dirty'] ?? false),
             ],
-            'readiness' => $this->mapReadiness((array) ($data['readiness'] ?? [])),
+            'readiness_evidence_available' => $readinessEvidence,
+            'readiness' => $this->mapReadiness($readiness),
         ];
     }
 
@@ -90,6 +94,42 @@ class DeployCenterService
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    /** Validate dashboard evidence against the executor's published result shape, without changing execution policy. */
+    protected function hasReadinessEvidence(mixed $readiness): bool
+    {
+        if (! is_array($readiness) || ! is_array($readiness['counts'] ?? null)
+            || ! is_array($readiness['checks'] ?? null) || ! is_bool($readiness['allow_execute'] ?? null)) {
+            return false;
+        }
+
+        $counts = $readiness['counts'];
+        foreach (['total', 'ok', 'warnings', 'blockers'] as $key) {
+            if (! is_int($counts[$key] ?? null) || $counts[$key] < 0) {
+                return false;
+            }
+        }
+        if ($counts['total'] === 0 || count($readiness['checks']) !== $counts['total']) {
+            return false;
+        }
+
+        $actual = ['ok' => 0, 'warning' => 0, 'blocker' => 0];
+        foreach ($readiness['checks'] as $check) {
+            if (! is_array($check) || ! is_string($check['level'] ?? null)
+                || ! array_key_exists($check['level'], $actual)) {
+                return false;
+            }
+            $actual[$check['level']]++;
+        }
+
+        $expectedOverall = $actual['blocker'] > 0 ? 'blocked' : ($actual['warning'] > 0 ? 'warning' : 'ready');
+
+        return $counts['ok'] === $actual['ok']
+            && $counts['warnings'] === $actual['warning']
+            && $counts['blockers'] === $actual['blocker']
+            && ($readiness['overall'] ?? null) === $expectedOverall
+            && $readiness['allow_execute'] === ($actual['blocker'] === 0);
     }
 
     protected function mapReadiness(array $readiness): array
