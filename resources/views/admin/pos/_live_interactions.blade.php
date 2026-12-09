@@ -251,6 +251,9 @@
                 warnPending();
             }
         }, true);
+        window.addEventListener('beforeunload', event => {
+            if (!uncertain && isBlocked()) { event.preventDefault(); event.returnValue = ''; }
+        });
         root.classList.add('pos-live-ready');
         sync();
         return {enqueueForm, isBlocked, warnPending};
