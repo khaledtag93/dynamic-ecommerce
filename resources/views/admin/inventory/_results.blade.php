@@ -38,9 +38,9 @@
                         <tr role="row">
                             <td role="cell"><span aria-hidden="true" class="inventory-field-label">{{ __('When') }}</span>{{ optional($movement->created_at)->format('M d, Y H:i') ?: '—' }}</td>
                             <td role="cell"><span aria-hidden="true" class="inventory-field-label">{{ __('Item') }}</span>
-                                <div class="fw-semibold">{{ $movement->product?->name ?? __('Missing product') }}</div>
+                                <div class="fw-semibold"><span translate="no">{{ $movement->product?->name ?? __('Missing product') }}</span></div>
                                 @if($movement->variant?->sku ?? $movement->product?->sku)
-                                    <div class="text-muted small"><bdi dir="ltr">{{ $movement->variant?->sku ?? $movement->product?->sku }}</bdi></div>
+                                    <div class="text-muted small"><bdi dir="ltr"><span translate="no">{{ $movement->variant?->sku ?? $movement->product?->sku }}</span></bdi></div>
                                 @endif
                             </td>
                             <td role="cell"><span aria-hidden="true" class="inventory-field-label">{{ __('Type') }}</span>
@@ -52,12 +52,12 @@
                             <td role="cell"><span aria-hidden="true" class="inventory-field-label">{{ __('Balance') }}</span>{{ $movement->balance_after ?? '—' }}</td>
                             <td role="cell"><span aria-hidden="true" class="inventory-field-label">{{ __('Reference') }}</span>
                                 @if($movement->purchase)
-                                    <a class="small fw-semibold" data-movement-purchase-link href="{{ route('admin.purchases.show', $movement->purchase) }}">{{ __('Purchase') }} <bdi>{{ $movement->purchase->reference ?: ('#'.$movement->purchase->id) }}</bdi></a>
+                                    <a class="small fw-semibold" data-movement-purchase-link href="{{ route('admin.purchases.show', $movement->purchase) }}">{{ __('Purchase') }} <bdi><span translate="no">{{ $movement->purchase->reference ?: ('#'.$movement->purchase->id) }}</span></bdi></a>
                                 @elseif($movement->order)
                                     @if(auth()->user()?->hasPermission('orders.view'))
-                                        <a class="small fw-semibold" data-movement-order-link href="{{ route('admin.orders.show', $movement->order) }}">{{ __('Order') }} <bdi>{{ $movement->order->order_number ?? ('#'.$movement->order->id) }}</bdi></a>
+                                        <a class="small fw-semibold" data-movement-order-link href="{{ route('admin.orders.show', $movement->order) }}">{{ __('Order') }} <bdi><span translate="no">{{ $movement->order->order_number ?? ('#'.$movement->order->id) }}</span></bdi></a>
                                     @else
-                                        <span class="small">{{ __('Order') }} <bdi>{{ $movement->order->order_number ?? ('#'.$movement->order->id) }}</bdi></span>
+                                        <span class="small">{{ __('Order') }} <bdi><span translate="no">{{ $movement->order->order_number ?? ('#'.$movement->order->id) }}</span></bdi></span>
                                     @endif
                                 @else
                                     <span class="text-muted small">{{ match ($movement->meta['source'] ?? null) {
@@ -68,7 +68,7 @@
                                     } }}</span>
                                 @endif
                             </td>
-                            <td role="cell"><span aria-hidden="true" class="inventory-field-label">{{ __('Reason') }}</span>{{ $movement->reason ?: '—' }}</td>
+                            <td role="cell"><span aria-hidden="true" class="inventory-field-label">{{ __('Reason') }}</span><span translate="no">{{ $movement->reason ?: '—' }}</span></td>
                         </tr>
                     @empty
                         <tr role="row">
