@@ -162,6 +162,8 @@
                                 id="posBarcodeInput"
                                 name="barcode"
                                 type="text"
+                                required
+                                aria-required="true"
                                 value="{{ old('barcode') }}"
                                 class="form-control pos-scan-field @error('barcode') is-invalid @enderror"
                                 placeholder="{{ __('Scan a product or variant barcode') }}"
