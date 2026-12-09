@@ -9,6 +9,9 @@
 </x-admin.page-header>
 
 <div class="admin-page-shell" data-live-list>
+<details class="admin-task-overview" @if(!$filters['order_id'] && !$filters['purchase_id']) open @endif>
+    <summary>{{ __('Overview') }} · {{ __('Low stock') }}: {{ $lowStockItems->count() }} · {{ __('Expiry attention') }}: {{ $expiryRiskItems->count() }}</summary>
+    <div class="admin-task-overview__content">
 <div class="row g-3 mb-4">
     <div class="col-md-6 col-xl-3">
         <x-admin.stat-card
@@ -141,6 +144,9 @@
     </div>
 </div>
 
+    </div>
+</details>
+
 <div class="admin-card mb-4">
     <div class="admin-card-body">
         <div class="mb-3">
@@ -152,14 +158,14 @@
             <input type="hidden" name="purchase_id" value="{{ $filters['purchase_id'] }}">
             <div class="col-lg-4">
                 <label class="form-label fw-semibold" for="inventorySearch">{{ __('Search movements') }}</label>
-                <input id="inventorySearch" type="search" name="search" maxlength="100" data-live-search autocomplete="off" value="{{ $filters['search'] }}" class="form-control" placeholder="{{ __('Product, SKU, order number, or reason') }}">
+                <input id="inventorySearch" type="search" name="search" maxlength="100" data-live-search autocomplete="off" value="{{ $filters['search'] }}" class="form-control" placeholder="{{ __('Product, SKU, order number, purchase reference, or reason') }}">
             </div>
             <div class="col-md-4 col-lg-2">
                 <label class="form-label fw-semibold" for="inventoryMovementType">{{ __('Movement type') }}</label>
                 <select id="inventoryMovementType" name="type" class="form-select" data-live-filter-control>
                     <option value="">{{ __('All types') }}</option>
                     @foreach($movementTypes as $type)
-                        <option value="{{ $type }}" @selected($filters['type'] === $type)>{{ __(str_replace('_', ' ', \Illuminate\Support\Str::headline($type))) }}</option>
+                        <option value="{{ $type }}" @selected($filters['type'] === $type)>{{ \App\Models\InventoryMovement::typeOptions()[$type] ?? \Illuminate\Support\Str::headline($type) }}</option>
                     @endforeach
                 </select>
             </div>
