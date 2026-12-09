@@ -4,11 +4,7 @@
 
 @section('content')
 @php
-    $basePrice = (float) ($product->base_price ?? 0);
     $currentPrice = (float) ($product->current_price ?? 0);
-    $salePrice = (float) ($product->sale_price ?? 0);
-    $hasDiscount = $salePrice > 0 && $basePrice > 0 && $salePrice < $basePrice;
-    $discountPercent = $hasDiscount ? max(1, (int) round((($basePrice - $salePrice) / $basePrice) * 100)) : 0;
     $gallery = ($product->productImages ?? collect())->values();
     $galleryImages = $gallery->isNotEmpty()
         ? $gallery
@@ -16,10 +12,16 @@
     $stockQty = (int) ($product->quantity_value ?? 0);
     $defaultImage = optional($galleryImages->first())->image_url ?: asset('images/storefront-placeholder.svg');
     $activeVariants = ($product->activeVariants ?? collect())->values();
-    $defaultVariant = $activeVariants->firstWhere('is_default', true) ?: $activeVariants->first();
+    $requestedOption = request()->query('variant_id');
+    $requestedOptionId = is_scalar($requestedOption) && ctype_digit((string) $requestedOption) ? (int) $requestedOption : null;
+    $defaultVariant = $product->preferredStorefrontVariant($requestedOptionId);
+    $basePrice = (float) ($defaultVariant ? $defaultVariant->price : $product->base_price);
+    $effectivePrice = (float) ($defaultVariant?->current_price ?? $currentPrice);
+    $hasDiscount = $effectivePrice > 0 && $basePrice > $effectivePrice && (!$product->has_variants || $defaultVariant);
+    $discountPercent = $hasDiscount ? max(1, (int) round((($basePrice - $effectivePrice) / $basePrice) * 100)) : 0;
     $selectedVariantStock = (int) ($defaultVariant?->sellable_quantity ?? $defaultVariant?->stock ?? $stockQty);
     $displayStock = $activeVariants->isNotEmpty() ? $selectedVariantStock : $stockQty;
-    $selectedAvailable = $product->in_stock && $displayStock > 0;
+    $selectedAvailable = $product->in_stock && $displayStock > 0 && (!$product->has_variants || $defaultVariant !== null);
     $lowStockThreshold = max(5, (int) ($product->low_stock_threshold ?? 3));
     $isLowStock = $product->in_stock && $displayStock > 0 && $displayStock <= $lowStockThreshold;
     $bundleProducts = ($bundleProducts ?? collect())->values();
@@ -44,11 +46,9 @@
             <div class="col-lg-7">
                 <div class="lc-card p-3 p-lg-4 product-gallery-card">
                     <div class="product-gallery-main position-relative mb-3">
-                        @if($hasDiscount)
-                            <span class="lc-product-badge lc-product-badge--large"><i class="bi bi-stars"></i> {{ __('Save') }} {{ $discountPercent }}%</span>
-                        @endif
+                        <span id="productGalleryDiscount" class="lc-product-badge lc-product-badge--large {{ $hasDiscount ? '' : 'd-none' }}"><i class="bi bi-stars"></i> {{ __('Save') }} <span id="productGalleryDiscountPercent">{{ $discountPercent }}%</span></span>
 
-                        @if($isLowStock)
+                        @if($isLowStock && !$product->has_variants)
                             <span class="product-floating-note"><i class="bi bi-lightning-charge-fill"></i> {{ __('Only :count left in stock', ['count' => $displayStock]) }}</span>
                         @endif
 
@@ -90,12 +90,10 @@
 
                     <div class="d-flex align-items-end gap-3 mb-3 flex-wrap">
                         <div class="fs-2 fw-bold" id="productMainPrice">EGP {{ number_format((float) ($defaultVariant?->current_price ?? $currentPrice), 2) }}</div>
-                        @if($hasDiscount)
-                            <div>
-                                <div class="lc-price-original fs-6">EGP {{ number_format($basePrice, 2) }}</div>
-                                <div class="small fw-semibold text-success">{{ __('You are saving') }} {{ $discountPercent }}%</div>
-                            </div>
-                        @endif
+                        <div id="productDiscountDetails" class="{{ $hasDiscount ? '' : 'd-none' }}">
+                            <div id="productOriginalPrice" class="lc-price-original fs-6">EGP {{ number_format($basePrice, 2) }}</div>
+                            <div class="small fw-semibold text-success">{{ __('You are saving') }} <span id="productDiscountPercent">{{ $discountPercent }}%</span></div>
+                        </div>
                     </div>
 
                     <div class="product-urgency-banner mb-3 {{ $selectedAvailable ? ($isLowStock ? 'is-warning' : 'is-success') : 'is-muted' }}" id="productStockBanner" role="status" aria-live="polite">
@@ -136,6 +134,8 @@
                                         <option
                                             value="{{ $variant->id }}"
                                             data-price="{{ number_format((float) $variant->current_price, 2, '.', '') }}"
+                                            data-original-price="{{ number_format((float) $variant->price, 2, '.', '') }}"
+                                            data-discount-percent="{{ (float) $variant->current_price > 0 && (float) $variant->price > (float) $variant->current_price ? max(1, (int) round(((float) $variant->price - (float) $variant->current_price) / (float) $variant->price * 100)) : 0 }}"
                                             data-stock="{{ $variantStock }}"
                                             data-label="{{ e(trim((string) $variant->variant_name) ?: __('Standard option')) }}"
                                             {{ $defaultVariant && $defaultVariant->id === $variant->id ? 'selected' : '' }}
@@ -180,14 +180,14 @@
                             <label class="form-label fw-bold" for="productQtyInput">{{ __('Quantity') }}</label>
                             <div class="product-qty-control">
                                 <button type="button" class="btn product-qty-control__btn" data-qty-step="down" aria-label="{{ __('Decrease quantity') }}">−</button>
-                                <input type="number" class="form-control lc-form-control text-center" name="quantity" id="productQtyInput" value="1" min="1" max="{{ max(1, $selectedVariantStock ?: $stockQty ?: 1) }}" required aria-required="true">
+                                <input type="number" class="form-control lc-form-control text-center" name="quantity" id="productQtyInput" value="1" min="1" max="{{ max(1, $displayStock) }}" required aria-required="true">
                                 <button type="button" class="btn product-qty-control__btn" data-qty-step="up" aria-label="{{ __('Increase quantity') }}">+</button>
                             </div>
                         </div>
 
                         <div class="d-grid gap-2">
                             <button class="btn lc-btn-primary btn-lg" type="submit" id="addToCartButton" data-loading-text="{{ __('Adding...') }}" {{ $selectedAvailable ? '' : 'disabled' }}>
-                                <i class="bi bi-bag-plus me-2"></i>{{ $selectedAvailable ? __('Add to cart') : __('Out of stock') }}
+                                <i class="bi bi-bag-plus me-2"></i><span id="productAddToCartLabel">{{ $selectedAvailable ? __('Add to cart') : __('Out of stock') }}</span>
                             </button>
 
                             <button class="btn lc-btn-soft btn-lg" type="submit" name="redirect_to" value="checkout" id="buyNowButton" data-loading-text="{{ __('Preparing checkout...') }}" {{ $selectedAvailable ? '' : 'disabled' }}>
@@ -563,6 +563,14 @@ document.addEventListener('DOMContentLoaded', function () {
         const optionLabel = option.getAttribute('data-label') || option.textContent.trim();
 
         if (mainPrice) mainPrice.textContent = formatPrice(optionPrice);
+        const discount = Number(option.getAttribute('data-discount-percent') || 0);
+        const originalPrice = document.getElementById('productOriginalPrice');
+        if (originalPrice) originalPrice.textContent = formatPrice(option.getAttribute('data-original-price') || 0);
+        ['productDiscountDetails','productGalleryDiscount'].forEach(id => document.getElementById(id)?.classList.toggle('d-none', discount <= 0));
+        ['productDiscountPercent','productGalleryDiscountPercent'].forEach(id => {
+            const element = document.getElementById(id);
+            if (element) element.textContent = discount + '%';
+        });
         if (mobileStickyPrice) mobileStickyPrice.textContent = formatPrice(optionPrice);
         if (desktopStickyPrice) desktopStickyPrice.textContent = formatPrice(optionPrice);
         if (desktopStickyVariant) desktopStickyVariant.textContent = optionLabel;
@@ -602,6 +610,8 @@ document.addEventListener('DOMContentLoaded', function () {
             if (!button) return;
             button.disabled = optionStock < 1;
         });
+        const addLabel = document.getElementById('productAddToCartLabel');
+        if (addLabel) addLabel.textContent = optionStock > 0 ? @json(__('Add to cart')) : @json(__('Out of stock'));
         if (mobileStickyAddButton) {
             mobileStickyAddButton.textContent = optionStock > 0 ? @json(__('Add to cart')) : @json(__('View options'));
         }
