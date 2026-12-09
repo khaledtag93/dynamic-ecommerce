@@ -320,7 +320,7 @@
                                         </div>
                                         <div class="checkout-summary-product__body">
                                             @if($productSlug)
-                                                <a href="{{ route('frontend.products.show', $productSlug) }}" class="checkout-summary-product__title">{{ $item->product_name }}</a>
+                                                <a href="{{ route('frontend.products.show', ['product' => $productSlug] + ($item->product_variant_id ? ['variant_id' => $item->product_variant_id] : [])) }}" class="checkout-summary-product__title">{{ $item->product_name }}</a>
                                             @else
                                                 <div class="checkout-summary-product__title">{{ $item->product_name }}</div>
                                             @endif
@@ -338,7 +338,14 @@
                             <div class="small text-muted mb-2" data-shipping-meta>{{ __('Enter a supported city and choose a delivery method to calculate shipping.') }}</div>
                             <div class="lc-summary-row"><span class="text-muted">{{ __('Tax') }}</span><strong data-quote-tax>EGP {{ number_format($cart['tax'], 2) }}</strong></div>
                             <div class="lc-summary-divider"></div>
-                            <div class="lc-summary-row fs-5"><span class="fw-bold">{{ __('Total') }}</span><span class="fw-bold" data-shipping-total>EGP {{ number_format($cart['total'], 2) }}</span></div>
+                            <div class="lc-summary-row fs-5"><span class="fw-bold">{{ __('Total') }}</span><span class="fw-bold" data-shipping-total aria-live="polite">—</span></div>
+
+                            <div class="checkout-quote-feedback mb-3" data-quote-feedback>
+                                <p class="small text-muted mb-2" data-quote-review-status role="status" aria-live="polite">{{ __('Shipping quote is required before placing the order.') }}</p>
+                                <button type="button" class="btn lc-btn-soft btn-sm" data-quote-retry>{{ __('Retry') }}</button>
+                            </div>
+                            <button type="submit" class="btn lc-btn-primary w-100" data-loading-text="{{ __('Placing order...') }}" data-shipping-submit disabled>{{ __('Place order') }}</button>
+                            <div class="checkout-legal-note mt-3">{{ __('By placing the order, you confirm the entered information and continue under the store terms, shipping, and refund policies.') }}</div>
 
                             @if(($upsellProducts ?? collect())->isNotEmpty())
                                 <div class="checkout-upsell-stack mb-3">
@@ -389,8 +396,6 @@
                                 </div>
                             </div>
 
-                            <button type="submit" class="btn lc-btn-primary w-100" data-loading-text="{{ __('Placing order...') }}" data-shipping-submit disabled>{{ __('Place order') }}</button>
-                            <div class="checkout-legal-note mt-3">{{ __('By placing the order, you confirm the entered information and continue under the store terms, shipping, and refund policies.') }}</div>
                         </div>
                     </div>
                 </div>
@@ -435,7 +440,19 @@
 .checkout-summary-product{display:grid;grid-template-columns:72px 1fr;gap:.9rem;padding:.9rem;border-radius:1rem;background:rgba(255,255,255,.84);border:1px solid color-mix(in srgb,var(--lc-border) 80%, white)}.checkout-summary-product__media img{width:72px;height:72px;object-fit:cover;border-radius:.95rem}.checkout-summary-product__title{font-weight:800;color:var(--lc-text);display:block;margin-bottom:.2rem}.checkout-summary-product__price{font-weight:800;margin-top:.35rem}
 .checkout-assurance-list{display:grid;gap:.7rem}.checkout-assurance-list div{display:flex;align-items:center;gap:.6rem;padding:.8rem .9rem;border-radius:1rem;background:rgba(255,255,255,.82);border:1px solid color-mix(in srgb,var(--lc-border) 80%, white);font-weight:700;color:var(--lc-text)}.checkout-assurance-list i{color:var(--lc-primary-dark)}
 .checkout-legal-note{font-size:.88rem;color:var(--lc-muted);text-align:center}.checkout-personalized-offers{display:grid;gap:.75rem}.checkout-personalized-offer-card{padding:.9rem;border-radius:1rem;background:rgba(255,255,255,.84);border:1px solid color-mix(in srgb,var(--lc-border) 80%, white)}.checkout-personalized-offer-card__chip{display:inline-flex;align-items:center;padding:.34rem .6rem;border-radius:999px;background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;font-size:.75rem;font-weight:800}.checkout-aov-progress__bar{height:10px;border-radius:999px;background:color-mix(in srgb,var(--lc-border) 70%, white);overflow:hidden}.checkout-aov-progress__bar span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--lc-primary),var(--lc-secondary))}.checkout-aov-progress{background:linear-gradient(180deg,#fff 0%,color-mix(in srgb,var(--lc-soft) 72%, white) 100%)}.checkout-upsell-stack{display:grid;gap:.75rem}.checkout-upsell-item{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.9rem;border-radius:1rem;background:rgba(255,255,255,.82);border:1px solid color-mix(in srgb,var(--lc-border) 80%, white)}.checkout-upsell-item img{width:64px;height:64px;object-fit:cover;border-radius:.9rem}
-@media (max-width: 767.98px){.checkout-summary-product{grid-template-columns:64px 1fr}.checkout-summary-product__media img{width:64px;height:64px}}
+ .checkout-summary-product{grid-template-columns:72px minmax(0,1fr);overflow-wrap:anywhere}
+.checkout-quote-feedback button,[data-shipping-submit]{min-height:44px}
+.checkout-summary-card .lc-summary-row{gap:.75rem;flex-wrap:wrap}
+@media (max-width: 767.98px){
+    .checkout-summary-product{grid-template-columns:56px minmax(0,1fr);padding:.7rem}
+    .checkout-summary-product__media img{width:56px;height:56px}
+    .checkout-page-shell .checkout-step-card,.checkout-page-shell .checkout-summary-card{padding:1rem!important}
+    .checkout-page-shell .lc-progress-step__copy{display:none}
+    .checkout-page-shell .checkout-trust-row{gap:.4rem}
+    .checkout-page-shell .checkout-trust-row span{font-size:.76rem;padding:.35rem .55rem}
+    .checkout-page-shell .checkout-section-head{gap:.5rem}
+    .checkout-page-shell .checkout-step-card .form-control,.checkout-page-shell .checkout-step-card .form-select{min-width:0;max-width:100%}
+}
 </style>
 @endpush
 
@@ -454,6 +471,8 @@ document.addEventListener('DOMContentLoaded', function () {
     const total = form.querySelector('[data-shipping-total]');
     const submit = form.querySelector('[data-shipping-submit]');
     const quoteReference = form.querySelector('input[name="quote_reference"]');
+    const reviewStatus = form.querySelector('[data-quote-review-status]');
+    const retry = form.querySelector('[data-quote-retry]');
     const quoteLines = Array.from(form.querySelectorAll('[data-quote-line]'));
     const paymentMethodsAvailable = form.querySelector('input[name="payment_method"]') !== null;
     const token = form.querySelector('input[name="_token"]')?.value;
@@ -478,7 +497,10 @@ document.addEventListener('DOMContentLoaded', function () {
         submit.disabled = true;
         submit.setAttribute('aria-disabled', 'true');
         amount.textContent = '—';
+        total.textContent = '—';
         status.textContent = message || @json(__('Shipping quote is required before placing the order.'));
+        reviewStatus.textContent = status.textContent;
+        retry.disabled = false;
         meta.textContent = '';
     };
 
@@ -503,6 +525,8 @@ document.addEventListener('DOMContentLoaded', function () {
         controller = new AbortController();
         submit.disabled = true;
         status.textContent = @json(__('Calculating shipping...'));
+        reviewStatus.textContent = status.textContent;
+        retry.disabled = true;
 
         try {
             const response = await fetch(form.dataset.shippingQuoteUrl, {
@@ -574,6 +598,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
             meta.textContent = details.join(' · ');
             status.textContent = @json(__('Review the current total before placing your order.'));
+            reviewStatus.textContent = status.textContent;
+            retry.disabled = false;
             if (!checkoutSubmitting && paymentMethodsAvailable) {
                 submit.disabled = false;
                 submit.setAttribute('aria-disabled', 'false');
@@ -675,12 +701,18 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         checkoutSubmitting = true;
+        retry.disabled = true;
         clearTimeout(timer);
         controller?.abort();
         submit.disabled = true;
         submit.setAttribute('aria-disabled', 'true');
     });
 
+    retry.addEventListener('click', () => {
+        if (checkoutSubmitting) return;
+        clearTimeout(timer);
+        requestQuote();
+    });
     method?.addEventListener('change', requestQuote);
     city?.addEventListener('input', scheduleQuote);
     country?.addEventListener('input', scheduleQuote);
