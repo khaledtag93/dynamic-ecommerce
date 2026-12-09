@@ -109,14 +109,14 @@
                     <span class="admin-profile-avatar">
                         {{ strtoupper(substr(Auth::user()->name ?? 'A', 0, 1)) }}
                     </span>
-                    <span class="nav-profile-name d-none d-xl-inline">{{ Auth::user()->name }}</span>
+                    <span class="nav-profile-name d-none d-xl-inline"><span translate="no">{{ Auth::user()->name }}</span></span>
                     <i class="mdi mdi-chevron-down admin-menu-chevron"></i>
                 </button>
 
                 <div class="admin-custom-menu admin-custom-menu--profile" id="profile-menu" role="menu" hidden>
                     <div class="admin-profile-menu__header">
-                        <div class="admin-profile-menu__name">{{ Auth::user()->name }}</div>
-                        <div class="admin-profile-menu__email">{{ Auth::user()->email }}</div>
+                        <div class="admin-profile-menu__name"><span translate="no">{{ Auth::user()->name }}</span></div>
+                        <div class="admin-profile-menu__email"><span translate="no">{{ Auth::user()->email }}</span></div>
                     </div>
 
                     <div class="admin-custom-menu__divider"></div>
