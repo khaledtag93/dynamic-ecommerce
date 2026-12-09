@@ -17,10 +17,16 @@ final class MerchantFoundationSeeder extends Seeder
     {
         $connection = DB::connection();
         $database = $connection->getDatabaseName();
-        $allowedName = (app()->environment('testing') && $database === 'dynamic_test')
-            || (app()->environment('local') && preg_match('/^flowra_install_[a-z0-9_]+$/D', $database));
-        if (! $allowedName || $connection->getDriverName() !== 'mysql'
-            || ! in_array($connection->getConfig('host'), ['127.0.0.1', 'localhost'], true)) {
+        $host = $connection->getConfig('host');
+        $loopback = in_array($host, ['127.0.0.1', 'localhost'], true);
+        // The existing isolated CI uses a disposable Docker MySQL bridge.
+        // Only the exact testing DB may use that private bridge address.
+        $dockerBridge = is_string($host) && preg_match('/^172\.(1[6-9]|2[0-9]|3[01])\.\d{1,3}\.\d{1,3}$/D', $host)
+            && filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4);
+        $allowed = (app()->environment('testing') && $database === 'dynamic_test' && ($loopback || $dockerBridge))
+            || (app()->environment('local') && $loopback && preg_match('/^flowra_install_[a-z0-9_]+$/D', $database));
+        if (! $allowed || $connection->getDriverName() !== 'mysql'
+            || $connection->selectOne('SELECT DATABASE() AS db')->db !== $database) {
             throw new RuntimeException('Merchant foundation requires an isolated local MySQL clean-install database.');
         }
 
