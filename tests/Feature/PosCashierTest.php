@@ -273,7 +273,9 @@ class PosCashierTest extends TestCase
 
     public function test_pos_forms_match_server_contract_and_expose_accessible_required_state(): void
     {
-        $posView = file_get_contents(resource_path('views/admin/pos/index.blade.php'));
+        $posView = file_get_contents(resource_path('views/admin/pos/index.blade.php'))
+            .file_get_contents(resource_path('views/admin/pos/_current_sale.blade.php'))
+            .file_get_contents(resource_path('views/admin/pos/_totals.blade.php'));
         $saleView = file_get_contents(resource_path('views/admin/pos/sale.blade.php'));
         $controller = file_get_contents(app_path('Http/Controllers/Admin/PosController.php'));
 
@@ -2239,6 +2241,52 @@ class PosCashierTest extends TestCase
         ])->assertSessionHas('success');
         $this->assertDatabaseHas('order_refunds',['order_id'=>$order->id,'amount'=>'10.00']);
         $this->assertSame(2,(int)$products[4]->fresh()->quantity);
+    }
+
+    public function test_live_pos_routine_snapshots_reconcile_quantities_and_totals_without_stock_mutation(): void
+    {
+        $admin = $this->createSuperAdmin();
+        $other = $this->createSuperAdmin();
+        $product = $this->product('Synthetic live counter item', '6224999900133', 12, false, 20);
+        $cart = app(PosService::class)->cartFor($admin);
+        $otherCart = app(PosService::class)->cartFor($other);
+        $this->actingAs($admin)->withSession(['locale' => 'en']);
+        $headers = ['X-Pos-Live' => '1'];
+        $scan = route('admin.pos.scan', $cart);
+
+        foreach ([1, 2, 3] as $quantity) {
+            $result = $this->postJson($scan, ['barcode' => $product->barcode], $headers)
+                ->assertOk()->assertJsonPath('cart_id', $cart->id)
+                ->assertJsonPath('cash_default', number_format(20 * $quantity, 2, '.', ''))
+                ->assertJsonPath('has_items', true);
+            $this->assertStringContainsString('data-pos-quantity', $result->json('sale_html'));
+            $this->assertStringContainsString('EGP '.number_format(20 * $quantity, 2), $result->json('totals_html'));
+        }
+        $item = $cart->items()->sole();
+        $url = route('admin.pos.items.update', [$cart, $item]);
+        $this->patchJson($url, ['expected_quantity' => 3, 'quantity' => 5], $headers)
+            ->assertOk()->assertJsonPath('cash_default', '100.00');
+        $this->patchJson($url, ['expected_quantity' => 3, 'quantity' => 6], $headers)->assertUnprocessable();
+        $this->patchJson($url, ['expected_quantity' => 5, 'quantity' => 13], $headers)->assertUnprocessable();
+        $this->postJson($scan, ['barcode' => ''], $headers)->assertUnprocessable();
+        $this->getJson(route('admin.pos.index'), ['X-Pos-Snapshot' => (string) $cart->id])
+            ->assertOk()->assertJsonPath('cash_default', '100.00');
+        $this->getJson(route('admin.pos.index'), ['X-Pos-Snapshot' => (string) $otherCart->id])->assertNotFound();
+        $this->assertSame(5, (int) $item->fresh()->quantity);
+        $this->assertSame(12, (int) $product->fresh()->quantity);
+        $this->assertDatabaseCount('orders', 0);
+        $this->patchJson(route('admin.pos.discount.update', $cart), [
+            'discount_type' => PosService::DISCOUNT_TYPE_FIXED, 'discount_value' => '5.00',
+            'discount_reason' => 'Synthetic live sale discount',
+        ], $headers)->assertOk()->assertJsonPath('cash_default', '95.00');
+        $this->post(route('admin.pos.checkout', $cart), [
+            'payment_method' => Order::PAYMENT_METHOD_POS_CARD,
+        ])->assertSessionHas('success');
+        $order = Order::query()->where('sales_channel', Order::SALES_CHANNEL_POS)->sole();
+        $this->assertSame('95.00', $order->grand_total);
+        $this->assertSame('95.00', Payment::query()->where('order_id', $order->id)->sole()->amount);
+        $this->assertSame(7, (int) $product->fresh()->quantity);
+        $this->getJson(route('admin.pos.index'), ['X-Pos-Snapshot' => (string) $cart->id])->assertNotFound();
     }
 
     private function product(
