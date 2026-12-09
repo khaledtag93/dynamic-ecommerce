@@ -6,7 +6,7 @@
 <section class="py-5 lc-page-shell">
     <div class="container">
         @php($latestPayment = $order->latestPayment)
-        @php($currency = $order->currency ?: 'EGP')
+        @php($currency = $order->display_currency)
         <div class="d-flex justify-content-between align-items-center mb-4 gap-3 flex-wrap">
             <div>
                 <div class="text-uppercase small text-muted fw-bold mb-1">{{ __('Order details') }}</div>
