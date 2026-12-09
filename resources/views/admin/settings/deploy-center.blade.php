@@ -33,7 +33,7 @@
     $actionMode = (string) ($result['action_mode'] ?? 'execute');
     $readiness = is_array($readiness ?? null) ? $readiness : [];
     $readinessOverall = (string) ($readiness['overall'] ?? 'warning');
-    $readinessLabel = (string) ($readiness['summary_label'] ?? __('Needs review'));
+    $readinessLabel = $readinessOverall === 'blocked' ? __('Blocked') : ($readinessOverall === 'ready' ? __('Ready') : __('Needs review'));
     $readinessCounts = [
         'ok' => (int) ($readiness['counts']['ok'] ?? 0),
         'warnings' => (int) ($readiness['counts']['warnings'] ?? 0),
@@ -41,15 +41,12 @@
         'total' => (int) ($readiness['counts']['total'] ?? 0),
     ];
     $readinessAllowExecute = (bool) ($readiness['allow_execute'] ?? false);
-    // Display evidence only when the remote supplied a complete, consistent check summary.
-    $readinessEvidence = $remote_available
-        && $readinessCounts['total'] > 0
-        && count($readiness['checks'] ?? []) === $readinessCounts['total']
-        && $readinessCounts['ok'] + $readinessCounts['warnings'] + $readinessCounts['blockers'] === $readinessCounts['total'];
+    // Only the dashboard's validated remote evidence can support a readiness claim.
+    $readinessEvidence = $remote_available && ($readiness_evidence_available ?? false);
     $readinessPassed = $readinessEvidence && $readinessAllowExecute
         && $readinessCounts['ok'] === $readinessCounts['total']
         && $readinessCounts['warnings'] === 0 && $readinessCounts['blockers'] === 0
-        && ! in_array($readinessOverall, ['blocked', 'warning'], true);
+        && $readinessOverall === 'ready';
     $readinessLabel = $readinessEvidence ? $readinessLabel : __('Unavailable');
     $readinessTone = ! $readinessEvidence ? 'warning' : ($readinessOverall === 'blocked' || $readinessCounts['blockers'] > 0 ? 'danger' : ($readinessPassed ? 'success' : 'warning'));
     $resultReadiness = is_array($result['readiness'] ?? null) ? $result['readiness'] : $readiness;
@@ -331,7 +328,7 @@
                         </div>
                     @endif
 
-                    <div class="deploy-readiness-panel mb-4">
+                    <div class="deploy-readiness-panel mb-4" data-readiness-state="{{ $readinessEvidence ? $readinessOverall : 'unavailable' }}">
                         <div class="deploy-git-head mb-3">
                             <div>
                                 <div class="deploy-section-title">{{ __('Deploy readiness summary') }}</div>
