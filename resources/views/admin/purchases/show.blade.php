@@ -6,6 +6,9 @@
 <x-admin.page-header :kicker="__('Procurement')" :title="__('Purchase Details')" :description="__('Reference') . ': ' . $purchase->reference">
     <div class="d-flex gap-2 flex-wrap">
         <a href="{{ route('admin.purchases.index') }}" class="btn btn-light border btn-text-icon"><i class="mdi mdi-arrow-left"></i><span>{{ __('Back to purchases') }}</span></a>
+        @if($canManageInventory)
+            <a data-purchase-stock-history href="{{ route('admin.inventory.index', ['purchase_id' => $purchase->id]) }}" class="btn btn-light border btn-text-icon"><i class="mdi mdi-archive-outline"></i><span>{{ __('Inventory movements') }}</span></a>
+        @endif
         @if($canManageInventory && in_array($purchase->status, [\App\Models\Purchase::STATUS_ORDERED, \App\Models\Purchase::STATUS_PARTIALLY_RECEIVED], true))
             @if($purchase->status === \App\Models\Purchase::STATUS_ORDERED)
                 <a href="{{ route('admin.purchases.receiving', $purchase) }}" class="btn btn-primary btn-text-icon"><i class="mdi mdi-barcode-scan"></i><span>{{ __('Receive by barcode') }}</span></a>
