@@ -83,7 +83,7 @@ class OrderController extends Controller
             ->when($filters['payment_method'], fn ($query, $paymentMethod) => $query->where('payment_method', $paymentMethod))
             ->when($filters['sales_channel'], fn ($query, $channel) => $query->where('sales_channel', $channel))
             ->when($filters['queue'] === 'action', fn ($query) => $query->whereIn('status', [Order::STATUS_PENDING, Order::STATUS_PROCESSING]))
-            ->when($filters['queue'] === 'unpaid', fn ($query) => $query->whereNotIn('payment_status', [Order::PAYMENT_STATUS_PAID, Order::PAYMENT_STATUS_REFUNDED, Order::PAYMENT_STATUS_PARTIALLY_REFUNDED]))
+            ->when($filters['queue'] === 'unpaid', fn ($query) => $query->awaitingPaymentFollowUp())
             ->when($filters['queue'] === 'refunds', fn ($query) => $query->where('refund_total', '>', 0))
             ->orderBy($sortColumn, $filters['direction'])
             ->when($sortColumn !== 'created_at', fn ($query) => $query->orderByDesc('created_at'))
@@ -109,7 +109,7 @@ class OrderController extends Controller
 
         $queueStats = [
             'needs_action' => Order::whereIn('status', [Order::STATUS_PENDING, Order::STATUS_PROCESSING])->count(),
-            'unpaid' => Order::whereNotIn('payment_status', [Order::PAYMENT_STATUS_PAID, Order::PAYMENT_STATUS_REFUNDED, Order::PAYMENT_STATUS_PARTIALLY_REFUNDED])->count(),
+            'unpaid' => Order::awaitingPaymentFollowUp()->count(),
             'with_refunds' => Order::where('refund_total', '>', 0)->count(),
         ];
 

@@ -364,6 +364,13 @@ class Order extends Model
             ], true);
     }
 
+    /** Orders needing ordinary payment follow-up, not cancelled-order reconciliation. */
+    public function scopeAwaitingPaymentFollowUp(Builder $query): Builder
+    {
+        return $query->where('status', '!=', self::STATUS_CANCELLED)
+            ->whereIn('payment_status', [self::PAYMENT_STATUS_UNPAID, self::PAYMENT_STATUS_PENDING, self::PAYMENT_STATUS_FAILED]);
+    }
+
     public function scopeCommerciallyRealized(Builder $query): Builder
     {
         return $query
