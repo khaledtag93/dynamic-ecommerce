@@ -19,7 +19,14 @@
     @media (max-width: 575.98px) { .pos-taskbar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:.5rem; gap:.35rem; } .pos-task-total { grid-column:1/-1; margin-inline-start:0; text-align:end; } .pos-taskbar .btn { min-width:0; justify-content:center; white-space:normal; font-size:.85rem; padding:.4rem; } .pos-shift-panel > summary { padding:.6rem .75rem; } }
     .pos-checkout-sticky { align-self:start; }
     .pos-scan-field { min-height: 3.35rem; font-size: 1.05rem; }
-    .pos-cart-line { display: grid; grid-template-columns: minmax(0, 1.5fr) 110px 120px 105px 44px; gap: .8rem; align-items: center; padding: 1rem 0; border-bottom: 1px solid var(--admin-border); }
+    .pos-cart-line { display: grid; grid-template-columns: minmax(0, 1.5fr) 100px minmax(132px,1fr) 105px 44px; gap: .8rem; align-items: center; padding: 1rem 0; border-bottom: 1px solid var(--admin-border); }
+    .pos-sale-list { max-height:clamp(15rem,48dvh,34rem); overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; min-width:0; }
+    .pos-quantity-control { display:flex; align-items:center; gap:.2rem; min-width:0; }
+    .pos-quantity-control input { min-width:0; padding-inline:.25rem; text-align:center; }
+    .pos-qty-step { display:none; flex:0 0 auto; }
+    .pos-live-ready .pos-qty-step { display:inline-flex; }
+    .pos-live-ready .pos-qty-fallback { display:none; }
+    .pos-live-ready [data-pos-feedback] { min-height:1.25rem; overflow-wrap:normal; }
     .pos-cart-line:last-child { border-bottom: 0; }
     .pos-cart-line__discount { grid-column: 1 / -1; }
     .pos-discount-panel { border: 1px dashed var(--admin-border); border-radius: .85rem; padding: .7rem .8rem; background: rgba(15, 23, 42, .018); }
@@ -61,7 +68,7 @@
     <span class="admin-chip"><i class="mdi mdi-account-outline me-1"></i>{{ auth()->user()->name }}</span>
 </x-admin.page-header>
 
-<div class="admin-page-shell pos-workspace" data-pos-workspace>
+<div class="admin-page-shell pos-workspace" data-pos-workspace data-pos-cart-id="{{ $cart->id }}">
     <nav class="pos-taskbar" aria-label="{{ __('Point of Sale') }}" data-pos-taskbar>
         <a href="#pos-scan" class="btn btn-primary" data-pos-scan-link><i class="mdi mdi-barcode-scan" aria-hidden="true"></i>{{ __('Scan item') }}</a>
         <a href="#pos-checkout" class="btn btn-outline-primary">{{ __('Checkout') }}</a>
@@ -154,7 +161,7 @@
                         <span class="admin-chip"><i class="mdi mdi-keyboard-outline me-1"></i>{{ __('HID scanner ready') }}</span>
                     </div>
 
-                    <form method="POST" action="{{ route('admin.pos.scan', $cart) }}" data-submit-loading>
+                    <form method="POST" action="{{ route('admin.pos.scan', $cart) }}" data-pos-scan-form>
                         @csrf
                         <div class="input-group">
                             <span class="input-group-text"><i class="mdi mdi-barcode-scan"></i></span>
@@ -175,6 +182,8 @@
                             >
                             <button class="btn btn-primary px-4" data-loading-text="{{ __('Adding...') }}">{{ __('Add item') }}</button>
                         </div>
+                        <div class="small mt-2" data-pos-feedback role="status" aria-live="polite"></div>
+                        <a href="{{ route('admin.pos.index') }}" data-pos-reload hidden>{{ __('Reload cart') }}</a>
                         @error('barcode')<div class="text-danger small mt-2">{{ $message }}</div>@enderror
                         @error('cart')<div class="text-danger small mt-2">{{ $message }}</div>@enderror
                     </form>
@@ -195,138 +204,8 @@
                 </div>
             </section>
 
-            <div class="admin-card">
-                <div class="admin-card-body">
-                    <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap mb-3">
-                        <div>
-                            <h4 class="mb-1">{{ __('Current sale') }}</h4>
-                            <div class="text-muted small">{{ __(':lines line(s) · :items unit(s)', ['lines' => $summary['lines_count'], 'items' => $summary['items_count']]) }}</div>
-                        </div>
-                        @if($cart->items->isNotEmpty())
-                            <div class="d-flex gap-2 align-items-center flex-wrap">
-                                <form id="posHoldForm" method="POST" action="{{ route('admin.pos.hold', $cart) }}" class="d-flex gap-2 align-items-center flex-wrap" data-submit-loading>
-                                    @csrf
-                                    <input type="hidden" name="customer_name" id="posHoldCustomerName">
-                                    <input type="hidden" name="notes" id="posHoldNotes">
-                                    <div>
-                                        <input type="text" name="hold_label" maxlength="80" value="{{ old('hold_label', $cart->hold_label) }}" class="form-control form-control-sm @error('hold_label') is-invalid @enderror" style="width: 190px" placeholder="{{ __('Hold label (optional)') }}">
-                                        @error('hold_label')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                                    </div>
-                                    <button class="btn btn-light border btn-sm btn-text-icon" data-loading-text="{{ __('Holding...') }}">
-                                        <i class="mdi mdi-pause-circle-outline"></i><span>{{ __('Hold sale') }}</span>
-                                    </button>
-                                </form>
-                                <form method="POST" action="{{ route('admin.pos.clear', $cart) }}" data-submit-loading data-confirm-title="{{ __('Clear POS cart?') }}" data-confirm-message="{{ __('Remove every item from the current cashier cart?') }}" data-confirm-ok="{{ __('Clear cart') }}">
-                                    @csrf
-                                    @method('DELETE')
-                                    <button class="btn btn-light border btn-sm">{{ __('Clear cart') }}</button>
-                                </form>
-                            </div>
-                        @endif
-                    </div>
-
-                    @forelse($cart->items as $item)
-                        @php
-                            $availableStock = (int) ($item->variant?->stock ?? $item->product?->quantity ?? 0);
-                            $lineSummary = $summary['lines'][$item->id] ?? ['gross_total' => 0, 'discount_total' => 0, 'net_total' => 0];
-                            $lineGrossTotal = (float) $lineSummary['gross_total'];
-                            $lineDiscount = (float) $lineSummary['discount_total'];
-                            $lineTotal = (float) $lineSummary['net_total'];
-                        @endphp
-                        <div class="pos-cart-line">
-                            <div class="pos-cart-line__item">
-                                <div class="pos-line-name">{{ $item->product_name }}</div>
-                                <div class="pos-line-meta">
-                                    {{ $item->variant_name ?: __('Simple product') }}
-                                    @if($item->sku) · {{ $item->sku }} @endif
-                                    @if($item->barcode) · <span class="font-monospace">{{ $item->barcode }}</span> @endif
-                                </div>
-                                <div class="pos-line-meta mt-1">{{ __('Available stock') }}: {{ $availableStock }}</div>
-                            </div>
-
-                            <div>
-                                <div class="text-muted small">{{ __('Unit price') }}</div>
-                                <div class="pos-money">EGP {{ number_format((float) $item->unit_price, 2) }}</div>
-                            </div>
-
-                            <form method="POST" action="{{ route('admin.pos.items.update', ['posCart' => $cart->id, 'posCartItem' => $item->id]) }}" class="d-flex gap-2 align-items-center" data-submit-loading>
-                                @csrf
-                                @method('PATCH')
-                                <input type="hidden" name="expected_quantity" value="{{ $item->quantity }}">
-                                <input type="number" name="quantity" min="1" max="{{ max(1, $availableStock) }}" value="{{ $item->quantity }}" class="form-control form-control-sm @error('quantity') is-invalid @enderror" aria-label="{{ __('Quantity') }}">
-                                <button class="btn btn-sm btn-light border" title="{{ __('Update quantity') }}"><i class="mdi mdi-check"></i></button>
-                            </form>
-
-                            <div>
-                                <div class="text-muted small">{{ __('Line total') }}</div>
-                                <div class="pos-money">EGP {{ number_format($lineTotal, 2) }}</div>
-                                @if($lineDiscount > 0)
-                                    <div class="text-muted small"><s>EGP {{ number_format($lineGrossTotal, 2) }}</s> · -EGP {{ number_format($lineDiscount, 2) }}</div>
-                                @endif
-                            </div>
-
-                            <form method="POST" action="{{ route('admin.pos.items.destroy', ['posCart' => $cart->id, 'posCartItem' => $item->id]) }}" class="pos-cart-line__remove" data-submit-loading>
-                                @csrf
-                                @method('DELETE')
-                                <button class="btn btn-sm btn-light border text-danger" title="{{ __('Remove item') }}"><i class="mdi mdi-delete-outline"></i></button>
-                            </form>
-
-                            @if($canDiscount || $lineDiscount > 0)
-                                <div class="pos-cart-line__discount">
-                                    <details class="pos-discount-panel" @if($lineDiscount > 0) open @endif>
-                                        <summary class="d-flex justify-content-between align-items-center gap-2">
-                                            <span><i class="mdi mdi-sale-outline me-1"></i>{{ __('Line discount') }}</span>
-                                            @if($lineDiscount > 0)
-                                                <span class="badge badge-soft-success">-EGP {{ number_format($lineDiscount, 2) }}</span>
-                                            @endif
-                                        </summary>
-                                        <div class="mt-3">
-                                            @if($canDiscount)
-                                                <form method="POST" action="{{ route('admin.pos.items.discount.update', ['posCart' => $cart->id, 'posCartItem' => $item->id]) }}" class="pos-discount-form" data-submit-loading>
-                                                    @csrf
-                                                    @method('PATCH')
-                                                    <div>
-                                                        <label class="form-label small fw-semibold" for="posLineDiscountType-{{ $item->id }}">{{ __('Discount type') }}</label>
-                                                        <select id="posLineDiscountType-{{ $item->id }}" name="discount_type" class="form-select form-select-sm" required aria-required="true">
-                                                            <option value="{{ \App\Services\Commerce\PosService::DISCOUNT_TYPE_FIXED }}" @selected($item->discount_type === \App\Services\Commerce\PosService::DISCOUNT_TYPE_FIXED)>{{ __('Fixed amount') }}</option>
-                                                            <option value="{{ \App\Services\Commerce\PosService::DISCOUNT_TYPE_PERCENT }}" @selected($item->discount_type === \App\Services\Commerce\PosService::DISCOUNT_TYPE_PERCENT)>{{ __('Percentage') }}</option>
-                                                        </select>
-                                                    </div>
-                                                    <div>
-                                                        <label class="form-label small fw-semibold" for="posLineDiscountValue-{{ $item->id }}">{{ __('Discount value') }}</label>
-                                                        <input id="posLineDiscountValue-{{ $item->id }}" name="discount_value" type="number" min="0.01" step="0.01" max="999999999.99" value="{{ (float) ($item->discount_value ?? 0) ?: '' }}" class="form-control form-control-sm" required aria-required="true">
-                                                    </div>
-                                                    <div>
-                                                        <label class="form-label small fw-semibold" for="posLineDiscountReason-{{ $item->id }}">{{ __('Discount reason') }}</label>
-                                                        <input id="posLineDiscountReason-{{ $item->id }}" name="discount_reason" type="text" maxlength="255" value="{{ $item->discount_reason }}" class="form-control form-control-sm" placeholder="{{ __('Required for audit') }}" required aria-required="true">
-                                                    </div>
-                                                    <button class="btn btn-sm btn-light border" data-loading-text="{{ __('Applying...') }}">{{ __('Apply discount') }}</button>
-                                                </form>
-                                            @endif
-
-                                            @if($lineDiscount > 0)
-                                                <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap mt-2">
-                                                    <div class="text-muted small">{{ $item->discount_reason }}</div>
-                                                    <form method="POST" action="{{ route('admin.pos.items.discount.destroy', ['posCart' => $cart->id, 'posCartItem' => $item->id]) }}" data-submit-loading>
-                                                        @csrf
-                                                        @method('DELETE')
-                                                        <button class="btn btn-sm btn-link text-danger p-0">{{ __('Remove discount') }}</button>
-                                                    </form>
-                                                </div>
-                                            @endif
-                                        </div>
-                                    </details>
-                                </div>
-                            @endif
-                        </div>
-                    @empty
-                        <div class="admin-empty-state py-5">
-                            <div class="admin-empty-icon"><i class="mdi mdi-cart-outline"></i></div>
-                            <h5>{{ __('POS cart is empty') }}</h5>
-                            <p class="text-muted mb-0">{{ __('Scan the first physical item to start this sale.') }}</p>
-                        </div>
-                    @endforelse
-                </div>
+            <div data-pos-sale-region>
+                @include('admin.pos._current_sale')
             </div>
 
 
@@ -378,80 +257,8 @@
 
                     </div>
 
-                    <div class="pos-total-row">
-                        <span class="text-muted">{{ __('Units') }}</span>
-                        <strong>{{ $summary['items_count'] }}</strong>
-                    </div>
-                    <div class="pos-total-row">
-                        <span class="text-muted">{{ __('Subtotal') }}</span>
-                        <strong>EGP {{ number_format($summary['subtotal'], 2) }}</strong>
-                    </div>
-                    @if($summary['line_discount_total'] > 0)
-                        <div class="pos-total-row">
-                            <span class="text-muted">{{ __('Line discounts') }}</span>
-                            <strong>-EGP {{ number_format($summary['line_discount_total'], 2) }}</strong>
-                        </div>
-                    @endif
-
-                    @if($canDiscount || $summary['order_discount_total'] > 0)
-                        <details class="pos-discount-panel my-2" @if($summary['order_discount_total'] > 0) open @endif>
-                            <summary class="d-flex justify-content-between align-items-center gap-2">
-                                <span><i class="mdi mdi-sale-outline me-1"></i>{{ __('Sale discount') }}</span>
-                                @if($summary['order_discount_total'] > 0)
-                                    <span class="badge badge-soft-success">-EGP {{ number_format($summary['order_discount_total'], 2) }}</span>
-                                @endif
-                            </summary>
-                            <div class="mt-3">
-                                @if($canDiscount)
-                                    <form method="POST" action="{{ route('admin.pos.discount.update', $cart) }}" class="d-grid gap-2" data-submit-loading>
-                                        @csrf
-                                        @method('PATCH')
-                                        <div class="row g-2">
-                                            <div class="col-sm-5">
-                                                <label class="form-label small fw-semibold" for="posSaleDiscountType">{{ __('Discount type') }}</label>
-                                                <select id="posSaleDiscountType" name="discount_type" class="form-select form-select-sm" required aria-required="true">
-                                                    <option value="{{ \App\Services\Commerce\PosService::DISCOUNT_TYPE_FIXED }}" @selected($cart->discount_type === \App\Services\Commerce\PosService::DISCOUNT_TYPE_FIXED)>{{ __('Fixed amount') }}</option>
-                                                    <option value="{{ \App\Services\Commerce\PosService::DISCOUNT_TYPE_PERCENT }}" @selected($cart->discount_type === \App\Services\Commerce\PosService::DISCOUNT_TYPE_PERCENT)>{{ __('Percentage') }}</option>
-                                                </select>
-                                            </div>
-                                            <div class="col-sm-7">
-                                                <label class="form-label small fw-semibold" for="posSaleDiscountValue">{{ __('Discount value') }}</label>
-                                                <input id="posSaleDiscountValue" name="discount_value" type="number" min="0.01" step="0.01" max="999999999.99" value="{{ (float) ($cart->discount_value ?? 0) ?: '' }}" class="form-control form-control-sm" required aria-required="true">
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <label class="form-label small fw-semibold" for="posSaleDiscountReason">{{ __('Discount reason') }}</label>
-                                            <input id="posSaleDiscountReason" name="discount_reason" type="text" maxlength="255" value="{{ $cart->discount_reason }}" class="form-control form-control-sm" placeholder="{{ __('Required for audit') }}" required aria-required="true">
-                                        </div>
-                                        <div class="small text-muted">{{ __('Fixed discounts are amounts in EGP; percentage discounts are calculated from current locked prices.') }}</div>
-                                        <button class="btn btn-sm btn-light border" data-loading-text="{{ __('Applying...') }}">{{ __('Apply discount') }}</button>
-                                    </form>
-                                @endif
-
-                                @if($summary['order_discount_total'] > 0)
-                                    <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap mt-2">
-                                        <div class="text-muted small">{{ $cart->discount_reason }}</div>
-                                        <form method="POST" action="{{ route('admin.pos.discount.destroy', $cart) }}" data-submit-loading>
-                                            @csrf
-                                            @method('DELETE')
-                                            <button class="btn btn-sm btn-link text-danger p-0">{{ __('Remove discount') }}</button>
-                                        </form>
-                                    </div>
-                                @endif
-                                <div class="small text-muted mt-2">{{ __('The discount reason is kept in the admin audit trail and is not printed on the customer receipt.') }}</div>
-                            </div>
-                        </details>
-                    @endif
-
-                    @if($summary['discount_total'] > 0)
-                        <div class="pos-total-row">
-                            <span class="text-muted">{{ __('Discount total') }}</span>
-                            <strong>-EGP {{ number_format($summary['discount_total'], 2) }}</strong>
-                        </div>
-                    @endif
-                    <div class="pos-total-row pos-total-row--grand">
-                        <span>{{ __('Total') }}</span>
-                        <strong>EGP {{ number_format($summary['grand_total'], 2) }}</strong>
+                    <div data-pos-totals-region>
+                        @include('admin.pos._totals')
                     </div>
 
                     @error('discount_type')<div class="text-danger small mt-2">{{ $message }}</div>@enderror
@@ -505,7 +312,7 @@
                         </div>
 
                         <div class="pos-action-dock">
-                        <button class="btn btn-primary w-100 btn-lg btn-text-icon" @disabled($cart->items->isEmpty()) data-loading-text="{{ __('Completing sale...') }}">
+                        <button class="btn btn-primary w-100 btn-lg btn-text-icon" data-pos-complete @disabled($cart->items->isEmpty()) data-loading-text="{{ __('Completing sale...') }}">
                             <i class="mdi mdi-cash-register"></i><span>{{ __('Complete sale') }}</span>
                         </button>
                         </div>
@@ -607,22 +414,14 @@ document.addEventListener('DOMContentLoaded', function () {
     const paymentMethod = document.getElementById('posPaymentMethod');
     const cashWrap = document.getElementById('posCashReceivedWrap');
     const cashInput = document.getElementById('posCashReceived');
-    const holdForm = document.getElementById('posHoldForm');
-    const holdCustomerName = document.getElementById('posHoldCustomerName');
-    const holdNotes = document.getElementById('posHoldNotes');
     const customerName = document.getElementById('posCustomerName');
     const notes = document.getElementById('posNotes');
 
-    if (holdForm) {
-        holdForm.addEventListener('submit', function () {
-            if (holdCustomerName) {
-                holdCustomerName.value = customerName ? customerName.value : '';
-            }
-            if (holdNotes) {
-                holdNotes.value = notes ? notes.value : '';
-            }
-        });
-    }
+    document.querySelector('[data-pos-workspace]')?.addEventListener('submit', function(event) {
+        if (event.target.id !== 'posHoldForm') return;
+        event.target.querySelector('[name="customer_name"]').value = customerName ? customerName.value : '';
+        event.target.querySelector('[name="notes"]').value = notes ? notes.value : '';
+    });
 
     const syncPaymentFields = function () {
         const isCash = paymentMethod && paymentMethod.value === @json($cashPaymentMethod);
@@ -659,6 +458,8 @@ document.addEventListener('DOMContentLoaded', function () {
         barcodeInput.select();
     }
 
+    @include('admin.pos._live_interactions')
+
     const csrfToken = @json(csrf_token());
     const addProductUrlTemplate = @json(route('admin.pos.catalog.add', ['posCart' => $cart->id, 'product' => '__PRODUCT__']));
     const attachCustomerUrlTemplate = @json(route('admin.pos.customer.attach', ['posCart' => $cart->id, 'user' => '__CUSTOMER__']));
@@ -679,6 +480,13 @@ document.addEventListener('DOMContentLoaded', function () {
             form.action = kind === 'product' ? addProductUrlTemplate.replace('__PRODUCT__', item.product_id) : attachCustomerUrlTemplate.replace('__CUSTOMER__', item.id);
             form.innerHTML = '<input type="hidden" name="_token" value="'+escapeHtml(csrfToken)+'">';
             if (kind === 'product' && item.variant_id) form.innerHTML += '<input type="hidden" name="variant_id" value="'+Number(item.variant_id)+'">';
+            if (kind === 'product' && posLive) {
+                posLive.enqueueForm(form);
+                input.value = '';
+                submitting = false;
+                return;
+            }
+            if (posLive && posLive.isBlocked()) { posLive.warnPending(); submitting = false; return; }
             document.body.appendChild(form); form.submit();
         };
         const render = items => {
