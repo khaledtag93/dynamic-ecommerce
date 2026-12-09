@@ -11,7 +11,7 @@
 <div class="admin-page-shell" data-live-list>
 <details class="admin-task-overview" @if(!$filters['order_id'] && !$filters['purchase_id']) open @endif>
     <summary>{{ __('Overview') }} · {{ __('Low stock') }}: {{ $lowStockItems->count() }} · {{ __('Expiry attention') }}: {{ $expiryRiskItems->count() }}</summary>
-    <div class="admin-task-overview__content">
+    <div class="admin-task-overview-content">
 <div class="row g-3 mb-4">
     <div class="col-md-6 col-xl-3">
         <x-admin.stat-card
