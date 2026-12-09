@@ -6337,5 +6337,11 @@
     "Not qualified": "غير مؤهل",
     "Remaining amount for free shipping": "المبلغ المتبقي للشحن المجاني",
     "Shipping amount": "تكلفة الشحن",
-    "Supplier payments due": "مدفوعات الموردين المستحقة"
+    "Supplier payments due": "مدفوعات الموردين المستحقة",
+    "Awaiting purchase receipt": "بانتظار استلام المشتريات",
+    "Prepare purchase": "تجهيز أمر شراء",
+    "Replenishment context": "بيانات إعادة التوريد",
+    "Incoming quantities are not available for sale. Review existing purchase orders before choosing a new quantity and cost.": "الكميات المنتظر استلامها غير متاحة للبيع. راجع أوامر الشراء الحالية قبل تحديد الكمية والتكلفة الجديدة.",
+    "Showing up to 12 items that need replenishment attention.": "عرض حتى 12 صنفًا يحتاج إلى متابعة إعادة التوريد.",
+    "Showing up to 12 expired or expiring items within 30 days.": "عرض حتى 12 صنفًا منتهي الصلاحية أو تنتهي صلاحيته خلال 30 يومًا."
 }

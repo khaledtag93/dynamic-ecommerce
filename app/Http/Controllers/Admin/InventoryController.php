@@ -59,6 +59,11 @@ class InventoryController extends Controller
         }
 
         $lowStockItems = $this->inventoryAvailabilityService->lowStockItems(12);
+        $incoming = $this->inventoryAvailabilityService->incomingPurchaseQuantities($lowStockItems->pluck('product.id')->filter());
+        $lowStockItems = $lowStockItems->map(function (array $item) use ($incoming) {
+            $key = ((int) $item['product']->id).':'.((int) ($item['variant']?->id ?? 0));
+            return $item + ['incoming' => (int) $incoming->get($key, 0)];
+        });
         $expiryRiskItems = $this->inventoryAvailabilityService->expiryRiskItems(30, 12);
 
         $movementTypes = InventoryMovement::query()

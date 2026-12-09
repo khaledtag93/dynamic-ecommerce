@@ -119,6 +119,31 @@ class InventoryAvailabilityService
         return $products;
     }
 
+    /**
+     * Open purchase quantities are planning context, never sellable stock.
+     * PurchaseService owns the receipt counters and lifecycle.
+     */
+    public function incomingPurchaseQuantities(Collection $productIds): Collection
+    {
+        if ($productIds->isEmpty()) {
+            return collect();
+        }
+
+        return \App\Models\PurchaseItem::query()
+            ->whereIn('product_id', $productIds->unique()->values())
+            ->whereHas('purchase', fn ($query) => $query->whereIn('status', [
+                \App\Models\Purchase::STATUS_ORDERED,
+                \App\Models\Purchase::STATUS_PARTIALLY_RECEIVED,
+            ]))
+            ->whereColumn('quantity', '>', 'received_quantity')
+            ->selectRaw('product_id, product_variant_id, SUM(quantity - received_quantity) AS incoming_quantity')
+            ->groupBy('product_id', 'product_variant_id')
+            ->get()
+            ->mapWithKeys(fn ($row) => [
+                ((int) $row->product_id).':'.((int) ($row->product_variant_id ?? 0)) => (int) $row->incoming_quantity,
+            ]);
+    }
+
     public function lowStockItems(int $limit = 12): Collection
     {
         $today = today()->toDateString();

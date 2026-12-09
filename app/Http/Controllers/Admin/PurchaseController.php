@@ -108,9 +108,32 @@ class PurchaseController extends Controller
         return view('admin.purchases.index', compact('purchases', 'filters', 'stats', 'queueStats', 'suppliers', 'canManageSupplierSettlement'));
     }
 
-    public function create()
+    public function create(Request $request)
     {
+        $input = $request->validate([
+            'replenish_product' => ['nullable', 'integer', 'min:1'],
+            'replenish_variant' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $replenishment = null;
+        if (isset($input['replenish_product'])) {
+            $product = Product::query()->findOrFail($input['replenish_product']);
+            $variant = isset($input['replenish_variant'])
+                ? $product->variants()->whereKey($input['replenish_variant'])->firstOrFail()
+                : null;
+            abort_unless((bool) $product->has_variants === ($variant !== null), 404);
+            $availability = app(\App\Services\Commerce\InventoryAvailabilityService::class);
+            $key = $product->id.':'.($variant?->id ?? 0);
+            $replenishment = [
+                'product' => $product,
+                'variant' => $variant,
+                'sellable' => $availability->sellableQuantity($product, $variant),
+                'incoming' => (int) $availability->incomingPurchaseQuantities(collect([$product->id]))->get($key, 0),
+            ];
+        } elseif (isset($input['replenish_variant'])) {
+            abort(404);
+        }
         return view('admin.purchases.create', [
+            'replenishment' => $replenishment,
             'suppliers' => Supplier::where('is_active', true)->orderBy('name')->get(),
             'products' => Product::with('variants')->orderBy('name')->get(),
         ]);

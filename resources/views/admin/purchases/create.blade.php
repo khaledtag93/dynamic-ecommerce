@@ -20,6 +20,18 @@
         </div>
     @endif
 
+    @if($replenishment)
+        <section class="admin-card mb-3" data-replenishment-context>
+            <div class="admin-card-body">
+                <h4>{{ __('Replenishment context') }}</h4>
+                <div class="fw-semibold">{{ $replenishment['product']->name }} @if($replenishment['variant']) · {{ $replenishment['variant']->sku }} @endif</div>
+                <div>{{ __('Sellable stock') }}: {{ $replenishment['sellable'] }}</div>
+                <div>{{ __('Awaiting purchase receipt') }}: {{ $replenishment['incoming'] }}</div>
+                <p class="small text-muted mb-0">{{ __('Incoming quantities are not available for sale. Review existing purchase orders before choosing a new quantity and cost.') }}</p>
+            </div>
+        </section>
+    @endif
+
     <div class="admin-card">
         <div class="admin-card-body border-bottom">
             <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
@@ -150,9 +162,9 @@
 
         $purchaseOldItems = old('items', [
             [
-                'product_id' => '',
-                'product_variant_id' => '',
-                'quantity' => 1,
+                'product_id' => $replenishment['product']->id ?? '',
+                'product_variant_id' => $replenishment['variant']->id ?? '',
+                'quantity' => $replenishment ? '' : 1,
                 'unit_cost' => '',
                 'expiration_date' => '',
             ],

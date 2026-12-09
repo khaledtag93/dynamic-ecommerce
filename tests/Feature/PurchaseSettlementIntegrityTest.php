@@ -32,6 +32,35 @@ class PurchaseSettlementIntegrityTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_replenishment_context_uses_remaining_open_purchase_quantity_and_preserves_stock(): void
+    {
+        $admin = $this->createSuperAdmin();
+        $product = $this->product();
+        $product->forceFill(['reorder_point'=>5])->save();
+        $purchase = $this->purchase();
+        $line = $this->item($purchase, $product, 5, 10);
+        app(PurchaseService::class)->receivePartial($purchase, [$line->id=>2], (string) Str::uuid());
+        $cancelled = $this->purchase();
+        $this->item($cancelled, $product, 20, 10);
+        $cancelled->update(['status'=>Purchase::STATUS_CANCELLED]);
+        $stock = $product->fresh()->quantity;
+        $before = Purchase::count();
+        $url = route('admin.purchases.create', ['replenish_product'=>$product->id]);
+        $this->actingAs($admin)->withSession(['locale'=>'en'])
+            ->get(route('admin.inventory.index'))->assertOk()
+            ->assertSee('data-replenish-product="'.$product->id.'"', false)
+            ->assertSee('Awaiting purchase receipt')->assertSee($product->name)
+            ->assertSee('Awaiting purchase receipt: 3');
+        $this->get($url)->assertOk()->assertSee('data-replenishment-context', false)
+            ->assertViewHas('replenishment', fn ($context) => $context['product']->id === $product->id
+                && $context['sellable'] === 2 && $context['incoming'] === 3);
+        $this->get(route('admin.purchases.create', ['replenish_product'=>$product->id,'replenish_variant'=>999999]))->assertNotFound();
+        $this->assertSame($before, Purchase::count());
+        $this->assertSame($stock, $product->fresh()->quantity);
+        $this->assertDatabaseCount('purchase_settlements', 0);
+        $this->actingAs($this->staffWithRole('cashier'))->get($url)->assertForbidden();
+    }
+
     public function test_supplier_payment_work_queue_matches_current_ledger_and_excludes_voided_payments(): void
     {
         $admin = $this->createSuperAdmin();

@@ -25,7 +25,7 @@
             :value="$lowStockItems->count()"
             icon="mdi-alert-outline"
             tone="warning"
-            :help="__('Products that need replenishment attention.')"
+            :help="__('Showing up to 12 items that need replenishment attention.')"
             class="h-100"
         />
     </div>
@@ -35,7 +35,7 @@
             :value="$expiryRiskItems->count()"
             icon="mdi-calendar-clock-outline"
             tone="warning"
-            :help="__('Expired or expiring within the next 30 days.')"
+            :help="__('Showing up to 12 expired or expiring items within 30 days.')"
             class="h-100"
         />
     </div>
@@ -77,6 +77,8 @@
                             <div class="fw-bold">{{ $item['stock'] }}</div>
                             <div class="text-muted small">{{ __('available') }}</div>
                             <div class="text-muted small">{{ __('Reorder point') }}: {{ $item['threshold'] }}</div>
+                            <div class="small" data-incoming-purchase-quantity>{{ __('Awaiting purchase receipt') }}: {{ $item['incoming'] }}</div>
+                            <a class="btn btn-sm btn-light border mt-2" data-replenish-product="{{ $product->id }}" href="{{ route('admin.purchases.create', array_filter(['replenish_product'=>$product->id,'replenish_variant'=>$variant?->id])) }}">{{ __('Prepare purchase') }}</a>
                         </div>
                     </div>
                 @empty
