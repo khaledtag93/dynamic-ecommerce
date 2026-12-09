@@ -10,7 +10,7 @@
             <div class="lc-card lc-order-card">
                 <div class="row g-3 align-items-center">
                     <div class="col-xl-4 col-lg-5">
-                        <div class="fw-bold fs-4 mb-1">{{ $order->order_number }}</div>
+                        <div class="fw-bold fs-4 mb-1 text-break"><bdi dir="ltr">{{ $order->order_number }}</bdi></div>
                         <div class="text-muted small mb-2">{{ __('Placed') }} {{ optional($order->placed_at)->format('d M Y, h:i A') ?: $order->created_at->format('d M Y, h:i A') }}</div>
                         <div class="d-flex flex-wrap gap-2">
                             <span class="lc-status-badge {{ $order->status === $order::STATUS_COMPLETED ? 'lc-badge-success' : ($order->status === $order::STATUS_CANCELLED ? 'lc-badge-danger' : 'lc-badge-processing') }}">{{ $order->status_label }}</span>
@@ -19,7 +19,7 @@
                             @if($order->sales_channel === $order::SALES_CHANNEL_POS)<span class="lc-status-badge lc-badge-processing">{{ __('In-store') }}</span>@endif
                         </div>
                     </div>
-                    <div class="col-xl-2 col-lg-2 col-sm-4 col-6"><div class="small text-muted text-uppercase fw-bold mb-1">{{ __('Items') }}</div><div class="fw-bold fs-5">{{ $order->items_count }}</div></div>
+                    <div class="col-xl-2 col-lg-2 col-sm-4 col-6"><div class="small text-muted text-uppercase fw-bold mb-1">{{ __('Items') }}</div><div class="fw-bold fs-5">{{ $order->items_count }}</div><div class="small text-muted mt-2">{{ __('Grand total') }}</div><div class="fw-semibold" data-order-list-total><bdi dir="ltr">{{ $order->display_currency }} {{ number_format($order->grand_total, 2) }}</bdi></div></div>
                     <div class="col-xl-2 col-lg-2 col-sm-4 col-6"><div class="small text-muted text-uppercase fw-bold mb-1">{{ __('Payment method') }}</div><div class="fw-semibold">{{ $order->payment_method_label }}</div></div>
                     <div class="col-xl-2 col-lg-2 col-sm-4 col-6"><div class="small text-muted text-uppercase fw-bold mb-1">{{ __('Delivery') }}</div><div class="fw-semibold">{{ $order->delivery_method_label }}</div></div>
                     <div class="col-xl-2 col-lg-1 col-sm-12 text-lg-end"><a href="{{ route('orders.show', $order) }}" class="btn lc-btn-primary btn-sm">{{ __('View details') }}</a></div>
