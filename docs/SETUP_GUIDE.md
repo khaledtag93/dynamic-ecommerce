@@ -1,7 +1,7 @@
 # Setup Guide
 
 ## Active development workflow
-This project keeps the real `.env` file inside active development ZIP deliveries so the project can open immediately without repeated environment recreation.
+Keep real `.env` files only in their authorized local/server locations. Never include them in a distribution ZIP, shared development archive, or repository.
 
 ## Windows
 Run:
@@ -30,5 +30,18 @@ bash scripts/dev-setup.sh
 3. Run the setup script again
 
 ## Release packaging rule
-Keep `.env` during active development.
-Only switch to `.env.example` when preparing a public/release-safe package.
+Distribute only a reviewed release package without real `.env` files or customer data. `.env.example` is a development example, not a production configuration.
+
+## Isolated clean merchant foundation (candidate; not a production installer)
+
+The default DatabaseSeeder is a **development demo**: it creates Tag Marketplace copy and sample catalog data. Do not use it for a merchant installation.
+
+On an exclusive, empty, already migrated local MySQL database named `flowra_install_<identifier>` (or the isolated test database `dynamic_test` under APP_ENV=testing), the explicit clean-foundation path is:
+
+```bash
+php artisan db:seed --class=MerchantFoundationSeeder
+```
+
+The seeder refuses other environments/hosts/database names, existing settings or commerce data, and non-pristine shipping method configuration. It inserts a neutral bilingual identity and an original neutral mark, keeps catalog/customer/order data empty, starts payment and shipping choices disabled and disables configured external notification channels. These are initial settings in the existing editors, not module exclusions or proof that every outbound runtime path is blocked. No credentials or users/roles are created by the seeder. Configure actual merchant identity, content, catalog, delivery, payment, communication and authorized accounts separately before any access is opened. Do not run it on QAS, PRD or an existing store. Do not use the demo seeder after this path.
+
+This candidate is not a distributable package or permission to install for a merchant. Licensing, protected installation/runtime configuration, account provisioning, provider isolation, fiscal fit, full clean install and sanitized upgrade, recovery, release lineage and owner approval remain separate gates.
