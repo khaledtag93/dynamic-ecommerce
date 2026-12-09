@@ -3,7 +3,7 @@
 @section('title', __('Account statement') . ' | ' . $user->name)
 
 @section('content')
-<div class="admin-page-shell">
+<div class="admin-page-shell customer-statement-workspace">
     <x-admin.page-header
         :kicker="__('Customer account')"
         :title="__('Account statement')"
@@ -13,6 +13,19 @@
         <a href="{{ route('admin.customers.statement.export', array_merge(['user' => $user], $filters)) }}" class="btn btn-outline-primary btn-text-icon"><i class="mdi mdi-file-delimited-outline"></i><span>{{ __('Export CSV') }}</span></a>
         <a href="{{ route('admin.customers.show', $user) }}" class="btn btn-light border">{{ __('Back to customer') }}</a>
     </x-admin.page-header>
+
+    <div class="admin-card" data-statement-context>
+        <div class="admin-card-body d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="min-w-0">
+                <div class="admin-inline-label">{{ __('Customer') }} <bdi>#{{ $user->id }}</bdi></div>
+                <div class="fw-bold text-break">{{ $user->name }}</div>
+            </div>
+            <div>
+                <div class="admin-inline-label">{{ __('Period') }}</div>
+                <bdi dir="ltr">{{ $statement['from']->format('Y-m-d') }} – {{ $statement['to']->format('Y-m-d') }}</bdi>
+            </div>
+        </div>
+    </div>
 
     <div class="alert alert-info border-0 rounded-4">
         <div class="fw-semibold">{{ __('This is a commercial activity statement, not an accounting ledger.') }}</div>
@@ -57,6 +70,9 @@
         </div>
     </div>
 
+    <details class="admin-task-overview" data-statement-overview>
+        <summary>{{ __('Overview') }} · {{ __('All movements') }}: {{ number_format($statement['matching_count']) }}</summary>
+        <div class="admin-task-overview-content">
     <div class="row g-3 mb-4">
         @foreach([
             ['label' => __('Orders'), 'value' => $statement['counts']['orders'], 'icon' => 'mdi-cart-outline'],
@@ -93,43 +109,46 @@
         </div>
     @endif
 
+        </div>
+    </details>
+
     <div class="admin-card">
         <div class="table-responsive admin-table-wrap">
-            <table class="table admin-table align-middle mb-0">
-                <thead>
-                    <tr>
-                        <th>{{ __('Date') }}</th>
-                        <th>{{ __('Type') }}</th>
-                        <th>{{ __('Reference') }}</th>
-                        <th>{{ __('Status') }}</th>
-                        <th>{{ __('Details') }}</th>
-                        <th class="text-end">{{ __('Amount') }}</th>
+            <table class="table admin-table align-middle mb-0 statement-record-table" role="table" aria-label="{{ __('All movements') }}">
+                <thead role="rowgroup">
+                    <tr role="row">
+                        <th role="columnheader" scope="col">{{ __('Date') }}</th>
+                        <th role="columnheader" scope="col">{{ __('Type') }}</th>
+                        <th role="columnheader" scope="col">{{ __('Reference') }}</th>
+                        <th role="columnheader" scope="col">{{ __('Status') }}</th>
+                        <th role="columnheader" scope="col">{{ __('Details') }}</th>
+                        <th class="text-end" role="columnheader" scope="col">{{ __('Amount') }}</th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                     @forelse($statement['movements'] as $movement)
-                        <tr>
-                            <td><div>{{ $movement['occurred_at']->format('d M Y') }}</div><div class="text-muted small">{{ $movement['occurred_at']->format('H:i') }}</div></td>
-                            <td>{{ $movement['type_label'] }}</td>
-                            <td>
+                        <tr role="row">
+                            <td role="cell"><span class="statement-field-label" aria-hidden="true">{{ __('Date') }}</span><div>{{ $movement['occurred_at']->format('d M Y') }}</div><div class="text-muted small">{{ $movement['occurred_at']->format('H:i') }}</div></td>
+                            <td role="cell"><span class="statement-field-label" aria-hidden="true">{{ __('Type') }}</span>{{ $movement['type_label'] }}</td>
+                            <td role="cell"><span class="statement-field-label" aria-hidden="true">{{ __('Reference') }}</span>
                                 @if($movement['url'] && auth()->user()?->hasPermission($movement['type'] === 'payment' ? 'payments.view' : 'orders.view'))
                                     <a href="{{ $movement['url'] }}" class="fw-semibold">{{ $movement['reference'] }}</a>
                                 @else
                                     <span class="fw-semibold">{{ $movement['reference'] }}</span>
                                 @endif
                             </td>
-                            <td>{{ $movement['status_label'] }}</td>
-                            <td class="text-muted small">{{ $movement['details'] }}</td>
-                            <td class="text-end fw-semibold">
+                            <td role="cell"><span class="statement-field-label" aria-hidden="true">{{ __('Status') }}</span>{{ $movement['status_label'] }}</td>
+                            <td class="text-muted small" role="cell"><span class="statement-field-label" aria-hidden="true">{{ __('Details') }}</span>{{ $movement['details'] }}</td>
+                            <td class="text-end fw-semibold" role="cell"><span class="statement-field-label" aria-hidden="true">{{ __('Amount') }}</span>
                                 @if($movement['amount'] !== null)
-                                    {{ $movement['currency'] }} {{ number_format($movement['amount'], 2) }}
+                                    <bdi dir="ltr">{{ $movement['currency'] }} {{ number_format($movement['amount'], 2) }}</bdi>
                                 @else
                                     —
                                 @endif
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="text-center text-muted py-5">{{ __('No customer movements match this period and filter.') }}</td></tr>
+                        <tr role="row"><td colspan="6" role="cell" class="text-center text-muted py-5">{{ __('No customer movements match this period and filter.') }}</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -150,3 +169,24 @@
     @endif
 </div>
 @endsection
+
+@push('styles')
+<style>
+.customer-statement-workspace { grid-template-columns:minmax(0,1fr); }
+.customer-statement-workspace > *, .customer-statement-workspace .table-responsive { min-width:0; max-width:100%; }
+.customer-statement-workspace .statement-record-table { min-width:0; width:100%; }
+.statement-record-table td { overflow-wrap:anywhere; }
+.statement-field-label { display:none; }
+@media(max-width:767.98px) {
+    .customer-statement-workspace .table-responsive { margin-inline:0; border:0; box-shadow:none; background:transparent; }
+    .customer-statement-workspace .statement-record-table, .statement-record-table tbody { display:block; width:100%; min-width:0; }
+    .statement-record-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+    .statement-record-table tbody tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem; padding:.8rem; margin-block-end:.65rem; border:1px solid var(--admin-border); border-radius:.85rem; background:var(--admin-surface); }
+    .statement-record-table tbody td { display:block; min-width:0; padding:0; white-space:normal; border:0; overflow-wrap:anywhere; text-align:start!important; }
+    .statement-record-table tbody td:nth-child(3), .statement-record-table tbody td:nth-child(5), .statement-record-table tbody td[colspan] { grid-column:1/-1; }
+    .statement-field-label { display:block; color:var(--admin-muted); font-size:.78rem; font-weight:700; margin-bottom:.2rem; }
+    .statement-record-table td a { display:inline-flex; align-items:center; min-height:44px; max-width:100%; }
+    .customer-statement-workspace .admin-task-overview-content .d-flex { flex-wrap:wrap; }
+}
+</style>
+@endpush
