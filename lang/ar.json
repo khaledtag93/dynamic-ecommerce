@@ -6454,5 +6454,7 @@
     "Estimated delivery": "موعد التسليم المتوقع",
     "All orders": "كل الطلبات",
     "Sellable stock": "المخزون المتاح للبيع",
-    "The leave request changed. Refresh and review it again.": "تغيّر طلب الإجازة. حدّث الصفحة وراجعه مرة أخرى."
+    "The leave request changed. Refresh and review it again.": "تغيّر طلب الإجازة. حدّث الصفحة وراجعه مرة أخرى.",
+    "Apply template": "تطبيق القالب",
+    "Apply this template? It replaces the draft and sets its visibility.": "هل تريد تطبيق هذا القالب؟ سيستبدل المسودة ويحدد نطاق ظهورها."
 }
