@@ -107,6 +107,74 @@ class AdminInventoryLiveListTest extends TestCase
             ->assertSee('data-live-results', false);
     }
 
+    public function test_merchant_can_trace_received_purchase_and_pos_sale_to_exact_stock_records(): void
+    {
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        \Illuminate\Support\Facades\Notification::fake();
+        $owner = $this->createSuperAdmin();
+        $product = $this->product('Trace simple item');
+        $product->forceFill(['sku' => 'TRACE-SIMPLE-773', 'barcode' => '6224000000773', 'quantity' => 0, 'stock_status' => 'out_of_stock'])->save();
+        $customer = User::factory()->create(['role_as' => 0]);
+        $this->actingAs($owner)->withSession(['locale' => 'en']);
+        $this->post(route('admin.suppliers.store'), ['name' => 'Trace supplier', 'is_active' => 1])->assertSessionHas('success');
+        $supplier = \App\Models\Supplier::query()->sole();
+        $this->post(route('admin.purchases.store'), ['supplier_id' => $supplier->id, 'items' => [[
+            'product_id' => $product->id, 'quantity' => 5, 'unit_cost' => '8.00',
+        ]]])->assertSessionHas('success');
+        $purchase = \App\Models\Purchase::query()->sole();
+        $this->post(route('admin.purchases.receive', $purchase))->assertSessionHas('success');
+        $this->assertSame(5, (int) $product->fresh()->quantity);
+        $cart = app(\App\Services\Commerce\PosService::class)->cartFor($owner);
+        $this->post(route('admin.pos.customer.attach', ['posCart' => $cart->id, 'user' => $customer->id]))->assertSessionHas('success');
+        $this->post(route('admin.pos.scan', $cart), ['barcode' => $product->barcode])->assertSessionHas('success');
+        $this->post(route('admin.pos.checkout', $cart), ['payment_method' => \App\Models\Order::PAYMENT_METHOD_POS_CARD])->assertSessionHas('success');
+        $order = \App\Models\Order::query()->sole();
+        $this->assertSame(4, (int) $product->fresh()->quantity);
+        $this->assertSame((int) $customer->id, (int) $order->user_id);
+        $this->assertSame('20.00', $order->payments()->sole()->amount);
+        $this->assertSame(5, (int) InventoryMovement::where('purchase_id', $purchase->id)->sum('quantity_change'));
+        $this->assertSame(-1, (int) InventoryMovement::where('order_id', $order->id)->sum('quantity_change'));
+        $before = InventoryMovement::query()->count();
+        $orderScope = route('admin.inventory.index', ['order_id' => $order->id]);
+        $purchaseScope = route('admin.inventory.index', ['purchase_id' => $purchase->id]);
+        $this->get(route('admin.purchases.show', $purchase))->assertOk()->assertSee('data-purchase-stock-history', false)->assertSee($purchaseScope);
+        $this->get(route('admin.orders.show', $order))->assertOk()->assertSee('data-order-stock-history', false)->assertSee($orderScope);
+        $this->get(route('admin.pos.sales.show', $order))->assertOk()->assertSee('data-pos-stock-history', false)->assertSee($orderScope);
+        $this->get($orderScope)->assertOk()->assertSee('data-inventory-order-scope', false)
+            ->assertSee('data-movement-order-link', false)->assertDontSee('data-movement-purchase-link', false)
+            ->assertSee('TRACE-SIMPLE-773');
+        $this->get($purchaseScope)->assertOk()->assertSee('data-inventory-purchase-scope', false)
+            ->assertSee('data-movement-purchase-link', false)->assertDontSee('data-movement-order-link', false);
+        $this->withHeader('X-Live-List', '1')->get(route('admin.inventory.index', ['purchase_id' => $purchase->id, 'search' => $purchase->reference]))
+            ->assertOk()->assertSee('data-movement-purchase-link', false)->assertDontSee('data-movement-order-link', false);
+        $this->get(route('admin.inventory.index', ['order_id' => $order->id, 'search' => 'TRACE-SIMPLE-773']))
+            ->assertOk()->assertSee('data-movement-order-link', false)->assertDontSee('data-movement-purchase-link', false);
+        $this->get(route('admin.orders.index', ['customer_id' => $customer->id]))->assertOk()
+            ->assertSee('data-customer-order-scope', false)->assertSee($order->order_number);
+        $this->get(route('admin.orders.index'))->assertOk()->assertDontSee('data-customer-order-scope', false);
+        $this->withHeader('X-Live-List', '0')->get(route('admin.customers.statement', $customer))->assertOk()->assertSee($order->order_number);
+
+        $role = Role::create(['name' => 'Synthetic inventory reader', 'slug' => 'synthetic-inventory-reader', 'is_system' => false]);
+        $role->permissions()->sync([\App\Models\Permission::where('slug', 'inventory.manage')->firstOrFail()->id]);
+        $reader = User::factory()->create(['role_as' => 1]);
+        $reader->roles()->attach($role);
+        $this->actingAs($reader)->get($orderScope)->assertOk()->assertDontSee('data-movement-order-link', false);
+        $this->get(route('admin.orders.show', $order))->assertForbidden();
+
+        $cashier = User::factory()->create(['role_as' => 1]);
+        $cashier->roles()->attach(Role::where('slug', 'cashier')->firstOrFail());
+        $this->actingAs($cashier)->get($orderScope)->assertForbidden();
+        $finance = User::factory()->create(['role_as' => 1]);
+        $finance->roles()->attach(Role::where('slug', 'finance_manager')->firstOrFail());
+        $this->actingAs($finance)->get(route('admin.purchases.show', $purchase))->assertOk()->assertDontSee('data-purchase-stock-history', false);
+        $this->get($purchaseScope)->assertForbidden();
+        $this->assertDatabaseCount('inventory_movements', $before);
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertSame(4, (int) $product->fresh()->quantity);
+        \Illuminate\Support\Facades\Http::assertNothingSent();
+    }
+
     private function product(string $name): Product
     {
         $token = Str::lower(Str::random(8));
