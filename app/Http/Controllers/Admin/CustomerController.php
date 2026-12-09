@@ -36,7 +36,7 @@ class CustomerController extends Controller
         $value = (string) $request->string('value');
         $valueCurrency = strtoupper(mb_substr(trim((string) $request->string('value_currency')), 0, 3));
         $perPage = max(12, min(100, (int) $request->integer('per_page', 12)));
-        $currencyExpression = "UPPER(COALESCE(NULLIF(currency, ''), 'EGP'))";
+        $currencyExpression = "UPPER(COALESCE(NULLIF(TRIM(currency), ''), 'EGP'))";
 
         $valueCurrencies = Order::query()
             ->commerciallyRealized()
@@ -81,7 +81,7 @@ class CustomerController extends Controller
                         ->whereRaw($currencyExpression.' = ?', [$valueCurrency])], 'grand_total')
                     ->withSum(['orders as ranked_orders_sum_commercial_refund_total' => fn ($orders) => $orders
                         ->commerciallyRealized()
-                        ->whereRaw($currencyExpression.' = ?', [$valueCurrency])], 'commercial_refund_total')
+                        ->whereRaw($currencyExpression.' = ?', [$valueCurrency])], DB::raw('COALESCE(commercial_refund_total, refund_total)'))
                     ->orderByRaw('(COALESCE(ranked_orders_sum_grand_total, 0) - COALESCE(ranked_orders_sum_commercial_refund_total, 0)) DESC');
             })
             ->when($value === 'high_value' && $valueCurrency === '', fn ($query) => $query
@@ -179,7 +179,7 @@ class CustomerController extends Controller
         }
 
         $realizedOrders = $user->orders()->commerciallyRealized();
-        $currencyExpression = "UPPER(COALESCE(NULLIF(currency, ''), 'EGP'))";
+        $currencyExpression = "UPPER(COALESCE(NULLIF(TRIM(currency), ''), 'EGP'))";
         $spendByCurrency = (clone $realizedOrders)
             ->selectRaw($currencyExpression.' as currency')
             ->selectRaw('COUNT(*) as orders_count, SUM(grand_total) as gross_total, SUM(refund_total) as refund_total, SUM(COALESCE(commercial_refund_total, refund_total)) as commercial_refund_total')

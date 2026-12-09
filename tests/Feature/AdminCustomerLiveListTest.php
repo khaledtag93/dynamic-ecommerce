@@ -268,6 +268,27 @@ class AdminCustomerLiveListTest extends TestCase
             ->assertSee($newer->placed_at->format('d M Y'));
     }
 
+    public function test_customer_rank_uses_same_legacy_refund_fallback_as_displayed_spend(): void
+    {
+        $owner = $this->createSuperAdmin();
+        $netLeader = User::factory()->create(['role_as'=>0,'email'=>'net-leader@example.test']);
+        $legacy = User::factory()->create(['role_as'=>0,'email'=>'legacy-refund@example.test']);
+        $this->orderFor($netLeader,'QA-NET-LEADER',80);
+        $order = $this->orderFor($legacy,'QA-LEGACY-REFUND',100);
+        $order->forceFill(['payment_status'=>Order::PAYMENT_STATUS_PARTIALLY_REFUNDED,
+            'refund_total'=>'50.00','commercial_refund_total'=>null])->save();
+        $url = route('admin.customers.index',['value'=>'high_value','value_currency'=>'EGP']);
+        $response = $this->actingAs($owner)->get($url)->assertOk()
+            ->assertSeeInOrder(['net-leader@example.test','legacy-refund@example.test']);
+        $users=$response->viewData('users')->getCollection();
+        $this->assertSame([$netLeader->id,$legacy->id],$users->pluck('id')->all());
+        $this->assertSame('80.00',$users[0]->realized_spend_by_currency[0]['amount']);
+        $this->assertSame('50.00',$users[1]->realized_spend_by_currency[0]['amount']);
+        $this->withHeader('X-Live-List','1')->get($url)->assertOk()
+            ->assertSeeInOrder(['net-leader@example.test','legacy-refund@example.test']);
+        $this->assertNull($order->fresh()->commercial_refund_total);
+    }
+
     private function orderFor(User $user, string $number, float|string $total, string $currency = 'EGP'): Order
     {
         return Order::create([

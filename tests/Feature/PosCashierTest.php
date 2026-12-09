@@ -2199,6 +2199,48 @@ class PosCashierTest extends TestCase
         $this->get($ledger)->assertForbidden();
     }
 
+    public function test_pos_discount_rounding_budget_matches_payment_change_stock_and_return(): void
+    {
+        $admin = $this->createSuperAdmin();
+        $cart = app(PosService::class)->cartFor($admin);
+        $this->actingAs($admin);
+        $shift = app(PosCashShiftService::class)->openShift($admin, '0.00');
+        $products = [];
+        for ($i = 1; $i <= 5; $i++) {
+            $product = $this->product('Budget rounding item '.$i, '622499990000'.$i, 2, false, 10.00, 4.00);
+            $products[] = $product;
+            $this->post(route('admin.pos.scan', $cart), ['barcode'=>$product->barcode])->assertSessionHas('success');
+        }
+        $this->patch(route('admin.pos.discount.update', $cart), [
+            'discount_type'=>PosService::DISCOUNT_TYPE_FIXED,
+            'discount_value'=>'0.03',
+            'discount_reason'=>'Synthetic rounding budget',
+        ])->assertSessionHas('success');
+        $summary = app(PosService::class)->summary($cart->fresh(['items.product','items.variant']));
+        $this->assertSame(49.97, $summary['grand_total']);
+        $this->post(route('admin.pos.checkout', $cart), [
+            'payment_method'=>Order::PAYMENT_METHOD_POS_CASH, 'cash_received'=>'50.00',
+        ])->assertSessionHas('success');
+        $order = Order::query()->where('sales_channel',Order::SALES_CHANNEL_POS)->sole();
+        $this->assertSame('49.97',$order->grand_total);
+        $this->assertSame('0.03',$order->discount_total);
+        $this->assertSame('49.97',Payment::query()->where('order_id',$order->id)->sole()->amount);
+        $this->assertSame(0.03,(float) data_get($order->meta,'pos.change_due'));
+        $items = $order->items()->orderBy('id')->get();
+        $this->assertSame(['9.99','9.99','9.99','10.00','10.00'],$items->pluck('line_total')->all());
+        $this->assertSame(3,(int) round($items->sum(fn ($item)=>(float)data_get($item->meta,'pos.discount.order_share'))*100));
+        foreach ($products as $product) {
+            $this->assertSame(1,(int)$product->fresh()->quantity);
+        }
+        $last = $items->last();
+        $this->post(route('admin.pos.sales.return',$order), [
+            'items'=>[$last->id=>1], 'reason'=>'Synthetic last line return',
+            'pos_return_idempotency_key'=>(string) Str::uuid(),
+        ])->assertSessionHas('success');
+        $this->assertDatabaseHas('order_refunds',['order_id'=>$order->id,'amount'=>'10.00']);
+        $this->assertSame(2,(int)$products[4]->fresh()->quantity);
+    }
+
     private function product(
         string $name,
         string $barcode,

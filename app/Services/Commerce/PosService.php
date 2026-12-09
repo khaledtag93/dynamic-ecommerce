@@ -991,6 +991,7 @@ class PosService
                     fn (int $index) => $prepared[$index]['netBeforeOrderCents'] > 0
                 ));
                 $remainingCents = $orderDiscountTotalCents;
+                $remainingCapacityCents = $afterLineDiscountsCents;
                 $lastEligibleIndex = $eligibleIndexes ? end($eligibleIndexes) : null;
 
                 foreach ($eligibleIndexes as $index) {
@@ -1003,9 +1004,14 @@ class PosService
                             ->toInt();
                     }
 
+                    // Preserve the requested total exactly: earlier rounding cannot
+                    // spend the remaining budget or leave more than later lines can absorb.
+                    $capacityCents = $prepared[$index]['netBeforeOrderCents'];
+                    $remainingCapacityCents -= $capacityCents;
                     $shareCents = min(
-                        $prepared[$index]['netBeforeOrderCents'],
-                        max(0, $shareCents)
+                        $capacityCents,
+                        $remainingCents,
+                        max(0, $remainingCents - $remainingCapacityCents, $shareCents)
                     );
 
                     $prepared[$index]['orderDiscountShareCents'] = $shareCents;
