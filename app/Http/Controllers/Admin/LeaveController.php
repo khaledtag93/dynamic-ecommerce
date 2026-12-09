@@ -13,6 +13,8 @@ use App\Services\Workforce\LeaveApprovalReadinessService;
 use App\Services\Workforce\LeaveBalanceService;
 use App\Services\Workforce\LeaveRequestService;
 use App\Services\Workforce\WorkforceAccessService;
+use App\Support\WorkforceClock;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
@@ -294,8 +296,8 @@ class LeaveController extends Controller
         }
 
         $employeeIds = $requests->pluck('employee_profile_id')->unique()->values();
-        $minimumStart = $requests->min('starts_on')->copy()->startOfDay();
-        $maximumEnd = $requests->max('ends_on')->copy()->addDay()->startOfDay();
+        [$minimumStart] = WorkforceClock::localDayUtcBounds($requests->min('starts_on')->format('Y-m-d'));
+        [, $maximumEnd] = WorkforceClock::localDayUtcBounds($requests->max('ends_on')->format('Y-m-d'));
 
         $shifts = EmployeeWorkShift::query()
             ->whereIn('employee_profile_id', $employeeIds)
@@ -306,8 +308,10 @@ class LeaveController extends Controller
             ->groupBy('employee_profile_id');
 
         return $requests->mapWithKeys(function (EmployeeLeaveRequest $leave) use ($shifts) {
-            $start = $leave->starts_on->copy()->startOfDay();
-            $end = $leave->ends_on->copy()->addDay()->startOfDay();
+            [$startUtc] = WorkforceClock::localDayUtcBounds($leave->starts_on->format('Y-m-d'));
+            [, $endUtc] = WorkforceClock::localDayUtcBounds($leave->ends_on->format('Y-m-d'));
+            $start = CarbonImmutable::parse($startUtc, 'UTC');
+            $end = CarbonImmutable::parse($endUtc, 'UTC');
 
             $count = $shifts->get($leave->employee_profile_id, collect())
                 ->filter(fn (EmployeeWorkShift $shift) => $shift->starts_at->lt($end) && $shift->ends_at->gt($start))
