@@ -335,10 +335,12 @@ class SettingController extends Controller
     public function edit()
     {
         $settings = $this->settingsService->all();
+        // Use persisted overrides, not the locale-resolved/default store names.
+        $localizedNames = WebsiteSetting::query()->whereIn('key', ['store_name_ar', 'store_name_en'])->pluck('value', 'key');
         $presets = $this->allThemes();
         $customThemes = $this->customThemes();
 
-        return view('admin.settings.branding', compact('settings', 'presets', 'customThemes'));
+        return view('admin.settings.branding', compact('settings', 'presets', 'customThemes', 'localizedNames'));
     }
 
     public function update(Request $request)
@@ -432,6 +434,8 @@ class SettingController extends Controller
             'default_locale' => ['nullable', Rule::in(['en', 'ar'])],
             'project_name' => ['required', 'string', 'max:255'],
             'store_name' => ['required', 'string', 'max:255'],
+            'store_name_ar' => ['nullable', 'string', 'max:255'],
+            'store_name_en' => ['nullable', 'string', 'max:255'],
             'store_tagline' => ['nullable', 'string', 'max:255'],
             'footer_about' => ['nullable', 'string', 'max:600'],
             'footer_copyright' => ['nullable', 'string', 'max:255'],

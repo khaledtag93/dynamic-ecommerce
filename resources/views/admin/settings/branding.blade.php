@@ -225,6 +225,14 @@
                     <div class="row g-3">
                         <div class="col-md-6"><label class="form-label fw-semibold">{{ __('Project name') }}</label><input type="text" name="project_name" value="{{ old('project_name', $settings['project_name'] ?? 'Tag Marketplace') }}" class="form-control"><div class="form-text">{{ __('Used across browser title, admin identity, and customer-facing branding. Keep it fixed, not translated.') }}</div></div>
                         <div class="col-md-6"><label class="form-label fw-semibold">{{ __('Store name') }}</label><input type="text" name="store_name" value="{{ old('store_name', $settings['store_name'] ?? 'Storefront') }}" class="form-control"><div class="form-text">{{ __('Customer-facing store label shown beside the logo.') }}</div></div>
+                        @foreach(['ar' => __('Arabic name'), 'en' => __('English name')] as $locale => $label)
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold" for="store_name_{{ $locale }}">{{ $label }}</label>
+                                <input id="store_name_{{ $locale }}" type="text" maxlength="255" name="store_name_{{ $locale }}" value="{{ old('store_name_'.$locale, $localizedNames->get('store_name_'.$locale)) }}" class="form-control @error('store_name_'.$locale) is-invalid @enderror">
+                                <div class="form-text">{{ __('Leave blank to use the general store name.') }}</div>
+                                @error('store_name_'.$locale)<div class="invalid-feedback">{{ $message }}</div>@enderror
+                            </div>
+                        @endforeach
                         <div class="col-md-6"><label class="form-label fw-semibold">{{ __('Store tagline') }}</label><input type="text" name="store_tagline" value="{{ old('store_tagline', $settings['store_tagline'] ?? '') }}" class="form-control"></div>
                         <div class="col-md-6"><label class="form-label fw-semibold">{{ __('Footer copyright') }}</label><input type="text" name="footer_copyright" value="{{ old('footer_copyright', $settings['footer_copyright'] ?? '') }}" class="form-control" placeholder="{{ __('All rights reserved.') }}"></div>
                         <div class="col-12"><label class="form-label fw-semibold">{{ __('Footer about text') }}</label><textarea name="footer_about" class="form-control" rows="3">{{ old('footer_about', $settings['footer_about'] ?? '') }}</textarea></div>

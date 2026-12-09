@@ -23,7 +23,8 @@ class RecordQueueHeartbeat implements ShouldQueue
     public function handle(HeartbeatService $heartbeats): void
     {
         $heartbeats->beat('queue', [
-            'connection' => config('queue.default'),
+            // A worker can explicitly consume a connection other than its configured default.
+            'connection' => $this->job?->getConnectionName() ?? config('queue.default'),
             'dispatched_at' => $this->dispatchedAt,
             'handled_at' => now()->toIso8601String(),
             'host' => gethostname() ?: null,

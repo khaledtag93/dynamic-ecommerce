@@ -114,6 +114,26 @@ class OperationsHealthTest extends TestCase
             ->assertSee('Runtime not verified')->assertSee('No delivery evidence');
     }
 
+    public function test_actual_database_worker_reports_consumed_connection_not_configured_default(): void
+    {
+        config(['queue.default'=>'database']);
+        $this->assertGreaterThan(120, (int) config('queue.connections.database.retry_after'));
+        Artisan::call('ops:heartbeat');
+        $this->assertDatabaseCount('jobs',1);
+        $this->assertSame(1,Artisan::call('ops:health',['--strict'=>true]));
+        config(['queue.connections.alternate'=>config('queue.connections.database'),'queue.default'=>'alternate']);
+        $this->assertSame(0,Artisan::call('queue:work',[
+            'connection'=>'database','--queue'=>'default','--once'=>true,'--timeout'=>60,'--tries'=>1,
+        ]));
+        $this->assertDatabaseCount('jobs',0);
+        $this->assertDatabaseCount('failed_jobs',0);
+        $this->assertSame('database',json_decode(app(HeartbeatService::class)->get('queue')->context,true)['connection']);
+        $this->assertSame(1,Artisan::call('ops:health',['--strict'=>true]));
+        $this->assertStringContainsString('connection mismatch: database',Artisan::output());
+        config(['queue.default'=>'database']);
+        $this->assertSame(0,Artisan::call('ops:health',['--strict'=>true]));
+    }
+
     public function test_strict_database_queue_health_reports_pending_and_failed_jobs(): void
     {
         config(['queue.default' => 'database']);

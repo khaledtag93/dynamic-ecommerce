@@ -434,8 +434,10 @@ class StoreSettingsService
             $key = 'store_name_'.$locale;
             $localized = $db[$key] ?? null;
             $customBase = $baseName !== $defaults['store_name'];
+            $neutralName = $locale === 'ar' ? 'متجر جديد' : 'New Store';
             $settings['customer_store_names'][$locale] = filled($localized)
                 && (! $customBase || $localized !== $defaults[$key])
+                && ($baseName === 'New Store' || $localized !== $neutralName)
                 ? $localized
                 : ($customBase ? $baseName : $defaults[$key]);
         }

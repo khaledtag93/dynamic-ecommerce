@@ -35,6 +35,8 @@ Do not change Production first.
    `php artisan ops:health --strict --max-age=180`
 9. The release gate is green only when scheduler and queue heartbeats are fresh, the queue driver is asynchronous, and failed jobs are reviewed/resolved.
 
+The source default for database queue reservation expiry is 180 seconds (`DB_QUEUE_RETRY_AFTER`); keep it strictly greater than the effective worker/job timeout (including configured WhatsApp timeout). The example worker timeout of 120 seconds must not be used with an older 90-second reservation expiry. Review the effective host configuration before activation; changing source defaults is not host qualification.
+
 ## Shared-host fallback
 
 If the host cannot supervise a permanent worker, use the hosting control panel's cron/process feature to run bounded workers frequently. Avoid overlapping workers. A bounded worker can use Laravel's `--stop-when-empty` / `--max-time` controls, but the exact cron setup must be verified on the host rather than assumed.
