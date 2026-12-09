@@ -21,36 +21,36 @@
         </div>
 
         <div class="table-responsive">
-            <table class="table admin-table align-middle mb-0">
-                <thead>
-                    <tr>
-                        <th>{{ __('When') }}</th>
-                        <th>{{ __('Item') }}</th>
-                        <th>{{ __('Type') }}</th>
-                        <th>{{ __('Change') }}</th>
-                        <th>{{ __('Balance') }}</th>
-                        <th>{{ __('Reference') }}</th>
-                        <th>{{ __('Reason') }}</th>
+            <table class="table admin-table align-middle mb-0 inventory-trace-table" role="table" aria-label="{{ __('Inventory movements') }}">
+                <thead role="rowgroup">
+                    <tr role="row">
+                        <th scope="col" role="columnheader">{{ __('When') }}</th>
+                        <th scope="col" role="columnheader">{{ __('Item') }}</th>
+                        <th scope="col" role="columnheader">{{ __('Type') }}</th>
+                        <th scope="col" role="columnheader">{{ __('Change') }}</th>
+                        <th scope="col" role="columnheader">{{ __('Balance') }}</th>
+                        <th scope="col" role="columnheader">{{ __('Reference') }}</th>
+                        <th scope="col" role="columnheader">{{ __('Reason') }}</th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                     @forelse($movements as $movement)
-                        <tr>
-                            <td>{{ optional($movement->created_at)->format('M d, Y H:i') ?: '—' }}</td>
-                            <td>
+                        <tr role="row">
+                            <td role="cell"><span aria-hidden="true" class="inventory-field-label">{{ __('When') }}</span>{{ optional($movement->created_at)->format('M d, Y H:i') ?: '—' }}</td>
+                            <td role="cell"><span aria-hidden="true" class="inventory-field-label">{{ __('Item') }}</span>
                                 <div class="fw-semibold">{{ $movement->product?->name ?? __('Missing product') }}</div>
                                 @if($movement->variant?->sku ?? $movement->product?->sku)
                                     <div class="text-muted small"><bdi dir="ltr">{{ $movement->variant?->sku ?? $movement->product?->sku }}</bdi></div>
                                 @endif
                             </td>
-                            <td>
+                            <td role="cell"><span aria-hidden="true" class="inventory-field-label">{{ __('Type') }}</span>
                                 <span class="badge admin-status-badge badge-soft-secondary">{{ $movement->type_label }}</span>
                             </td>
-                            <td class="{{ (int) $movement->quantity_change >= 0 ? 'text-success' : 'text-danger' }} fw-bold">
+                            <td class="{{ (int) $movement->quantity_change >= 0 ? 'text-success' : 'text-danger' }} fw-bold" role="cell"><span aria-hidden="true" class="inventory-field-label">{{ __('Change') }}</span>
                                 {{ (int) $movement->quantity_change >= 0 ? '+' : '' }}{{ (int) $movement->quantity_change }}
                             </td>
-                            <td>{{ $movement->balance_after ?? '—' }}</td>
-                            <td>
+                            <td role="cell"><span aria-hidden="true" class="inventory-field-label">{{ __('Balance') }}</span>{{ $movement->balance_after ?? '—' }}</td>
+                            <td role="cell"><span aria-hidden="true" class="inventory-field-label">{{ __('Reference') }}</span>
                                 @if($movement->purchase)
                                     <a class="small fw-semibold" data-movement-purchase-link href="{{ route('admin.purchases.show', $movement->purchase) }}">{{ __('Purchase') }} <bdi>{{ $movement->purchase->reference ?: ('#'.$movement->purchase->id) }}</bdi></a>
                                 @elseif($movement->order)
@@ -68,11 +68,11 @@
                                     } }}</span>
                                 @endif
                             </td>
-                            <td>{{ $movement->reason ?: '—' }}</td>
+                            <td role="cell"><span aria-hidden="true" class="inventory-field-label">{{ __('Reason') }}</span>{{ $movement->reason ?: '—' }}</td>
                         </tr>
                     @empty
-                        <tr>
-                            <td colspan="7" class="py-5">
+                        <tr role="row">
+                            <td colspan="7" role="cell" class="py-5">
                                 <div class="admin-empty-state py-4">
                                     <div class="empty-icon"><i class="mdi mdi-archive-off-outline"></i></div>
                                     <h5 class="mb-2">{{ __('No inventory movements found') }}</h5>
