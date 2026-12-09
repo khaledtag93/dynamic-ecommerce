@@ -599,6 +599,8 @@ document.addEventListener('DOMContentLoaded', function () {
             event.target.classList.contains('material-qty') ||
             event.target.classList.contains('material-price') ||
             event.target.classList.contains('extra-amount') ||
+            event.target.classList.contains('material-name') ||
+            event.target.matches('#extrasTable input[type="text"]') ||
             event.target.id === 'sellingPrice'
         ) {
             calculate();
