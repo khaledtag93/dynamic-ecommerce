@@ -988,7 +988,11 @@ class PaymentService
             return __('A refund status is recorded for this order. Contact support for any questions about settlement.');
         }
         if ($order->payment_status === Order::PAYMENT_STATUS_PAID) {
-            return __('Payment is recorded as paid. No further payment is requested.');
+            return match ($order->payment_method) {
+                Order::PAYMENT_METHOD_POS_CASH => __('Paid in cash at the store counter.'),
+                Order::PAYMENT_METHOD_POS_CARD => __('Paid by card terminal at the store counter.'),
+                default => __('Payment is recorded as paid. No further payment is requested.'),
+            };
         }
         $settings = $this->storeSettingsService->all();
 
@@ -1005,8 +1009,7 @@ class PaymentService
         }
 
         return match ($order->payment_method) {
-            Order::PAYMENT_METHOD_POS_CASH => __('Paid in cash at the store counter.'),
-            Order::PAYMENT_METHOD_POS_CARD => __('Paid by card terminal at the store counter.'),
+            Order::PAYMENT_METHOD_POS_CASH, Order::PAYMENT_METHOD_POS_CARD => __('Contact support for payment instructions.'),
             Order::PAYMENT_METHOD_COD => ($order->delivery_method === Order::DELIVERY_METHOD_PICKUP || data_get($order->shipping_snapshot, 'pickup') === true)
                 ? __('Pay at the store when collecting your order.')
                 : __('You can pay the courier when the shipment reaches you.'),
