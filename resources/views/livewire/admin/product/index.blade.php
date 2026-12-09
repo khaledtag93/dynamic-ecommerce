@@ -815,7 +815,7 @@
                                             wire:loading.attr="disabled"
                                             wire:target="toggleStatus({{ $product->id }})"
                                             title="{{ $product->status ? __('Click to hide product') : __('Click to activate product') }}"
-                                            aria-label="{{ $product->status ? __('Hide product :name', ['name' => $product->name]) : __('Activate product :name', ['name' => $product->name]) }}"
+                                            aria-label="{{ __('Status') }}: {{ $product->name }}"
                                         >
                                             <span class="status-toggle-track">
                                                 <span class="status-toggle-thumb"></span>
