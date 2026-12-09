@@ -7,7 +7,13 @@
                 <div class="text-muted small">{{ __('Showing :count movement record(s) on this page.', ['count' => $movements->count()]) }}</div>
             </div>
             <div class="d-flex flex-wrap gap-2 align-items-center">
-                @if($filters['search'] || $filters['type'] || $filters['reference'])
+                @if($filters['order_id'])
+                    <span class="admin-chip" data-inventory-order-scope>{{ __('Order') }} <bdi>#{{ $filters['order_id'] }}</bdi></span>
+                @endif
+                @if($filters['purchase_id'])
+                    <span class="admin-chip" data-inventory-purchase-scope>{{ __('Purchase') }} <bdi>#{{ $filters['purchase_id'] }}</bdi></span>
+                @endif
+                @if($filters['search'] || $filters['type'] || $filters['reference'] || $filters['order_id'] || $filters['purchase_id'])
                     <span class="admin-chip">{{ __('Filtered results') }}</span>
                 @endif
                 <span class="text-muted small">{{ __(':count total matching movement(s)', ['count' => $movements->total()]) }}</span>
@@ -33,8 +39,8 @@
                             <td>{{ optional($movement->created_at)->format('M d, Y H:i') ?: '—' }}</td>
                             <td>
                                 <div class="fw-semibold">{{ $movement->product?->name ?? __('Missing product') }}</div>
-                                @if($movement->variant?->sku)
-                                    <div class="text-muted small">{{ $movement->variant->sku }}</div>
+                                @if($movement->variant?->sku ?? $movement->product?->sku)
+                                    <div class="text-muted small"><bdi dir="ltr">{{ $movement->variant?->sku ?? $movement->product?->sku }}</bdi></div>
                                 @endif
                             </td>
                             <td>
@@ -46,9 +52,13 @@
                             <td>{{ $movement->balance_after ?? '—' }}</td>
                             <td>
                                 @if($movement->purchase)
-                                    <span class="small">{{ __('Purchase') }} #{{ $movement->purchase->id }}</span>
+                                    <a class="small fw-semibold" data-movement-purchase-link href="{{ route('admin.purchases.show', $movement->purchase) }}">{{ __('Purchase') }} <bdi>{{ $movement->purchase->reference ?: ('#'.$movement->purchase->id) }}</bdi></a>
                                 @elseif($movement->order)
-                                    <span class="small">{{ __('Order') }} {{ $movement->order->order_number ?? ('#' . $movement->order->id) }}</span>
+                                    @if(auth()->user()?->hasPermission('orders.view'))
+                                        <a class="small fw-semibold" data-movement-order-link href="{{ route('admin.orders.show', $movement->order) }}">{{ __('Order') }} <bdi>{{ $movement->order->order_number ?? ('#'.$movement->order->id) }}</bdi></a>
+                                    @else
+                                        <span class="small">{{ __('Order') }} <bdi>{{ $movement->order->order_number ?? ('#'.$movement->order->id) }}</bdi></span>
+                                    @endif
                                 @else
                                     <span class="text-muted small">{{ match ($movement->meta['source'] ?? null) {
                                         'manual_adjustment' => __('Manual adjustment'),
