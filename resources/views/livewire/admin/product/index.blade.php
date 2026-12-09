@@ -243,7 +243,7 @@
                     <select id="catalogCategoryFilter" class="form-select" wire:model.live="categoryFilter">
                         <option value="">{{ __('All Categories') }}</option>
                         @foreach ($categories as $category)
-                            <option value="{{ $category->id }}">{{ $category->name }}</option>
+                            <option translate="no" value="{{ $category->id }}">{{ $category->name }}</option>
                         @endforeach
                     </select>
                 </div>
@@ -253,7 +253,7 @@
                     <select id="catalogBrandFilter" class="form-select" wire:model.live="brandFilter">
                         <option value="">{{ __('All Brands') }}</option>
                         @foreach ($brands as $brand)
-                            <option value="{{ $brand->id }}">{{ $brand->name }}</option>
+                            <option translate="no" value="{{ $brand->id }}">{{ $brand->name }}</option>
                         @endforeach
                     </select>
                 </div>
@@ -531,7 +531,7 @@
 
                                 <td>
                                     <div class="product-main-cell">
-                                        <div class="product-name">{{ $product->name }}</div>
+                                        <div class="product-name" translate="no">{{ $product->name }}</div>
 
                                         @php
                                             $hasDescription = filled($product->description);
@@ -554,9 +554,9 @@
 
                                         <div class="product-meta">
                                             <span class="meta-chip">{{ __('Slug') }}: {{ $product->slug ?: '—' }}</span>
-                                            <span class="meta-chip">{{ __('SKU') }}: {{ $product->sku ?: '—' }}</span>
+                                            <span class="meta-chip">{{ __('SKU') }}: <span translate="no">{{ $product->sku ?: '—' }}</span></span>
                                             @if ($product->barcode)
-                                                <span class="meta-chip">{{ __('Barcode') }}: {{ $product->barcode }}</span>
+                                                <span class="meta-chip">{{ __('Barcode') }}: <span translate="no">{{ $product->barcode }}</span></span>
                                             @endif
                                         </div>
                                     </div>
@@ -564,13 +564,13 @@
 
                                 <td>
                                     <span class="text-muted fw-medium">
-                                        {{ optional($product->category)->name ?: '—' }}
+                                        <span translate="no">{{ optional($product->category)->name ?: '—' }}</span>
                                     </span>
                                 </td>
 
                                 <td>
                                     <span class="text-muted fw-medium">
-                                        {{ optional($product->brand)->name ?: '—' }}
+                                        <span translate="no">{{ optional($product->brand)->name ?: '—' }}</span>
                                     </span>
                                 </td>
 
