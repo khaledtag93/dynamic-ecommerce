@@ -100,12 +100,12 @@
                                         <div class="d-flex align-items-center gap-3">
                                             <img src="{{ $item->image_url ?: asset('images/storefront-placeholder.svg') }}" alt="{{ $item->product_name ?: __('Order item') }}" width="70" height="70" class="rounded-4" style="object-fit:cover;">
                                             <div>
-                                                <div class="fw-bold">{{ $item->product_name ?: __('Deleted product') }}</div>
-                                                @if($item->variant_name)<div class="text-muted small">{{ $item->variant_name }}</div>@endif
+                                                <div class="fw-bold"><span translate="no">{{ $item->product_name ?: __('Deleted product') }}</span></div>
+                                                @if($item->variant_name)<div class="text-muted small"><span translate="no">{{ $item->variant_name }}</span></div>@endif
                                             </div>
                                         </div>
                                     </td>
-                                    <td>{{ $item->sku ?: '—' }}</td>
+                                    <td><span translate="no">{{ $item->sku ?: '—' }}</span></td>
                                     <td class="text-center">{{ (int) $item->quantity }}</td>
                                     <td class="text-end">{{ $currency }} {{ number_format((float) $item->unit_price, 2) }}</td>
                                     <td class="text-end fw-bold">{{ $currency }} {{ number_format((float) $item->line_total, 2) }}</td>
@@ -133,9 +133,9 @@
                 <div class="row g-4">
                     <div class="col-md-6">
                         <div class="admin-inline-label">{{ __('Customer') }}</div>
-                        <div class="fw-semibold">{{ $order->customer_name ?: __('Guest customer') }}</div>
-                        <div>{{ $order->customer_email ?: __('No email provided') }}</div>
-                        <div>{{ $order->customer_phone ?: __('No phone provided') }}</div>
+                        <div class="fw-semibold"><span translate="no">{{ $order->customer_name ?: __('Guest customer') }}</span></div>
+                        <div><span translate="no">{{ $order->customer_email ?: __('No email provided') }}</span></div>
+                        <div><span translate="no">{{ $order->customer_phone ?: __('No phone provided') }}</span></div>
                     </div>
                     <div class="col-md-6">
                         <div class="admin-inline-label">{{ __('Shipping address') }}</div>
@@ -172,7 +172,7 @@
                         @foreach($order->refunds as $refund)
                             <div class="admin-refund-item">
                                 <div class="d-flex justify-content-between gap-3 flex-wrap mb-1">
-                                    <strong>{{ $refund->reason }}</strong>
+                                    <strong><span translate="no">{{ $refund->reason }}</span></strong>
                                     <strong>{{ $currency }} {{ number_format($refund->amount, 2) }}</strong>
                                 </div>
                                 <div class="text-muted small">{{ __('Processed :date', ['date' => optional($refund->processed_at)->format('d M Y, h:i A')]) }}@if($refund->processedBy) · {{ __('By :name', ['name' => $refund->processedBy->name]) }}@endif</div>
@@ -199,7 +199,7 @@
                                         {{ __('Legacy refund allocation') }}
                                     @endif
                                 </div>
-                                @if($refund->notes)<div class="text-muted small mt-2">{{ $refund->notes }}</div>@endif
+                                @if($refund->notes)<div class="text-muted small mt-2"><span translate="no">{{ $refund->notes }}</span></div>@endif
                             </div>
                         @endforeach
                     </div>
@@ -253,7 +253,7 @@
                 @if($order->notes)
                     <hr>
                     <div class="admin-inline-label">{{ __('Customer notes') }}</div>
-                    <div>{{ $order->notes }}</div>
+                    <div><span translate="no">{{ $order->notes }}</span></div>
                 @endif
             </div>
         </div>
@@ -310,9 +310,9 @@
                 @endphp
                 @if($latestPayment)
                     <div class="admin-summary-list mb-3">
-                        <div class="summary-row"><span class="text-muted">{{ __('Reference') }}</span><strong>{{ $latestPayment->transaction_reference ?: '—' }}</strong></div>
+                        <div class="summary-row"><span class="text-muted">{{ __('Reference') }}</span><strong><span translate="no">{{ $latestPayment->transaction_reference ?: '—' }}</span></strong></div>
                         <div class="summary-row"><span class="text-muted">{{ __('Status') }}</span><span class="badge admin-status-badge {{ $latestPayment->status_badge_class }}">{{ $latestPayment->status_label }}</span></div>
-                        <div class="summary-row"><span class="text-muted">{{ __('Provider') }}</span><strong>{{ $latestPayment->provider ?: '—' }}</strong></div>
+                        <div class="summary-row"><span class="text-muted">{{ __('Provider') }}</span><strong><span translate="no">{{ $latestPayment->provider ?: '—' }}</span></strong></div>
                     </div>
                     <a href="{{ route('admin.payments.show', $latestPayment) }}" class="btn btn-light border w-100">{{ __('Open payment record') }}</a>
                 @else
