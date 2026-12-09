@@ -69,7 +69,7 @@
                     @foreach($returnRequest->refunds as $refund)
                         <div class="admin-refund-item mb-2 d-flex justify-content-between gap-3 flex-wrap">
                             <div><strong>{{ __('Refund') }}</strong><div class="small text-muted">{{ optional($refund->processed_at)->format('d M Y, H:i') }}</div></div>
-                            <strong>{{ $returnRequest->order?->currency ?? 'EGP' }} {{ number_format((float)$refund->amount, 2) }}</strong>
+                            <strong><bdi dir="ltr">{{ $returnRequest->order?->display_currency ?? 'EGP' }} {{ number_format((float)$refund->amount, 2) }}</bdi></strong>
                         </div>
                     @endforeach
                     @if($returnRequest->exchangeOrder)
@@ -155,7 +155,7 @@
                     @if($merchandiseRefundCapacity !== null)
                         <div class="border rounded-3 p-3 mb-3" data-return-refund-capacity>
                             <div class="small fw-semibold">{{ __('Merchandise refund capacity at review time') }}</div>
-                            <div class="fw-bold" dir="ltr">{{ $returnRequest->order?->currency }} {{ $merchandiseRefundCapacity }}</div>
+                            <div class="fw-bold" dir="ltr">{{ $returnRequest->order?->display_currency ?? 'EGP' }} {{ $merchandiseRefundCapacity }}</div>
                             <p class="small text-muted mb-0">{{ __('Not a guaranteed refundable balance. Payment evidence and current amounts are checked again on completion.') }}</p>
                         </div>
                     @endif
