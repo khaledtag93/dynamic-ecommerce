@@ -32,11 +32,11 @@
                 <tbody>
                     @forelse($returns as $returnRequest)
                         <tr>
-                            <td><div class="fw-bold">{{ $returnRequest->reference }}</div></td>
-                            <td>{{ $returnRequest->order?->order_number ?? '—' }}</td>
+                            <td><div class="fw-bold"><span translate="no">{{ $returnRequest->reference }}</span></div></td>
+                            <td><span translate="no">{{ $returnRequest->order?->order_number ?? '—' }}</span></td>
                             <td>
-                                <div class="fw-semibold">{{ $returnRequest->order?->customer_name ?? $returnRequest->user?->name ?? '—' }}</div>
-                                <div class="text-muted small">{{ $returnRequest->order?->customer_email ?? $returnRequest->user?->email ?? '' }}</div>
+                                <div class="fw-semibold"><span translate="no">{{ $returnRequest->order?->customer_name ?? $returnRequest->user?->name ?? '—' }}</span></div>
+                                <div class="text-muted small"><span translate="no">{{ $returnRequest->order?->customer_email ?? $returnRequest->user?->email ?? '' }}</span></div>
                             </td>
                             <td>{{ $returnRequest->items_count }}</td>
                             <td><span class="badge admin-status-badge {{ $returnRequest->status_badge_class }}">{{ $returnRequest->status_label }}</span></td>
