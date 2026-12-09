@@ -775,17 +775,22 @@
         }
 
         .btn-primary,
+        .btn-primary:hover,
         .btn-primary:focus,
         .btn-primary:active {
-            background: linear-gradient(135deg, var(--admin-primary), var(--admin-accent)) !important;
-            border-color: transparent !important;
-            color: #fff !important;
-            box-shadow: 0 14px 28px color-mix(in srgb, var(--admin-primary) 24%, transparent);
+            background: var(--admin-primary) !important;
+            border-color: var(--admin-primary) !important;
+            color: var(--admin-primary-ink) !important;
+            box-shadow: 0 1px 2px var(--admin-shadow-color);
         }
 
-        .btn-primary:hover {
-            filter: brightness(.98);
-            transform: translateY(-1px);
+        .btn-primary:hover:not(:disabled):not(.disabled) {
+            box-shadow: 0 0 0 2px color-mix(in srgb, var(--admin-primary) 30%, transparent);
+        }
+
+        .btn-primary:focus-visible {
+            outline: 2px solid var(--admin-text);
+            outline-offset: 3px;
         }
 
         .btn-outline-primary {
@@ -1132,21 +1137,6 @@
             border: 1px solid var(--admin-border);
             border-radius: 1rem;
             background: color-mix(in srgb, var(--admin-surface) 94%, white);
-        }
-
-        .btn-primary {
-            border-color: var(--admin-primary);
-            background: var(--admin-primary);
-            color: var(--admin-primary-ink);
-            box-shadow: 0 1px 2px var(--admin-shadow-color);
-        }
-
-        .btn-primary:hover,
-        .btn-primary:focus {
-            border-color: var(--admin-primary);
-            background: var(--admin-primary);
-            color: var(--admin-primary-ink);
-            box-shadow: 0 0 0 .2rem color-mix(in srgb, var(--admin-primary) 24%, transparent);
         }
 
         .btn-icon,
