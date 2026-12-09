@@ -1,0 +1,86 @@
+name: Scoped commercial delivery qualification
+
+on:
+  push:
+    branches:
+      - qa/commercial-delivery-88e2489
+
+permissions:
+  contents: read
+
+jobs:
+  g08:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: dynamic_test
+          MYSQL_ROOT_PASSWORD: g08-disposable-test
+          MYSQL_ROOT_HOST: "%"
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pg08-disposable-test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Confirm exact candidate
+        run: |
+          test "$(git rev-parse HEAD^)" = '88e248937e12991d83c1f1e36a960d49716d08f7'
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/merchant-control-qualification.yml'
+          git diff --check HEAD^ HEAD
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: mbstring, dom, xml, xmlwriter, pdo_mysql, bcmath, intl, curl, zip
+          coverage: none
+          tools: composer:v2
+      - name: Prepare locked dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress --no-scripts --no-plugins
+      - name: Isolated actual Laravel qualification
+        env:
+          DB_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          set -euo pipefail
+          test ! -e .env
+          test ! -e bootstrap/cache/config.php
+          DB_IP="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$DB_CONTAINER")"
+          [[ "$DB_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sudo useradd --system --create-home --shell /bin/bash flowrag08
+          uid="$(id -u flowrag08)"
+          sudo iptables -I OUTPUT 1 -m owner --uid-owner "$uid" -j REJECT
+          sudo iptables -I OUTPUT 1 -m owner --uid-owner "$uid" -p tcp -d "$DB_IP" --dport 3306 -j ACCEPT
+          sudo iptables -I OUTPUT 1 -m owner --uid-owner "$uid" -o lo -j ACCEPT
+          sudo ip6tables -I OUTPUT 1 -m owner --uid-owner "$uid" -j REJECT
+          if sudo -u flowrag08 timeout 3 bash -c 'exec 3<>/dev/tcp/192.0.2.1/443'; then exit 1; fi
+          echo G08_NETWORK_GUARD=PASS
+          app=/tmp/flowra-g08-app
+          sudo install -d -o flowrag08 -g flowrag08 "$app" /tmp/g08-evidence
+          sudo rsync -a --exclude=.git --chown=flowrag08:flowrag08 ./ "$app/"
+          sudo -u flowrag08 sh -c 'printf "APP_ENV=testing\n" > /tmp/flowra-g08-app/.env'
+          key="$(php -r 'echo "base64:".base64_encode(random_bytes(32));')"
+          sudo -u flowrag08 env -i PATH="$PATH" HOME=/home/flowrag08 \
+            APP_ENV=testing APP_DEBUG=false APP_URL=http://127.0.0.1:8000 FORCE_HTTPS=false APP_KEY="$key" \
+            DB_CONNECTION=mysql DB_HOST="$DB_IP" DB_PORT=3306 DB_DATABASE=dynamic_test \
+            DB_USERNAME=root DB_PASSWORD=g08-disposable-test CACHE_DRIVER=array CACHE_STORE=array SESSION_DRIVER=file \
+            QUEUE_CONNECTION=sync MAIL_MAILER=array FILESYSTEM_DISK=local LOCAL_SAFE_BOOT=false \
+            ALLOW_DEPLOY_CENTER=false OUTBOUND_LIVE_EMAIL_ENABLED=false OUTBOUND_LIVE_WHATSAPP_ENABLED=false \
+            QAS_MAILTRAP_ENABLED=false PAYMOB_API_KEY= PAYMOB_HMAC_SECRET= PAYMOB_INTEGRATION_ID= PAYMOB_IFRAME_ID= \
+            bash -c '
+            set -euo pipefail
+            cd /tmp/flowra-g08-app
+            php -r '"'"'$p=new PDO("mysql:host=".getenv("DB_HOST").";dbname=".getenv("DB_DATABASE"),getenv("DB_USERNAME"),getenv("DB_PASSWORD"));if($p->query("SELECT DATABASE()")->fetchColumn()!=="dynamic_test")exit(1);echo "G08_DB_IDENTITY=PASS\n";'"'"'
+            php artisan package:discover --ansi
+            php artisan view:cache
+            php artisan view:clear
+            bash -n scripts/dev-setup.sh
+            php -l scripts/check-dev-app-key.php
+            vendor/bin/phpunit --filter "test_commercial_delivery_" --fail-on-warning --fail-on-risky
+            echo SCOPED_QUALIFICATION=PASS
+          '
