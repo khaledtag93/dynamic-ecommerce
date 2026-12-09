@@ -810,6 +810,7 @@
                                         <button
                                             type="button"
                                             class="status-toggle {{ $product->status ? 'is-active' : 'is-inactive' }}"
+                                            aria-pressed="{{ $product->status ? 'true' : 'false' }}"
                                             wire:click="toggleStatus({{ $product->id }})"
                                             wire:loading.attr="disabled"
                                             wire:target="toggleStatus({{ $product->id }})"
@@ -1382,6 +1383,8 @@
         .status-toggle-track {
             width: 46px;
             height: 26px;
+            flex: 0 0 46px;
+            box-sizing: border-box;
             border-radius: 999px;
             position: relative;
             display: inline-flex;
@@ -1393,6 +1396,7 @@
         .status-toggle-thumb {
             width: 20px;
             height: 20px;
+            flex: 0 0 20px;
             border-radius: 50%;
             background: var(--admin-surface);
             box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
@@ -1405,6 +1409,16 @@
 
         .status-toggle.is-active .status-toggle-thumb {
             transform: translateX(20px);
+        }
+
+        html[dir="rtl"] .status-toggle.is-active .status-toggle-thumb {
+            transform: translateX(-20px);
+        }
+
+        .status-toggle:focus-visible {
+            outline: 2px solid var(--admin-text);
+            outline-offset: 2px;
+            border-radius: .5rem;
         }
 
         .status-toggle.is-active .status-toggle-text {
