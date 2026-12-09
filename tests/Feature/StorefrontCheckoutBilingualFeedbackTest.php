@@ -42,7 +42,8 @@ class StorefrontCheckoutBilingualFeedbackTest extends TestCase
 
     public function test_checkout_service_failure_messages_are_translation_aware(): void
     {
-        $source = file_get_contents(app_path('Services/Frontend/CheckoutService.php'));
+        $source = file_get_contents(app_path('Services/Frontend/CheckoutService.php'))
+            .file_get_contents(app_path('Services/Frontend/CartService.php'));
         $arabic = json_decode(file_get_contents(lang_path('ar.json')), true, flags: JSON_THROW_ON_ERROR);
 
         foreach ([
