@@ -69,7 +69,7 @@
                                 <div class="text-muted small font-monospace">{{ $variant->sku ?: ('#' . $variant->id) }}</div>
                             @endif
                             <div class="text-muted small">{{ $product?->category?->name ?? __('No category') }}</div>
-                            @if($product)
+                            @if($product && auth()->user()?->hasPermission('catalog.manage'))
                                 <a href="{{ route('admin.products.edit', $product) }}" class="small text-decoration-none">{{ __('Open product') }} <i class="mdi mdi-arrow-top-right"></i></a>
                             @endif
                         </div>
@@ -117,7 +117,7 @@
                                 <div class="text-muted small">{{ __('Legacy stock record') }}</div>
                             @endif
                             <div class="text-muted small">{{ __('Quantity') }}: {{ (int) ($item['quantity'] ?? 0) }}</div>
-                            @if($product)
+                            @if($product && auth()->user()?->hasPermission('catalog.manage'))
                                 <a href="{{ route('admin.products.edit', $product) }}" class="small text-decoration-none">{{ __('Open product') }} <i class="mdi mdi-arrow-top-right"></i></a>
                             @endif
                         </div>
@@ -148,6 +148,8 @@
             <p class="text-muted small mb-0">{{ __('Trace stock changes by product, SKU, order, movement type, or source.') }}</p>
         </div>
         <form method="GET" action="{{ route('admin.inventory.index') }}" class="row g-3 align-items-end" data-live-filter>
+            <input type="hidden" name="order_id" value="{{ $filters['order_id'] }}">
+            <input type="hidden" name="purchase_id" value="{{ $filters['purchase_id'] }}">
             <div class="col-lg-4">
                 <label class="form-label fw-semibold" for="inventorySearch">{{ __('Search movements') }}</label>
                 <input id="inventorySearch" type="search" name="search" maxlength="100" data-live-search autocomplete="off" value="{{ $filters['search'] }}" class="form-control" placeholder="{{ __('Product, SKU, order number, or reason') }}">
