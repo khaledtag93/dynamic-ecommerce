@@ -25,13 +25,13 @@ class DeployCenterService
         $data = (array) ($response['data'] ?? []);
 
         $logs = collect($data['logs'] ?? [])->map(function (array $log) {
-            $log['modified_at'] = isset($log['modified_at']) ? Carbon::parse($log['modified_at']) : now();
+            $log['modified_at'] = $this->reportedTimestamp($log['modified_at'] ?? null);
 
             return $log;
         })->all();
 
         $backups = collect($data['backups'] ?? [])->map(function (array $backup) {
-            $backup['modified_at'] = isset($backup['modified_at']) ? Carbon::parse($backup['modified_at']) : now();
+            $backup['modified_at'] = $this->reportedTimestamp($backup['modified_at'] ?? null);
 
             return $backup;
         })->all();
@@ -77,6 +77,20 @@ class DeployCenterService
         ];
     }
 
+
+    /** Missing or malformed metadata must not look like a fresh backup or log. */
+    protected function reportedTimestamp(mixed $value): ?Carbon
+    {
+        if (! is_string($value) || ! preg_match('/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/', $value)) {
+            return null;
+        }
+
+        try {
+            return Carbon::parse($value);
+        } catch (\Throwable) {
+            return null;
+        }
+    }
 
     protected function mapReadiness(array $readiness): array
     {

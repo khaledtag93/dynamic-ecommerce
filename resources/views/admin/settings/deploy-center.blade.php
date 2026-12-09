@@ -497,7 +497,7 @@
                                 <select name="backup_name" class="form-select" @disabled(! $enabled || ! $remote_available || ! $rollback_script_exists || count($backups) === 0)>
                                     <option value="">{{ __('Select backup') }}</option>
                                     @foreach($backups as $backup)
-                                        <option value="{{ $backup['name'] }}">{{ $backup['name'] }} — {{ $backup['modified_at']->diffForHumans() }}</option>
+                                        <option value="{{ $backup['name'] }}">{{ $backup['name'] }} — {{ $backup['modified_at']?->diffForHumans() ?? __('n/a') }}</option>
                                     @endforeach
                                 </select>
                                 <label class="deploy-toggle-row">
@@ -537,7 +537,7 @@
                                 <div class="admin-list-row align-items-start">
                                     <div>
                                         <div class="fw-semibold">{{ $backup['name'] }}</div>
-                                        <div class="text-muted small">{{ $backup['modified_at']->format('Y-m-d H:i') }} · {{ $backup['modified_at']->diffForHumans() }}</div>
+                                        <div class="text-muted small">{{ $backup['modified_at']?->format('Y-m-d H:i') ?? __('n/a') }} · {{ $backup['modified_at']?->diffForHumans() ?? __('n/a') }}</div>
                                     </div>
                                     <span class="badge badge-soft-warning">{{ __('Rollback point') }}</span>
                                 </div>
@@ -638,7 +638,7 @@
                                 <a href="{{ route('admin.settings.deploy-center', ['log' => $log['name']]) }}" class="admin-search-item deploy-log-link {{ $selected_log === $log['name'] ? 'is-active' : '' }}">
                                     <span>
                                         <span class="d-block fw-semibold">{{ $log['name'] }}</span>
-                                        <small class="text-muted">{{ $log['modified_at']->format('Y-m-d H:i') }} · {{ number_format(max(1, (int) ceil($log['size'] / 1024))) }} KB</small>
+                                        <small class="text-muted">{{ $log['modified_at']?->format('Y-m-d H:i') ?? __('n/a') }} · {{ number_format(max(1, (int) ceil($log['size'] / 1024))) }} KB</small>
                                     </span>
                                     <i class="mdi mdi-chevron-right"></i>
                                 </a>

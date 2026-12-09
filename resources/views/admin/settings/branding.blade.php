@@ -26,7 +26,8 @@
     $bannerPreviewUrl = AdminBranding::mediaUrl($heroBannerPath, 'hero_banner');
     $faviconPreviewUrl = AdminBranding::mediaUrl($faviconPath, 'favicon');
     $selectedPreset = old('theme_preset', $settings['theme_preset'] ?? 'professional_commerce');
-    $selectedPresetLabel = __($presets[$selectedPreset]['theme_label'] ?? Str::headline(str_replace('_', ' ', $selectedPreset)));
+    $savedPreset = $settings['theme_preset'] ?? 'professional_commerce';
+    $savedPresetLabel = __($presets[$savedPreset]['theme_label'] ?? Str::headline(str_replace('_', ' ', $savedPreset)));
 @endphp
 
 @section('content')
@@ -36,14 +37,20 @@
 <form class="admin-form-shell" method="POST" action="{{ route('admin.settings.branding.update') }}" enctype="multipart/form-data" data-submit-loading data-admin-section-tabs="branding" data-admin-section-history="true" data-admin-error-fields="{{ json_encode($errors->keys()) }}">
     @csrf
     @method('PUT')
+    @if($errors->any())
+        <div class="alert alert-danger" role="alert" data-branding-validation>
+            <strong>{{ __('Changes were not saved.') }}</strong>
+            <ul class="mb-0">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
+        </div>
+    @endif
 
     <div class="row g-4 mb-4">
         <div class="col-md-4">
             <x-admin.stat-card
                 :label="__('Default theme')"
-                :value="$selectedPresetLabel"
+                :value="$savedPresetLabel"
                 icon="mdi-palette-outline"
-                :help="__('This is the active theme that both admin and storefront pages use after saving.')"
+                :help="__('Saved theme currently used by the admin and storefront. Preview changes are not published until saved.')"
                 class="h-100"
             />
         </div>
@@ -212,7 +219,7 @@
                             <input type="text" name="custom_theme_name" class="form-control" value="{{ old('custom_theme_name') }}" placeholder="{{ __('Example: Green Fashion') }}">
                             <label class="branding-inline-switch mt-2" for="save_as_custom_theme">
                                 <span><strong>{{ __('Save as custom theme') }}</strong><small>{{ __('Keep this visual setup as a reusable theme preset.') }}</small></span>
-                                <span class="form-check form-switch branding-toggle-control"><input class="form-check-input" type="checkbox" role="switch" id="save_as_custom_theme" name="save_as_custom_theme" value="1" @checked(old('save_as_custom_theme'))></span>
+                                <span class="form-check form-switch branding-toggle-control"><input type="hidden" name="save_as_custom_theme" value="0"><input class="form-check-input" type="checkbox" role="switch" id="save_as_custom_theme" name="save_as_custom_theme" value="1" @checked(old('save_as_custom_theme'))></span>
                             </label>
                         </div>
                     </div>
@@ -315,7 +322,7 @@
                             <div class="branding-toggle-row">
                                 <label class="branding-toggle-copy" for="show_home_hero">{{ __('Show hero') }}</label>
                                 <div class="form-check form-switch branding-toggle-control">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="show_home_hero" name="show_home_hero" value="1" @checked(old('show_home_hero', $settings['show_home_hero'] ?? true))>
+                                    <input type="hidden" name="show_home_hero" value="0"><input class="form-check-input" type="checkbox" role="switch" id="show_home_hero" name="show_home_hero" value="1" @checked(old('show_home_hero', $settings['show_home_hero'] ?? true))>
                                 </div>
                             </div>
                         </div>
@@ -323,7 +330,7 @@
                             <div class="branding-toggle-row">
                                 <label class="branding-toggle-copy" for="show_home_categories">{{ __('Show categories') }}</label>
                                 <div class="form-check form-switch branding-toggle-control">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="show_home_categories" name="show_home_categories" value="1" @checked(old('show_home_categories', $settings['show_home_categories'] ?? true))>
+                                    <input type="hidden" name="show_home_categories" value="0"><input class="form-check-input" type="checkbox" role="switch" id="show_home_categories" name="show_home_categories" value="1" @checked(old('show_home_categories', $settings['show_home_categories'] ?? true))>
                                 </div>
                             </div>
                         </div>
@@ -331,7 +338,7 @@
                             <div class="branding-toggle-row">
                                 <label class="branding-toggle-copy" for="show_home_featured_categories">{{ __('Show featured categories') }}</label>
                                 <div class="form-check form-switch branding-toggle-control">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="show_home_featured_categories" name="show_home_featured_categories" value="1" @checked(old('show_home_featured_categories', $settings['show_home_featured_categories'] ?? true))>
+                                    <input type="hidden" name="show_home_featured_categories" value="0"><input class="form-check-input" type="checkbox" role="switch" id="show_home_featured_categories" name="show_home_featured_categories" value="1" @checked(old('show_home_featured_categories', $settings['show_home_featured_categories'] ?? true))>
                                 </div>
                             </div>
                         </div>
@@ -339,7 +346,7 @@
                             <div class="branding-toggle-row">
                                 <label class="branding-toggle-copy" for="show_home_featured_products">{{ __('Show featured') }}</label>
                                 <div class="form-check form-switch branding-toggle-control">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="show_home_featured_products" name="show_home_featured_products" value="1" @checked(old('show_home_featured_products', $settings['show_home_featured_products'] ?? true))>
+                                    <input type="hidden" name="show_home_featured_products" value="0"><input class="form-check-input" type="checkbox" role="switch" id="show_home_featured_products" name="show_home_featured_products" value="1" @checked(old('show_home_featured_products', $settings['show_home_featured_products'] ?? true))>
                                 </div>
                             </div>
                         </div>
@@ -347,7 +354,7 @@
                             <div class="branding-toggle-row">
                                 <label class="branding-toggle-copy" for="show_home_latest_products">{{ __('Show latest') }}</label>
                                 <div class="form-check form-switch branding-toggle-control">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="show_home_latest_products" name="show_home_latest_products" value="1" @checked(old('show_home_latest_products', $settings['show_home_latest_products'] ?? true))>
+                                    <input type="hidden" name="show_home_latest_products" value="0"><input class="form-check-input" type="checkbox" role="switch" id="show_home_latest_products" name="show_home_latest_products" value="1" @checked(old('show_home_latest_products', $settings['show_home_latest_products'] ?? true))>
                                 </div>
                             </div>
                         </div>
@@ -355,7 +362,7 @@
                             <div class="branding-toggle-row">
                                 <label class="branding-toggle-copy" for="show_home_best_sellers">{{ __('Show best sellers') }}</label>
                                 <div class="form-check form-switch branding-toggle-control">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="show_home_best_sellers" name="show_home_best_sellers" value="1" @checked(old('show_home_best_sellers', $settings['show_home_best_sellers'] ?? true))>
+                                    <input type="hidden" name="show_home_best_sellers" value="0"><input class="form-check-input" type="checkbox" role="switch" id="show_home_best_sellers" name="show_home_best_sellers" value="1" @checked(old('show_home_best_sellers', $settings['show_home_best_sellers'] ?? true))>
                                 </div>
                             </div>
                         </div>
@@ -363,7 +370,7 @@
                             <div class="branding-toggle-row">
                                 <label class="branding-toggle-copy" for="show_home_on_sale_products">{{ __('Show on sale') }}</label>
                                 <div class="form-check form-switch branding-toggle-control">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="show_home_on_sale_products" name="show_home_on_sale_products" value="1" @checked(old('show_home_on_sale_products', $settings['show_home_on_sale_products'] ?? true))>
+                                    <input type="hidden" name="show_home_on_sale_products" value="0"><input class="form-check-input" type="checkbox" role="switch" id="show_home_on_sale_products" name="show_home_on_sale_products" value="1" @checked(old('show_home_on_sale_products', $settings['show_home_on_sale_products'] ?? true))>
                                 </div>
                             </div>
                         </div>
@@ -371,7 +378,7 @@
                             <div class="branding-toggle-row">
                                 <label class="branding-toggle-copy" for="show_home_manual_featured_products">{{ __('Show manual featured') }}</label>
                                 <div class="form-check form-switch branding-toggle-control">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="show_home_manual_featured_products" name="show_home_manual_featured_products" value="1" @checked(old('show_home_manual_featured_products', $settings['show_home_manual_featured_products'] ?? false))>
+                                    <input type="hidden" name="show_home_manual_featured_products" value="0"><input class="form-check-input" type="checkbox" role="switch" id="show_home_manual_featured_products" name="show_home_manual_featured_products" value="1" @checked(old('show_home_manual_featured_products', $settings['show_home_manual_featured_products'] ?? false))>
                                 </div>
                             </div>
                         </div>
@@ -379,7 +386,7 @@
                             <div class="branding-toggle-row">
                                 <label class="branding-toggle-copy" for="show_home_promo_banners">{{ __('Show promo banners') }}</label>
                                 <div class="form-check form-switch branding-toggle-control">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="show_home_promo_banners" name="show_home_promo_banners" value="1" @checked(old('show_home_promo_banners', $settings['show_home_promo_banners'] ?? true))>
+                                    <input type="hidden" name="show_home_promo_banners" value="0"><input class="form-check-input" type="checkbox" role="switch" id="show_home_promo_banners" name="show_home_promo_banners" value="1" @checked(old('show_home_promo_banners', $settings['show_home_promo_banners'] ?? true))>
                                 </div>
                             </div>
                         </div>
@@ -387,7 +394,7 @@
                             <div class="branding-toggle-row">
                                 <label class="branding-toggle-copy" for="show_home_trust_blocks">{{ __('Show trust blocks') }}</label>
                                 <div class="form-check form-switch branding-toggle-control">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="show_home_trust_blocks" name="show_home_trust_blocks" value="1" @checked(old('show_home_trust_blocks', $settings['show_home_trust_blocks'] ?? true))>
+                                    <input type="hidden" name="show_home_trust_blocks" value="0"><input class="form-check-input" type="checkbox" role="switch" id="show_home_trust_blocks" name="show_home_trust_blocks" value="1" @checked(old('show_home_trust_blocks', $settings['show_home_trust_blocks'] ?? true))>
                                 </div>
                             </div>
                         </div>
@@ -395,7 +402,7 @@
                             <div class="branding-toggle-row">
                                 <label class="branding-toggle-copy" for="show_home_promo_banner">{{ __('Keep legacy promo block') }}</label>
                                 <div class="form-check form-switch branding-toggle-control">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="show_home_promo_banner" name="show_home_promo_banner" value="1" @checked(old('show_home_promo_banner', $settings['show_home_promo_banner'] ?? false))>
+                                    <input type="hidden" name="show_home_promo_banner" value="0"><input class="form-check-input" type="checkbox" role="switch" id="show_home_promo_banner" name="show_home_promo_banner" value="1" @checked(old('show_home_promo_banner', $settings['show_home_promo_banner'] ?? false))>
                                 </div>
                             </div>
                         </div>
@@ -583,7 +590,7 @@
                                     <div class="row g-3">
                                         <div class="col-md-8"><label class="form-label fw-semibold">{{ __('Banner') }} {{ $i }} {{ __('title') }}</label><input type="text" name="promo_banner_{{ $i }}_title" value="{{ old("promo_banner_{$i}_title", $settings["promo_banner_{$i}_title"] ?? '') }}" class="form-control"></div>
                                         <div class="col-md-2"><label class="form-label fw-semibold">{{ __('Sort') }}</label><input type="number" min="1" max="99" name="promo_banner_{{ $i }}_sort_order" value="{{ old("promo_banner_{$i}_sort_order", $settings["promo_banner_{$i}_sort_order"] ?? $i) }}" class="form-control"></div>
-                                        <div class="col-md-2 d-flex align-items-end"><label class="branding-compact-switch" for="promo_banner_{{ $i }}_active"><span>{{ __('Active') }}</span><span class="form-check form-switch branding-toggle-control"><input class="form-check-input" type="checkbox" role="switch" id="promo_banner_{{ $i }}_active" name="promo_banner_{{ $i }}_active" value="1" @checked(old("promo_banner_{$i}_active", $settings["promo_banner_{$i}_active"] ?? true))></span></label></div>
+                                        <div class="col-md-2 d-flex align-items-end"><label class="branding-compact-switch" for="promo_banner_{{ $i }}_active"><span>{{ __('Active') }}</span><span class="form-check form-switch branding-toggle-control"><input type="hidden" name="promo_banner_{{ $i }}_active" value="0"><input class="form-check-input" type="checkbox" role="switch" id="promo_banner_{{ $i }}_active" name="promo_banner_{{ $i }}_active" value="1" @checked(old("promo_banner_{$i}_active", $settings["promo_banner_{$i}_active"] ?? true))></span></label></div>
                                         <div class="col-12"><label class="form-label fw-semibold">{{ __('Subtitle') }}</label><textarea name="promo_banner_{{ $i }}_subtitle" class="form-control" rows="3">{{ old("promo_banner_{$i}_subtitle", $settings["promo_banner_{$i}_subtitle"] ?? '') }}</textarea></div>
                                         <div class="col-md-4"><label class="form-label fw-semibold">{{ __('Button text') }}</label><input type="text" name="promo_banner_{{ $i }}_button_text" value="{{ old("promo_banner_{$i}_button_text", $settings["promo_banner_{$i}_button_text"] ?? '') }}" class="form-control"></div>
                                         <div class="col-md-8"><label class="form-label fw-semibold">{{ __('Button link') }}</label><input type="text" name="promo_banner_{{ $i }}_button_link" value="{{ old("promo_banner_{$i}_button_link", $settings["promo_banner_{$i}_button_link"] ?? '#featured-products') }}" class="form-control"></div>
@@ -655,7 +662,7 @@
                                         <div class="col-md-5"><label class="form-label fw-semibold">{{ __('Block') }} {{ $i }} {{ __('title') }}</label><input type="text" name="trust_block_{{ $i }}_title" value="{{ old("trust_block_{$i}_title", $settings["trust_block_{$i}_title"] ?? '') }}" class="form-control"></div>
                                         <div class="col-md-3"><label class="form-label fw-semibold">{{ __('Icon class') }}</label><input type="text" name="trust_block_{{ $i }}_icon" value="{{ old("trust_block_{$i}_icon", $settings["trust_block_{$i}_icon"] ?? 'bi bi-stars') }}" class="form-control" placeholder="bi bi-truck"></div>
                                         <div class="col-md-2"><label class="form-label fw-semibold">{{ __('Sort') }}</label><input type="number" min="1" max="99" name="trust_block_{{ $i }}_sort_order" value="{{ old("trust_block_{$i}_sort_order", $settings["trust_block_{$i}_sort_order"] ?? $i) }}" class="form-control"></div>
-                                        <div class="col-md-2 d-flex align-items-end"><label class="branding-compact-switch" for="trust_block_{{ $i }}_active"><span>{{ __('Active') }}</span><span class="form-check form-switch branding-toggle-control"><input class="form-check-input" type="checkbox" role="switch" id="trust_block_{{ $i }}_active" name="trust_block_{{ $i }}_active" value="1" @checked(old("trust_block_{$i}_active", $settings["trust_block_{$i}_active"] ?? true))></span></label></div>
+                                        <div class="col-md-2 d-flex align-items-end"><label class="branding-compact-switch" for="trust_block_{{ $i }}_active"><span>{{ __('Active') }}</span><span class="form-check form-switch branding-toggle-control"><input type="hidden" name="trust_block_{{ $i }}_active" value="0"><input class="form-check-input" type="checkbox" role="switch" id="trust_block_{{ $i }}_active" name="trust_block_{{ $i }}_active" value="1" @checked(old("trust_block_{$i}_active", $settings["trust_block_{$i}_active"] ?? true))></span></label></div>
                                         <div class="col-12"><label class="form-label fw-semibold">{{ __('Subtitle') }}</label><textarea name="trust_block_{{ $i }}_subtitle" class="form-control" rows="3">{{ old("trust_block_{$i}_subtitle", $settings["trust_block_{$i}_subtitle"] ?? '') }}</textarea></div>
                                     </div>
                                 </div>
@@ -811,9 +818,9 @@
             <div class="admin-form-actions-subtitle">{{ __('Review presets, colors, media assets, and live preview changes, then save your branding workspace when you are ready.') }}</div>
         </div>
         <div class="admin-form-actions-buttons">
-            <span class="branding-save-state" id="brandingSaveState" data-clean-text="{{ __('No unsaved changes') }}" data-dirty-text="{{ __('Unsaved changes') }}">
+            <span class="branding-save-state {{ $errors->any() ? 'is-dirty' : '' }}" id="brandingSaveState" data-clean-text="{{ __('No unsaved changes') }}" data-dirty-text="{{ __('Unsaved changes') }}">
                 <i class="mdi mdi-check-circle-outline"></i>
-                <span>{{ __('No unsaved changes') }}</span>
+                <span>{{ $errors->any() ? __('Unsaved changes') : __('No unsaved changes') }}</span>
             </span>
             <button class="btn btn-primary btn-text-icon" data-loading-text="{{ __('Saving...') }}">
                 <i class="mdi mdi-content-save-outline"></i>
@@ -904,12 +911,12 @@ html[dir="rtl"] .branding-toggle-row{text-align:right}
 .customer-theme-preview{--preview-control-radius:14px;--preview-media-radius:14px;--preview-lift:-4px;padding:1rem;border:1px solid var(--preview-border,#dbe3ef);border-radius:1.25rem;background:var(--preview-bg,#f8fafc);overflow:hidden}
 .customer-theme-preview__nav{display:flex;align-items:center;gap:.6rem;padding:.15rem 0 .85rem;color:var(--preview-secondary,#0f172a)}.customer-theme-preview__nav strong{font-size:.78rem;max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .customer-theme-preview__logo{width:30px;height:30px;flex:0 0 30px;border-radius:9px;background:linear-gradient(135deg,var(--preview-primary,#2563eb),var(--preview-secondary,#0f172a))}
-.customer-theme-preview__search{margin-inline-start:auto;width:34px;height:28px;border-radius:999px;display:grid;place-items:center;background:var(--preview-admin-surface,#fff);border:1px solid var(--preview-border,#dbe3ef);color:var(--preview-primary,#2563eb)}
+.customer-theme-preview__search{margin-inline-start:auto;width:34px;height:28px;border-radius:999px;display:grid;place-items:center;background:var(--preview-customer-surface,#fff);border:1px solid var(--preview-border,#dbe3ef);color:var(--preview-primary,#2563eb)}
 .customer-theme-preview__hero{min-height:132px;border-radius:var(--preview-control-radius);background:linear-gradient(135deg,color-mix(in srgb,var(--preview-primary,#2563eb) 20%,white),color-mix(in srgb,var(--preview-secondary,#0f172a) 13%,white));margin-bottom:1rem;padding:1rem;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:.38rem;color:var(--preview-secondary,#0f172a)}
 .customer-theme-preview__accent{display:block;width:2.4rem;height:.3rem;border-radius:999px;background:var(--preview-accent,#0891b2)}.customer-theme-preview__hero strong{font-size:1rem;line-height:1.15;max-width:90%}.customer-theme-preview__hero small{font-size:.66rem;line-height:1.35;opacity:.7;max-width:90%}
 .customer-theme-preview__hero-cta{display:inline-flex;margin-top:.25rem;padding:.42rem .7rem;border-radius:var(--preview-control-radius);background:var(--preview-primary,#2563eb);color:var(--preview-button-text,#fff);font-size:.65rem;font-weight:850}
 .customer-theme-preview__section-head{display:flex;justify-content:space-between;align-items:end;gap:.5rem;margin-bottom:.65rem;color:var(--preview-secondary,#0f172a)}.customer-theme-preview__section-head>span:first-child{display:grid}.customer-theme-preview__section-head strong{font-size:.76rem}.customer-theme-preview__section-head small{font-size:.58rem;opacity:.62}.customer-theme-preview__link{font-size:.6rem;font-weight:800;color:var(--preview-primary,#2563eb)}
-.customer-theme-preview__products{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}.customer-theme-preview__product{display:flex;flex-direction:column;gap:.5rem;padding:.55rem;border-radius:var(--preview-control-radius);background:var(--preview-admin-surface,#fff);border:1px solid var(--preview-border,#dbe3ef);min-width:0}.customer-theme-preview__product-image{height:64px;border-radius:var(--preview-media-radius);display:grid;place-items:center;background:linear-gradient(145deg,var(--preview-soft,#eff6ff),color-mix(in srgb,var(--preview-accent,#0891b2) 13%,white));color:var(--preview-primary,#2563eb);font-size:1.25rem}.customer-theme-preview__product-copy{display:grid;gap:.18rem;min-width:0;color:var(--preview-secondary,#0f172a)}.customer-theme-preview__product-copy strong{font-size:.66rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.customer-theme-preview__price{font-size:.72rem;font-weight:900;color:var(--preview-primary,#2563eb)}
+.customer-theme-preview__products{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}.customer-theme-preview__product{display:flex;flex-direction:column;gap:.5rem;padding:.55rem;border-radius:var(--preview-radius,18px);background:var(--preview-customer-surface,#fff);border:1px solid var(--preview-border,#dbe3ef);min-width:0}.customer-theme-preview__product-image{height:64px;border-radius:var(--preview-media-radius);display:grid;place-items:center;background:linear-gradient(145deg,var(--preview-soft,#eff6ff),color-mix(in srgb,var(--preview-accent,#0891b2) 13%,white));color:var(--preview-primary,#2563eb);font-size:1.25rem}.customer-theme-preview__product-copy{display:grid;gap:.18rem;min-width:0;color:var(--preview-secondary,#0f172a)}.customer-theme-preview__product-copy strong{font-size:.66rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.customer-theme-preview__price{font-size:.72rem;font-weight:900;color:var(--preview-primary,#2563eb)}
 .customer-theme-preview__badge{width:max-content;display:inline-flex;padding:.18rem .38rem;border-radius:.45rem;background:var(--preview-soft,#eff6ff);border:1px solid var(--preview-border,#dbe3ef);font-size:.5rem;font-weight:800;color:var(--preview-primary,#2563eb)}.customer-theme-preview__badge[data-style="pill"]{border-radius:999px}.customer-theme-preview__badge[data-style="outline"]{background:transparent;border-color:var(--preview-primary,#2563eb)}.customer-theme-preview__badge[data-style="soft"]{border-color:color-mix(in srgb,var(--preview-primary,#2563eb) 18%,var(--preview-border,#dbe3ef))}
 .customer-theme-preview__trust{display:flex;gap:.45rem;flex-wrap:wrap;margin-top:.75rem;padding-top:.65rem;border-top:1px solid var(--preview-border,#dbe3ef)}.customer-theme-preview__trust span{display:inline-flex;align-items:center;gap:.25rem;font-size:.54rem;font-weight:750;color:var(--preview-secondary,#0f172a);opacity:.75}.customer-theme-preview__trust i{color:var(--preview-primary,#2563eb)}
 .admin-promo-meta{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;min-height:100%;padding:1.25rem;border:1px dashed var(--admin-border);border-radius:1rem;background:color-mix(in srgb,var(--admin-surface) 92%,var(--admin-primary-soft))}
@@ -992,18 +999,18 @@ document.addEventListener('DOMContentLoaded', function () {
         if (presetSelect) presetSelect.value = key;
         setActivePresetCard(key);
         presetSelect?.setAttribute('data-applied-preset', key);
-        const profile = document.querySelector('[data-theme-preset-choice="' + key + '"]')?.dataset.themeProfile || 'balanced';
+        updatePreview();
+        if (markDirty) setDirtyState(true);
+    }
+
+    function updatePreview() {
+        const profile = document.querySelector('[data-theme-preset-choice="' + (presetSelect?.value || '') + '"]')?.dataset.themeProfile || 'balanced';
         const profileTokens = { refined:['8px','6px','-2px'], sharp:['10px','8px','-3px'], playful:['18px','20px','-5px'], organic:['14px','16px','-3px'], balanced:['14px','14px','-4px'] };
         const tokens = profileTokens[profile] || profileTokens.balanced;
         const preview = document.getElementById('customerThemePreview');
         preview?.style.setProperty('--preview-control-radius', tokens[0]);
         preview?.style.setProperty('--preview-media-radius', tokens[1]);
         preview?.style.setProperty('--preview-lift', tokens[2]);
-        updatePreview();
-        if (markDirty) setDirtyState(true);
-    }
-
-    function updatePreview() {
         const root = document.documentElement;
         const set = (key, id, fallback) => root.style.setProperty(key, document.getElementById(id)?.value || fallback);
         set('--preview-primary', 'brand_primary_color', '#2563eb');
@@ -1016,8 +1023,9 @@ document.addEventListener('DOMContentLoaded', function () {
         set('--preview-sidebar', 'admin_sidebar_color', '#0b1220');
         set('--preview-header', 'admin_header_color', '#ffffff');
         set('--preview-admin-surface', 'admin_surface_color', '#ffffff');
+        set('--preview-customer-surface', 'brand_surface_color', '#ffffff');
         set('--preview-admin-border', 'admin_card_border_color', '#e2e8f0');
-        root.style.setProperty('--preview-radius', form?.querySelector('[name="customer_card_radius"]')?.value || 18);
+        root.style.setProperty('--preview-radius', Math.max(8, Math.min(40, Number(form?.querySelector('[name="customer_card_radius"]')?.value) || 18)) + 'px');
         document.querySelectorAll('[data-preview-badge]').forEach((badge) => badge.dataset.style = form?.querySelector('[name="customer_badge_style"]')?.value || 'soft');
         const copy = (name, selector, fallback) => { const input = form?.querySelector('[name="' + name + '"]'); const target = document.querySelector(selector); if (target) target.textContent = (input?.value || '').trim() || fallback; };
         copy('store_name', '[data-preview-store-name]', @json(__('Your store')));
@@ -1180,7 +1188,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     setActivePresetCard(presetSelect?.value || '');
     presetSelect?.setAttribute('data-applied-preset', presetSelect?.value || '');
-    setDirtyState(false);
+    setDirtyState(errorFields.length > 0);
     updatePreview();
 });
 </script>

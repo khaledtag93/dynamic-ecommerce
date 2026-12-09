@@ -8,9 +8,14 @@
 <div class="admin-page-shell settings-page">
 <div class="admin-card">
     <div class="admin-card-body">
-        <form class="admin-form-shell" method="POST" action="{{ route('admin.settings.payments.update') }}" data-admin-section-tabs="payment-settings" data-admin-section-history="true">
+        <form class="admin-form-shell" method="POST" action="{{ route('admin.settings.payments.update') }}" data-admin-section-tabs="payment-settings" data-admin-section-history="true" data-admin-error-fields="{{ json_encode($errors->keys()) }}">
             @csrf
             @method('PUT')
+            @if($errors->any())
+                <div class="alert alert-danger" role="alert">
+                    @foreach($errors->all() as $message)<div>{{ $message }}</div>@endforeach
+                </div>
+            @endif
 
             <x-admin.section-tabs id="payment-settings" :sections="[
                 'methods' => __('Payment methods'),
@@ -47,21 +52,24 @@
             <div class="row g-4 mb-4 admin-settings-section">
                 <div class="col-md-4">
                     <label class="form-check admin-switch-card h-100 d-block p-3 rounded-4 border">
-                        <input type="checkbox" class="form-check-input me-2" name="payment_cod_enabled" value="1" @checked(($storeSettings['payment_cod_enabled'] ?? '1') === '1')>
+                        <input type="hidden" name="payment_cod_enabled" value="0">
+                        <input type="checkbox" class="form-check-input me-2" name="payment_cod_enabled" value="1" @checked(in_array(old('payment_cod_enabled', $storeSettings['payment_cod_enabled'] ?? '1'), ['1', 1, true], true))>
                         <span class="fw-bold">{{ __('Cash on Delivery') }}</span>
                         <div class="text-muted small mt-2">{{ __('Keep COD available for manual doorstep collection.') }}</div>
                     </label>
                 </div>
                 <div class="col-md-4">
                     <label class="form-check admin-switch-card h-100 d-block p-3 rounded-4 border">
-                        <input type="checkbox" class="form-check-input me-2" name="payment_bank_transfer_enabled" value="1" @checked(($storeSettings['payment_bank_transfer_enabled'] ?? '1') === '1')>
+                        <input type="hidden" name="payment_bank_transfer_enabled" value="0">
+                        <input type="checkbox" class="form-check-input me-2" name="payment_bank_transfer_enabled" value="1" @checked(in_array(old('payment_bank_transfer_enabled', $storeSettings['payment_bank_transfer_enabled'] ?? '1'), ['1', 1, true], true))>
                         <span class="fw-bold">{{ __('Bank Transfer') }}</span>
                         <div class="text-muted small mt-2">{{ __('Allow manual transfer flow with localized instructions.') }}</div>
                     </label>
                 </div>
                 <div class="col-md-4">
                     <label class="form-check admin-switch-card h-100 d-block p-3 rounded-4 border">
-                        <input type="checkbox" class="form-check-input me-2" name="payment_online_enabled" value="1" @checked(($storeSettings['payment_online_enabled'] ?? '1') === '1')>
+                        <input type="hidden" name="payment_online_enabled" value="0">
+                        <input type="checkbox" class="form-check-input me-2" name="payment_online_enabled" value="1" @checked(in_array(old('payment_online_enabled', $storeSettings['payment_online_enabled'] ?? '1'), ['1', 1, true], true))>
                         <span class="fw-bold">{{ __('Online Payment') }}</span>
                         <div class="text-muted small mt-2">{{ __('Use the configured hosted gateway for secure online payment.') }}</div>
                     </label>
@@ -79,8 +87,8 @@
                 <div class="col-md-4">
                     <label class="form-label fw-semibold" for="paymentGatewayMode">{{ __('Gateway mode') }}</label>
                     <select id="paymentGatewayMode" name="payment_gateway_mode" class="form-select">
-                        <option value="sandbox" @selected(($storeSettings['payment_gateway_mode'] ?? 'sandbox') === 'sandbox')>{{ __('Sandbox') }}</option>
-                        <option value="live" @selected(($storeSettings['payment_gateway_mode'] ?? 'sandbox') === 'live')>{{ __('Live') }}</option>
+                        <option value="sandbox" @selected(old('payment_gateway_mode', $storeSettings['payment_gateway_mode'] ?? 'sandbox') === 'sandbox')>{{ __('Sandbox') }}</option>
+                        <option value="live" @selected(old('payment_gateway_mode', $storeSettings['payment_gateway_mode'] ?? 'sandbox') === 'live')>{{ __('Live') }}</option>
                     </select>
                 </div>
                 <div class="col-md-4">

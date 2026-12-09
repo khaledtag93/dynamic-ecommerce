@@ -448,6 +448,41 @@ class WorkforceLeaveManagementTest extends TestCase
             ->assertOk();
     }
 
+    public function test_review_schedule_conflicts_use_workforce_local_day_in_full_and_live_views(): void
+    {
+        config(['workforce.timezone' => 'Africa/Cairo']);
+        Carbon::setTestNow('2026-12-01 10:00:00');
+        app(AuthorizationService::class)->syncDefaults();
+        $manager = $this->createSuperAdmin();
+        $employee = $this->employeeFor($this->staffWithRole('cashier'), 'EMP-LOCAL-BOUNDARY');
+        $type = $this->leaveType('QA-LOCAL', 20);
+        $leave = $this->pendingLeave($employee, $type, '2026-12-10', '2026-12-10', 1);
+        // Cairo midnight is 22:00 UTC on the previous day in December.
+        // The first shift overlaps the leave; the second starts at its exclusive end.
+        foreach ([
+            ['2026-12-09 22:30:00', '2026-12-09 23:30:00'],
+            ['2026-12-10 22:00:00', '2026-12-10 23:00:00'],
+        ] as [$start, $end]) {
+            app(WorkShiftService::class)->create($employee, [
+                'starts_at' => $start, 'ends_at' => $end,
+                'status' => EmployeeWorkShift::STATUS_PUBLISHED,
+            ], $manager);
+        }
+        $url = route('admin.workforce.leave.index', ['search' => 'EMP-LOCAL-BOUNDARY']);
+        $this->actingAs($manager)->withSession(['locale' => 'en'])->get($url)
+            ->assertOk()->assertViewHas('scheduleConflicts', fn ($counts) => $counts->get($leave->id) === 1);
+        $this->withHeader('X-Live-List', '1')->get($url)
+            ->assertOk()->assertSee('1 shift conflict');
+        $this->patch(route('admin.workforce.leave.approve', $leave))->assertSessionHasErrors('leave');
+        $this->assertSame(EmployeeLeaveRequest::STATUS_PENDING, $leave->fresh()->status);
+        $first = $employee->workShifts()->orderBy('starts_at')->firstOrFail();
+        app(WorkShiftService::class)->cancel($first, $manager);
+        $this->get($url)->assertOk()->assertSee('No schedule conflict');
+        $this->patch(route('admin.workforce.leave.approve', $leave))
+            ->assertRedirect(route('admin.workforce.leave.index'));
+        $this->assertSame(EmployeeLeaveRequest::STATUS_APPROVED, $leave->fresh()->status);
+    }
+
     private function staffWithRole(string $slug): User
     {
         $user = User::factory()->create(['role_as' => 1]);

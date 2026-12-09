@@ -6456,5 +6456,7 @@
     "Sellable stock": "المخزون المتاح للبيع",
     "The leave request changed. Refresh and review it again.": "تغيّر طلب الإجازة. حدّث الصفحة وراجعه مرة أخرى.",
     "Apply template": "تطبيق القالب",
-    "Apply this template? It replaces the draft and sets its visibility.": "هل تريد تطبيق هذا القالب؟ سيستبدل المسودة ويحدد نطاق ظهورها."
+    "Apply this template? It replaces the draft and sets its visibility.": "هل تريد تطبيق هذا القالب؟ سيستبدل المسودة ويحدد نطاق ظهورها.",
+    "Changes were not saved.": "لم يتم حفظ التغييرات.",
+    "Saved theme currently used by the admin and storefront. Preview changes are not published until saved.": "السمة المحفوظة المستخدمة حاليًا في الإدارة والمتجر. لا تُنشر تغييرات المعاينة قبل حفظها."
 }

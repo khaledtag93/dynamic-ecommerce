@@ -11,6 +11,61 @@ class BrandingSettingsExperienceTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_rejected_configuration_drafts_do_not_publish_and_corrected_save_reaches_storefront(): void
+    {
+        $owner = $this->createSuperAdmin();
+        $this->actingAs($owner)->withSession(['locale' => 'en']);
+        $branding = route('admin.settings.branding');
+        $content = route('admin.settings.content');
+        WebsiteSetting::setValue('theme_preset', 'professional_commerce', 'branding');
+        WebsiteSetting::setValue('show_home_hero', '1', 'branding');
+        WebsiteSetting::setValue('contact_show_email', '1', 'content');
+        WebsiteSetting::setValue('store_support_email', 'qa-visible@example.test', 'content');
+        $draft = [
+            'project_name' => 'Synthetic Configuration',
+            'store_name' => 'Synthetic Draft Store',
+            'theme_preset' => 'royal_navy',
+            'brand_surface_color' => '#fffdf8',
+            'admin_surface_color' => '#e0f2fe',
+            'customer_card_radius' => 26,
+            'default_locale' => 'en',
+            'show_home_hero' => '0',
+        ];
+        $this->from($branding)->put(route('admin.settings.branding.update'), $draft + [
+            'hero_primary_button_link' => 'javascript:invalid',
+        ])->assertRedirect($branding)->assertSessionHasErrors('hero_primary_button_link');
+        $page = $this->get($branding)->assertOk()->assertSee('data-branding-validation', false)
+            ->assertSee('branding-save-state is-dirty', false);
+        $dom = new \DOMDocument();
+        @$dom->loadHTML($page->getContent(), LIBXML_NONET);
+        $xpath = new \DOMXPath($dom);
+        $this->assertSame('royal_navy', $xpath->query('//*[@id="theme_preset"]/option[@selected]')->item(0)->getAttribute('value'));
+        $this->assertFalse($xpath->query('//*[@id="show_home_hero"]')->item(0)->hasAttribute('checked'));
+        $this->assertSame('professional_commerce', WebsiteSetting::getValue('theme_preset'));
+        $this->assertSame('1', (string) WebsiteSetting::getValue('show_home_hero'));
+        $this->get(route('frontend.home'))->assertOk()->assertDontSee('Synthetic Draft Store');
+        $this->put(route('admin.settings.branding.update'), $draft)->assertSessionHasNoErrors();
+        $this->assertSame('royal_navy', WebsiteSetting::getValue('theme_preset'));
+        $this->assertFalse(filter_var(WebsiteSetting::getValue('show_home_hero'), FILTER_VALIDATE_BOOLEAN));
+        $this->get(route('frontend.home'))->assertOk()->assertSee('Synthetic Draft Store')
+            ->assertSee('--lc-surface: #fffdf8;', false)->assertSee('--lc-card-radius: 26px;', false);
+        $copy = ['contact_show_email' => '0', 'store_support_email' => 'qa-visible@example.test',
+            'contact_page_title_en' => 'Synthetic contact title'];
+        $this->from($content)->put(route('admin.settings.content.update'), $copy + [
+            'store_business_website' => 'ftp://example.test',
+        ])->assertRedirect($content)->assertSessionHasErrors('store_business_website');
+        $page = $this->get($content)->assertOk()->assertSee('data-content-validation', false);
+        @$dom->loadHTML($page->getContent(), LIBXML_NONET);
+        $xpath = new \DOMXPath($dom);
+        $this->assertFalse($xpath->query('//*[@id="contact_show_email"]')->item(0)->hasAttribute('checked'));
+        $this->assertSame('1', (string) WebsiteSetting::getValue('contact_show_email'));
+        $this->get(route('frontend.contact'))->assertOk()->assertSee('mailto:qa-visible@example.test', false);
+        $this->put(route('admin.settings.content.update'), $copy)->assertSessionHasNoErrors();
+        $this->assertSame('0', (string) WebsiteSetting::getValue('contact_show_email'));
+        $this->get(route('frontend.contact'))->assertOk()->assertSee('Synthetic contact title')
+            ->assertDontSee('mailto:qa-visible@example.test', false);
+    }
+
     public function test_branding_workspace_exposes_visual_professional_theme_controls(): void
     {
         $owner = $this->createSuperAdmin();
