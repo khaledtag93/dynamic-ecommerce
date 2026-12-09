@@ -999,18 +999,18 @@ document.addEventListener('DOMContentLoaded', function () {
         if (presetSelect) presetSelect.value = key;
         setActivePresetCard(key);
         presetSelect?.setAttribute('data-applied-preset', key);
-        const profile = document.querySelector('[data-theme-preset-choice="' + key + '"]')?.dataset.themeProfile || 'balanced';
+        updatePreview();
+        if (markDirty) setDirtyState(true);
+    }
+
+    function updatePreview() {
+        const profile = document.querySelector('[data-theme-preset-choice="' + (presetSelect?.value || '') + '"]')?.dataset.themeProfile || 'balanced';
         const profileTokens = { refined:['8px','6px','-2px'], sharp:['10px','8px','-3px'], playful:['18px','20px','-5px'], organic:['14px','16px','-3px'], balanced:['14px','14px','-4px'] };
         const tokens = profileTokens[profile] || profileTokens.balanced;
         const preview = document.getElementById('customerThemePreview');
         preview?.style.setProperty('--preview-control-radius', tokens[0]);
         preview?.style.setProperty('--preview-media-radius', tokens[1]);
         preview?.style.setProperty('--preview-lift', tokens[2]);
-        updatePreview();
-        if (markDirty) setDirtyState(true);
-    }
-
-    function updatePreview() {
         const root = document.documentElement;
         const set = (key, id, fallback) => root.style.setProperty(key, document.getElementById(id)?.value || fallback);
         set('--preview-primary', 'brand_primary_color', '#2563eb');
