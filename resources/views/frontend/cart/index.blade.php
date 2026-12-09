@@ -56,6 +56,7 @@
                 @include('frontend.partials.behavioral-offers', ['cards' => $behavioralOffers['cards'] ?? collect()])
 
                 <div class="cart-live-status small text-muted mt-2 d-none" data-cart-live-status role="status" aria-live="polite"></div>
+                <a href="{{ route('cart.index') }}" data-cart-reload hidden>{{ __('Reload cart') }}</a>
             </div>
 
             @if($cart['items']->isEmpty())
@@ -112,12 +113,14 @@
                                             </div>
 
                                             <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap">
-                                                <form method="POST" action="{{ route('cart.update', $item) }}" class="d-flex align-items-center gap-2 cart-qty-auto-form" data-submit-loading>
+                                                <form method="POST" action="{{ route('cart.update', $item) }}" class="d-flex align-items-center gap-2 cart-qty-auto-form">
                                                     @csrf
                                                     @method('PATCH')
                                                     <div class="lc-qty-shell">
                                                         <label for="cartQuantity{{ $item->id }}" class="small text-muted fw-bold">{{ __('Qty') }}</label>
+                                                        <button type="button" class="btn lc-btn-soft cart-qty-step" data-cart-step="-1" aria-label="{{ __('Decrease quantity') }}">−</button>
                                                         <input id="cartQuantity{{ $item->id }}" type="number" name="quantity" min="1" step="1" inputmode="numeric" value="{{ $item->quantity }}" class="form-control lc-form-control text-center" required aria-required="true">
+                                                        <button type="button" class="btn lc-btn-soft cart-qty-step" data-cart-step="1" aria-label="{{ __('Increase quantity') }}">+</button>
                                                     </div>
                                                     <button type="submit" class="btn lc-btn-soft cart-qty-update-fallback" data-loading-text="{{ __('Updating...') }}">{{ __('Updating...') }}</button>
                                                 </form>
@@ -239,7 +242,7 @@
                                 </div>
 
                                 @auth
-                                    <a href="{{ route('checkout.index') }}" class="btn lc-btn-primary w-100">{{ __('Proceed to checkout') }}</a>
+                                    <a href="{{ route('checkout.index') }}" class="btn lc-btn-primary w-100" data-cart-checkout>{{ __('Proceed to checkout') }}</a>
                                 @else
                                     <a href="{{ route('login') }}" class="btn lc-btn-primary w-100">{{ __('Login to continue') }}</a>
                                 @endauth
@@ -303,7 +306,7 @@
 <style>
 .cart-offers-card{background:linear-gradient(180deg,var(--lc-surface) 0%,color-mix(in srgb,var(--lc-soft) 76%, white) 100%)}.cart-offer-signal{padding:.95rem;border-radius:1rem;background:color-mix(in srgb,var(--lc-surface) 92%,transparent);border:1px solid color-mix(in srgb,var(--lc-border) 80%, white);box-shadow:0 12px 30px color-mix(in srgb,var(--lc-primary) 7%, transparent)}.cart-offer-signal__chip{display:inline-flex;align-items:center;padding:.35rem .6rem;border-radius:999px;background:color-mix(in srgb,var(--lc-soft) 82%,var(--lc-surface));border:1px solid color-mix(in srgb,var(--lc-primary) 18%,var(--lc-border));color:var(--lc-primary-dark);font-size:.75rem;font-weight:800}
 .cart-aov-progress__bar{height:10px;border-radius:999px;background:color-mix(in srgb,var(--lc-border) 70%, white);overflow:hidden}.cart-aov-progress__bar span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--lc-primary),var(--lc-secondary))}.cart-aov-progress{background:linear-gradient(180deg,var(--lc-surface) 0%,color-mix(in srgb,var(--lc-soft) 72%, white) 100%)}
-.cart-live-enabled .cart-qty-update-fallback{display:none}.cart-remove-btn{font-weight:900}.cart-qty-auto-form[aria-busy="true"] input{opacity:.65}.cart-live-status{min-height:1.25rem}
+.cart-qty-step{display:none}.cart-live-enabled .cart-qty-step{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}.cart-live-enabled .cart-qty-update-fallback{display:none}.cart-remove-btn{font-weight:900}.cart-qty-auto-form[aria-busy="true"] input{opacity:.65}.cart-live-status{min-height:1.25rem}
 </style>
 @endpush
 
@@ -340,6 +343,7 @@ document.addEventListener('DOMContentLoaded', function () {
         };
 
         setText('[data-cart-items-count]', String(cart.items_count));
+        document.querySelectorAll('[data-layout-cart-count]').forEach(node => { node.textContent = String(cart.items_count); });
         setText('[data-cart-subtotal]', money(cart.subtotal));
         setText('[data-cart-coupon-discount]', money(cart.coupon_discount));
         setText('[data-cart-promotion-discount]', money(cart.promotion_discount));
@@ -378,141 +382,153 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     };
 
-    const submitCoupon = async (form) => {
-        if (form.dataset.cartCouponPending === '1') return;
-
-        form.dataset.cartCouponPending = '1';
-        form.setAttribute('aria-busy', 'true');
-        form.classList.add('lc-loading');
-
-        const button = form.querySelector('button[type="submit"]');
-        if (button) {
-            button.dataset.originalHtml = button.innerHTML;
-            button.innerHTML = '<span class="lc-loading-spinner" aria-hidden="true"></span>' + (button.dataset.loadingText || @json(__('Updating...')));
-            button.disabled = true;
-            button.setAttribute('aria-disabled', 'true');
+    // All quantity and coupon writes share one ordered queue, not independent
+    // requests that can overwrite the latest summary or race checkout.
+    const queue = [], drafts = new Map();
+    const checkout = root.querySelector('[data-cart-checkout]');
+    const reload = root.querySelector('[data-cart-reload]');
+    let running = false, uncertain = false;
+    const pendingMessage = @json(__('POS edits are pending. Please wait for the confirmed totals.'));
+    const unknownMessage = @json(__('The cart state could not be confirmed. Reload before continuing. Do not repeat the last action until you review the cart.'));
+    const skippedMessage = @json(__('Some pending edits were not sent. Review the cart and repeat only the missing actions.'));
+    const blocked = () => uncertain || running || queue.length > 0 || drafts.size > 0;
+    const sync = () => {
+        checkout?.setAttribute('aria-disabled', String(blocked()));
+        if (reload) reload.hidden = !uncertain;
+    };
+    const resetPending = () => {
+        const skipped = queue.length > 0 || drafts.size > 0;
+        queue.length = 0;
+        for (const draft of drafts.values()) clearTimeout(draft.timer);
+        drafts.clear();
+        root.querySelectorAll('.cart-qty-auto-form input[name="quantity"]').forEach(input => {
+            input.value = input.dataset.lastQuantity || input.value;
+        });
+        return skipped;
+    };
+    const pendingValue = input => {
+        if (drafts.has(input)) return drafts.get(input).value;
+        for (let i=queue.length-1; i>=0; i--) {
+            if (queue[i].input === input) return queue[i].value;
         }
-        showStatus(@json(__('Updating...')));
-
+        return null;
+    };
+    const drain = async () => {
+        if (running || uncertain || !queue.length) return;
+        running = true; sync();
         try {
-            const response = await fetch(form.action, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                    'Accept': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-Cart-Coupon-Live': '1',
-                },
-                body: new FormData(form),
-            });
-            const payload = await response.json().catch(() => ({}));
-
-            if (!response.ok) {
-                const errors = payload.errors || {};
-                const firstError = Object.values(errors).flat()[0];
-                throw new Error(firstError || payload.message || @json(__('Unable to update the cart right now.')));
-            }
-
-            updateCouponState(payload.coupon || null);
-            updateSummary(payload.cart || {});
-            showStatus(payload.message || @json(__('Cart updated successfully.')));
-        } catch (error) {
-            showStatus(error.message || @json(__('Unable to update the cart right now.')), true);
-        } finally {
-            if (button) {
-                button.disabled = false;
-                button.removeAttribute('aria-disabled');
-                if (button.dataset.originalHtml !== undefined) {
-                    button.innerHTML = button.dataset.originalHtml;
-                    delete button.dataset.originalHtml;
+            while (queue.length) {
+                const job = queue.shift();
+                if (job.input && job.value === job.input.dataset.lastQuantity) continue;
+                const form = job.form;
+                form.setAttribute('aria-busy','true');
+                showStatus(@json(__('Updating...')));
+                try {
+                    const body = job.body || new FormData(form);
+                    if (job.input) body.set('quantity',job.value);
+                    const response = await fetch(form.action,{
+                        method:'POST', credentials:'same-origin', cache:'no-store', redirect:'error',
+                        headers:{'Accept':'application/json','X-Requested-With':'XMLHttpRequest',
+                            ...(job.input ? {'X-Cart-Live':'1'} : {'X-Cart-Coupon-Live':'1'})}, body,
+                    });
+                    const payload = await response.json();
+                    if (response.status === 422) {
+                        const skipped = resetPending();
+                        const message = Object.values(payload.errors || {}).flat()[0] || payload.message || @json(__('Unable to update the cart right now.'));
+                        showStatus(message + (skipped ? ' '+skippedMessage : ''),true);
+                        break;
+                    }
+                    if (!response.ok || !payload.cart || !Number.isFinite(Number(payload.cart.total)) ||
+                        !Number.isFinite(Number(payload.cart.items_count))) throw new Error('Unconfirmed cart');
+                    if (job.input) {
+                        if (!payload.item || String(payload.item.id) !== form.closest('[data-cart-item]').dataset.cartItem ||
+                            !Number.isInteger(Number(payload.item.quantity))) throw new Error('Invalid cart item');
+                        job.input.dataset.lastQuantity = String(payload.item.quantity);
+                        job.input.value = pendingValue(job.input) ?? job.input.dataset.lastQuantity;
+                        const line = form.closest('[data-cart-item]').querySelector('[data-cart-line-total]');
+                        if (line) line.textContent = money(payload.item.line_total);
+                    }
+                    if (Object.hasOwn(payload,'coupon')) updateCouponState(payload.coupon);
+                    updateSummary(payload.cart);
+                    showStatus(payload.message || @json(__('Cart updated successfully.')));
+                } finally {
+                    form.removeAttribute('aria-busy');
                 }
             }
-            form.removeAttribute('aria-busy');
-            form.classList.remove('lc-loading');
-            delete form.dataset.cartCouponPending;
-        }
-    };
-
-    const submitQuantity = async (form) => {
-        const input = form.querySelector('input[name="quantity"]');
-        if (!input || form.dataset.cartPending === '1') return;
-
-        const requested = Math.max(1, Number.parseInt(input.value || '1', 10) || 1);
-        input.value = String(requested);
-        form.dataset.cartPending = '1';
-        form.setAttribute('aria-busy', 'true');
-        input.disabled = true;
-        showStatus(@json(__('Updating...')));
-
-        try {
-            const body = new FormData(form);
-            body.set('quantity', String(requested));
-
-            const response = await fetch(form.action, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                    'Accept': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-Cart-Live': '1',
-                },
-                body,
-            });
-
-            const payload = await response.json().catch(() => ({}));
-
-            if (!response.ok) {
-                const errors = payload.errors || {};
-                const firstError = Object.values(errors).flat()[0];
-                throw new Error(firstError || payload.message || @json(__('Unable to update the cart right now.')));
-            }
-
-            input.value = String(payload.item.quantity);
-            input.dataset.lastQuantity = String(payload.item.quantity);
-
-            const item = form.closest('[data-cart-item]');
-            const lineTotal = item ? item.querySelector('[data-cart-line-total]') : null;
-            if (lineTotal) lineTotal.textContent = money(payload.item.line_total);
-
-            updateSummary(payload.cart || {});
-            showStatus(payload.message || @json(__('Cart updated successfully.')));
         } catch (error) {
-            input.value = input.dataset.lastQuantity || input.value;
-            showStatus(error.message || @json(__('Unable to update the cart right now.')), true);
+            resetPending(); uncertain = true;
+            showStatus(unknownMessage,true);
         } finally {
-            input.disabled = false;
-            form.removeAttribute('aria-busy');
-            delete form.dataset.cartPending;
+            running=false; sync();
+            if (queue.length && !uncertain) drain();
         }
     };
-
-    root.querySelectorAll('.cart-qty-auto-form').forEach(function (form) {
-        const input = form.querySelector('input[name="quantity"]');
+    const flush = (input, start = true) => {
+        const draft = drafts.get(input);
+        if (!draft) return;
+        clearTimeout(draft.timer); drafts.delete(input);
+        const raw = draft.value.trim();
+        if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw)<1) {
+            input.value = pendingValue(input) ?? input.dataset.lastQuantity;
+            showStatus(@json(__('Enter a valid whole quantity.')),true);
+        } else {
+            queue.push({input,form:input.form,value:String(Number(raw))});
+        }
+        sync(); if (start) drain();
+    };
+    const stage = (input, immediate = false) => {
+        if (uncertain) { showStatus(unknownMessage,true); return; }
+        const previous=drafts.get(input);
+        if (previous) clearTimeout(previous.timer);
+        drafts.set(input,{value:input.value,timer:null});
+        if (immediate) flush(input);
+        else {
+            drafts.get(input).timer=setTimeout(()=>flush(input),250);
+            sync();
+        }
+    };
+    root.querySelectorAll('.cart-qty-auto-form').forEach(form=>{
+        const input=form.querySelector('input[name="quantity"]');
         if (!input) return;
-
-        input.dataset.lastQuantity = input.value;
-        let timer = null;
-
-        input.addEventListener('change', function () {
-            clearTimeout(timer);
-            timer = setTimeout(() => submitQuantity(form), 250);
-        });
-
-        form.addEventListener('submit', function (event) {
+        input.dataset.lastQuantity=input.value;
+        input.addEventListener('input',()=>stage(input));
+        input.addEventListener('change',()=>stage(input,true));
+    });
+    root.addEventListener('click',event=>{
+        const step=event.target.closest('[data-cart-step]');
+        if (step) {
             event.preventDefault();
-            clearTimeout(timer);
-            submitQuantity(form);
-        });
+            if (uncertain) { showStatus(unknownMessage,true); return; }
+            const input=step.form.elements.quantity;
+            const value=Number(input.value || input.dataset.lastQuantity)+Number(step.dataset.cartStep);
+            if (value<1 || !Number.isSafeInteger(value)) return;
+            input.value=String(value); stage(input); return;
+        }
+        if (event.target.closest('[data-cart-checkout]') && blocked()) {
+            event.preventDefault(); event.stopImmediatePropagation();
+            showStatus(uncertain ? unknownMessage : pendingMessage,true);
+        }
+    },true);
+    root.addEventListener('submit',event=>{
+        const form=event.target;
+        if (form.matches('.cart-qty-auto-form,[data-cart-coupon-apply],[data-cart-coupon-remove]')) {
+            event.preventDefault(); event.stopImmediatePropagation();
+            if (uncertain) { showStatus(unknownMessage,true); return; }
+            if (form.matches('.cart-qty-auto-form')) {
+                stage(form.elements.quantity,true); return;
+            }
+            if (queue.some(job=>job.form===form) || form.getAttribute('aria-busy')==='true') return;
+            for (const input of [...drafts.keys()]) flush(input,false);
+            queue.push({form,body:new FormData(form)}); sync(); drain();
+        } else if (blocked()) {
+            event.preventDefault(); event.stopImmediatePropagation();
+            showStatus(uncertain ? unknownMessage : pendingMessage,true);
+        }
+    },true);
+    window.addEventListener('beforeunload',event=>{
+        if (!uncertain && blocked()) { event.preventDefault(); event.returnValue=''; }
     });
-
-    root.addEventListener('submit', function (event) {
-        const form = event.target.closest('[data-cart-coupon-apply], [data-cart-coupon-remove]');
-        if (!form) return;
-
-        event.preventDefault();
-        event.stopPropagation();
-        submitCoupon(form);
-    });
+    sync();
 });
 </script>
 @endpush
