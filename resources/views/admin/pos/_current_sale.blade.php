@@ -12,7 +12,7 @@
                                     <input type="hidden" name="customer_name" id="posHoldCustomerName">
                                     <input type="hidden" name="notes" id="posHoldNotes">
                                     <div>
-                                        <input type="text" name="hold_label" maxlength="80" value="{{ old('hold_label', $cart->hold_label) }}" class="form-control form-control-sm @error('hold_label') is-invalid @enderror" style="width: 190px" placeholder="{{ __('Hold label (optional)') }}">
+                                        <input type="text" name="hold_label" maxlength="80" value="{{ old('hold_label', $cart->hold_label) }}" class="form-control form-control-sm @error('hold_label') is-invalid @enderror" style="width: 190px; max-width: 100%" aria-label="{{ __('Hold label (optional)') }}" placeholder="{{ __('Hold label (optional)') }}">
                                         @error('hold_label')<div class="invalid-feedback">{{ $message }}</div>@enderror
                                     </div>
                                     <button class="btn btn-light border btn-sm btn-text-icon" data-loading-text="{{ __('Holding...') }}">
@@ -48,7 +48,7 @@
                                 <div class="pos-line-meta mt-1">{{ __('Available stock') }}: {{ $availableStock }}</div>
                             </div>
 
-                            <div>
+                            <div class="pos-cart-line__unit">
                                 <div class="text-muted small">{{ __('Unit price') }}</div>
                                 <div class="pos-money">EGP {{ number_format((float) $item->unit_price, 2) }}</div>
                             </div>
@@ -63,7 +63,7 @@
                                 <button class="btn btn-sm btn-light border pos-qty-fallback" title="{{ __('Update quantity') }}"><i class="mdi mdi-check"></i></button>
                             </form>
 
-                            <div>
+                            <div class="pos-cart-line__total">
                                 <div class="text-muted small">{{ __('Line total') }}</div>
                                 <div class="pos-money">EGP {{ number_format($lineTotal, 2) }}</div>
                                 @if($lineDiscount > 0)

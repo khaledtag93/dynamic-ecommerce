@@ -56,6 +56,12 @@
         </div>
     @endif
 
+    <details class="admin-task-overview" wire:key="catalog-overview" wire:ignore.self>
+        <summary>
+            {{ __('Catalog workspace') }} · {{ __('Filtered') }}: {{ $products->total() }}
+            <span class="small text-muted ms-2">{{ __('Needs content') }}: {{ $this->catalogHealth['needs_content'] }} · {{ __('Low stock') }}: {{ $this->catalogHealth['low_stock'] }} · {{ __('Out of stock') }}: {{ $this->catalogHealth['out_of_stock'] }}</span>
+        </summary>
+        <div class="admin-task-overview-content">
     <div class="admin-card mb-4 product-toolbar-card">
         <div class="card-body p-3 p-lg-4">
             <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
@@ -186,18 +192,14 @@
         </div>
     </div>
 
+        </div>
+    </details>
+
     {{-- Filters --}}
-    <div class="card admin-card mb-4 product-toolbar-card">
-        <div class="card-body p-3 p-lg-4">
-            <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-3">
-                <div class="product-filter-heading">
-                    <h5 class="mb-1">{{ __('Filter workspace') }}</h5>
-                    <p class="text-muted mb-0 small">{{ __('Search, narrow, and reset the catalog list without leaving the page.') }}</p>
-                </div>
-                <div class="text-muted small">{{ __('Livewire updates these results automatically as you work.') }}</div>
-            </div>
-            <div class="row g-3 align-items-end">
-                <div class="col-12 col-lg-4">
+    <div class="card admin-card mb-3 product-toolbar-card">
+        <div class="card-body p-3">
+            <div class="catalog-search-grid">
+                <div class="catalog-search-field">
                     <label class="form-label filter-label" for="catalogSearch">{{ __('Search') }}</label>
                     <div class="input-group modern-input-group">
                         <span class="input-group-text">
@@ -213,7 +215,21 @@
                     </div>
                 </div>
 
-                <div class="col-6 col-lg-2">
+                <div class="catalog-reset-field">
+                    <button
+                        type="button"
+                        class="btn btn-light w-100 btn-modern catalog-reset-button"
+                        wire:click="resetFilters"
+                        wire:loading.attr="disabled"
+                    >
+                        {{ __('Reset') }}
+                    </button>
+                </div>
+            </div>
+            <details class="catalog-advanced-filters" wire:key="catalog-advanced-filters" wire:ignore.self>
+                <summary>{{ __('Filter workspace') }} @if($this->activeFilterCount > 0)<span class="small text-muted">· {{ $this->activeFilterCount }} {{ __('active filters') }}</span>@endif</summary>
+                <div class="catalog-advanced-grid">
+                <div class="catalog-advanced-field">
                     <label class="form-label filter-label" for="catalogStatusFilter">{{ __('Status') }}</label>
                     <select id="catalogStatusFilter" class="form-select" wire:model.live="statusFilter">
                         <option value="">{{ __('All') }}</option>
@@ -222,7 +238,7 @@
                     </select>
                 </div>
 
-                <div class="col-6 col-lg-2">
+                <div class="catalog-advanced-field">
                     <label class="form-label filter-label" for="catalogCategoryFilter">{{ __('Category') }}</label>
                     <select id="catalogCategoryFilter" class="form-select" wire:model.live="categoryFilter">
                         <option value="">{{ __('All Categories') }}</option>
@@ -232,7 +248,7 @@
                     </select>
                 </div>
 
-                <div class="col-6 col-lg-2">
+                <div class="catalog-advanced-field">
                     <label class="form-label filter-label" for="catalogBrandFilter">{{ __('Brand') }}</label>
                     <select id="catalogBrandFilter" class="form-select" wire:model.live="brandFilter">
                         <option value="">{{ __('All Brands') }}</option>
@@ -242,7 +258,7 @@
                     </select>
                 </div>
 
-                <div class="col-6 col-lg-2">
+                <div class="catalog-advanced-field">
                     <label class="form-label filter-label" for="catalogReadinessFilter">{{ __('Content readiness') }}</label>
                     <select id="catalogReadinessFilter" class="form-select" wire:model.live="readinessFilter">
                         <option value="">{{ __('All products') }}</option>
@@ -251,7 +267,7 @@
                     </select>
                 </div>
 
-                <div class="col-6 col-lg-2">
+                <div class="catalog-advanced-field">
                     <label class="form-label filter-label" for="catalogStockFilter">{{ __('Inventory') }}</label>
                     <select id="catalogStockFilter" class="form-select" wire:model.live="stockFilter">
                         <option value="">{{ __('All stock levels') }}</option>
@@ -261,7 +277,7 @@
                     </select>
                 </div>
 
-                <div class="col-6 col-lg-2">
+                <div class="catalog-advanced-field">
                     <label class="form-label filter-label" for="catalogFeaturedFilter">{{ __('Featured') }}</label>
                     <select id="catalogFeaturedFilter" class="form-select" wire:model.live="featuredFilter">
                         <option value="">{{ __('All products') }}</option>
@@ -270,7 +286,7 @@
                     </select>
                 </div>
 
-                <div class="col-6 col-lg-1">
+                <div class="catalog-advanced-field">
                     <label class="form-label filter-label" for="catalogPerPage">{{ __('Per Page') }}</label>
                     <select id="catalogPerPage" class="form-select" wire:model.live="perPage">
                         <option value="10">10</option>
@@ -280,17 +296,8 @@
                     </select>
                 </div>
 
-                <div class="col-12 col-lg-1">
-                    <button
-                        type="button"
-                        class="btn btn-light w-100 btn-modern"
-                        wire:click="resetFilters"
-                        wire:loading.attr="disabled"
-                    >
-                        {{ __('Reset') }}
-                    </button>
                 </div>
-            </div>
+            </details>
         </div>
     </div>
 
@@ -336,7 +343,7 @@
                     @endif
                 </div>
 
-                <div class="d-flex flex-wrap gap-2">
+                <div class="flex-wrap gap-2 {{ $this->selectedCount > 0 ? 'd-flex' : 'd-none' }}">
                     <button
                         type="button"
                         class="btn btn-outline-secondary btn-modern"
@@ -421,7 +428,7 @@
                 <table class="table admin-table align-middle mb-0">
                     <thead>
                         <tr>
-                            <th style="width: 52px;">#</th>
+                            <th scope="col" class="product-id-column">#</th>
 
                             <th style="width: 72px;">{{ __('Image') }}</th>
 
@@ -491,7 +498,7 @@
                     <tbody>
                         @forelse ($products as $product)
                             <tr wire:key="product-row-{{ $product->id }}">
-                                <td>
+                                <td class="product-id-column">
                                     <div class="d-flex align-items-center gap-2">
                                         <input
                                             type="checkbox"
@@ -502,7 +509,7 @@
                                             @if(!$selectAll) wire:model.live="selectedProducts" @endif
                                             aria-label="{{ __('Select product :name', ['name' => $product->name]) }}"
                                         >
-                                        <span class="text-muted small">#{{ $product->id }}</span>
+                                        <bdi dir="ltr" class="admin-table-identifier text-muted small">#{{ $product->id }}</bdi>
                                     </div>
                                 </td>
 
@@ -1146,6 +1153,14 @@
             font-weight: 700;
         }
 
+        .catalog-search-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(5.5rem,auto); align-items:end; gap:.65rem; }
+        .catalog-search-field, .catalog-reset-field, .catalog-advanced-field { min-width:0; }
+        .catalog-reset-button { white-space:nowrap; word-break:normal; overflow-wrap:normal; min-height:44px; }
+        .catalog-advanced-filters { margin-top:.7rem; border-top:1px solid var(--admin-border); }
+        .catalog-advanced-filters > summary { padding:.65rem 0 .15rem; cursor:pointer; font-weight:700; color:var(--admin-text); }
+        .catalog-advanced-filters > summary:focus-visible { outline:2px solid var(--admin-text); outline-offset:2px; }
+        .catalog-advanced-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:.65rem; padding-top:.65rem; }
+
         .product-admin-page {
             --primary-color: var(--admin-primary);
             --primary-soft: var(--admin-primary-soft);
@@ -1251,24 +1266,12 @@
             outline: none;
         }
 
-        .admin-table thead th {
-            background: color-mix(in srgb, var(--admin-surface-alt) 72%, white);
-            border-bottom: 1px solid var(--border-soft);
-            color: var(--admin-muted);
-            font-size: 0.82rem;
-            font-weight: 800;
-            padding: 1rem 0.9rem;
+        .product-admin-page .product-id-column {
+            min-width: 6.5rem;
             white-space: nowrap;
         }
-
-        .admin-table tbody td {
-            padding: 1rem 0.9rem;
-            border-color: color-mix(in srgb, var(--admin-border) 70%, white);
-            vertical-align: middle;
-        }
-
-        .admin-table tbody tr:hover {
-            background: color-mix(in srgb, var(--admin-bg) 55%, white);
+        .product-admin-page .product-id-column .row-checkbox {
+            flex-shrink: 0;
         }
 
         .sort-btn {
@@ -1313,24 +1316,23 @@
         .product-name {
             font-weight: 700;
             color: var(--text-main);
-            margin-bottom: 0.45rem;
+            margin-bottom: 0.25rem;
         }
 
         .product-meta {
             display: flex;
             flex-wrap: wrap;
-            gap: 0.4rem;
+            gap: 0.25rem 0.5rem;
         }
 
         .meta-chip {
             display: inline-flex;
             align-items: center;
-            padding: 0.28rem 0.55rem;
-            border-radius: 999px;
-            background: color-mix(in srgb, var(--admin-surface-alt) 45%, white);
-            color: var(--text-muted);
-            font-size: 0.76rem;
-            font-weight: 600;
+            padding: 0;
+            color: var(--admin-muted);
+            font-size: .8rem;
+            font-weight: 500;
+            overflow-wrap: anywhere;
         }
 
         .inline-display .price-text,

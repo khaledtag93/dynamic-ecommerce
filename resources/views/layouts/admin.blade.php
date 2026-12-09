@@ -16,6 +16,7 @@
         // The white-label Admin sidebar can be light or dark. Compute accessible
         // foreground/contrast surfaces from its configured background color.
         $sidebarHex = ltrim((string) ($storeSettings['admin_sidebar_color'] ?? '#0b1220'), '#');
+        if (preg_match('/^[0-9a-fA-F]{3}$/', $sidebarHex)) { $sidebarHex = preg_replace('/(.)/', '$1$1', $sidebarHex); }
         $sidebarHex = preg_match('/^[0-9a-fA-F]{6}$/', $sidebarHex) ? $sidebarHex : '0b1220';
         $sidebarChannels = [
             hexdec(substr($sidebarHex, 0, 2)) / 255,
@@ -28,6 +29,16 @@
         );
         $sidebarLuminance = 0.2126 * $sidebarLinear[0] + 0.7152 * $sidebarLinear[1] + 0.0722 * $sidebarLinear[2];
         $sidebarIsLight = $sidebarLuminance > 0.18;
+        // Keep the configured brand color while selecting readable primary-action ink.
+        $primaryHex = ltrim((string) ($storeSettings['brand_primary_color'] ?? '#2563eb'), '#');
+        if (preg_match('/^[0-9a-fA-F]{3}$/', $primaryHex)) { $primaryHex = preg_replace('/(.)/', '$1$1', $primaryHex); }
+        $primaryHex = preg_match('/^[0-9a-fA-F]{6}$/', $primaryHex) ? $primaryHex : '2563eb';
+        $primaryLinear = array_map(function ($offset) use ($primaryHex) {
+            $v = hexdec(substr($primaryHex, $offset, 2)) / 255;
+            return $v <= 0.04045 ? $v / 12.92 : (($v + 0.055) / 1.055) ** 2.4;
+        }, [0, 2, 4]);
+        $primaryLuminance = 0.2126 * $primaryLinear[0] + 0.7152 * $primaryLinear[1] + 0.0722 * $primaryLinear[2];
+        $primaryInk = $primaryLuminance > 0.179 ? '#000000' : '#ffffff';
     @endphp
 
     <style>
@@ -42,6 +53,7 @@
             --admin-text: color-mix(in srgb, var(--admin-sidebar) 18%, #0f172a);
             --admin-muted: color-mix(in srgb, var(--admin-sidebar) 12%, #64748b);
             --admin-primary: {{ $storeSettings['brand_primary_color'] ?? '#2563eb' }};
+            --admin-primary-ink: {{ $primaryInk }};
             --admin-primary-dark: {{ $storeSettings['brand_accent_color'] ?? '#0891b2' }};
             --admin-accent: {{ $storeSettings['brand_secondary_color'] ?? '#0f172a' }};
             --admin-accent-soft: {{ $storeSettings['admin_accent_soft_color'] ?? '#ecfeff' }};
@@ -54,17 +66,17 @@
             --admin-warning-text: #92400e;
             --admin-danger-bg: #fef2f2;
             --admin-danger-text: #b91c1c;
-            --admin-shadow-color: color-mix(in srgb, var(--admin-primary) 16%, transparent);
-            --admin-shadow-color-strong: color-mix(in srgb, var(--admin-primary) 22%, transparent);
-            --admin-shadow-soft: 0 18px 40px var(--admin-shadow-color);
-            --admin-input-bg: color-mix(in srgb, var(--admin-surface) 92%, white);
+            --admin-shadow-color: color-mix(in srgb, var(--admin-text) 9%, transparent);
+            --admin-shadow-color-strong: color-mix(in srgb, var(--admin-text) 15%, transparent);
+            --admin-shadow-soft: 0 1px 3px var(--admin-shadow-color), 0 4px 12px color-mix(in srgb, var(--admin-text) 4%, transparent);
+            --admin-input-bg: var(--admin-surface);
             --admin-table-head-bg: {{ $storeSettings['brand_table_head_color'] ?? $storeSettings['admin_header_color'] ?? '#f8fafc' }};
             --admin-row-hover-bg: {{ $storeSettings['brand_row_hover_color'] ?? '#f8fafc' }};
             --admin-shadow: var(--admin-shadow-soft);
         }
 
         body {
-            background: linear-gradient(180deg, color-mix(in srgb, var(--admin-bg) 88%, white) 0%, var(--admin-surface) 100%);
+            background: var(--admin-bg);
             color: var(--admin-text);
         }
 
@@ -161,10 +173,7 @@
         }
 
         .content-wrapper {
-            background:
-                radial-gradient(circle at top right, color-mix(in srgb, var(--admin-accent) 12%, transparent), transparent 24%),
-                radial-gradient(circle at top left, color-mix(in srgb, var(--admin-primary) 12%, transparent), transparent 28%),
-                color-mix(in srgb, var(--admin-bg) 88%, white);
+            background: var(--admin-bg);
             min-height: calc(100vh - 70px);
             padding: 1.5rem;
         }
@@ -418,13 +427,13 @@
         
         .admin-page-shell { display:grid; gap:1.5rem; }
         :root {
-            --admin-space-section: clamp(1rem, 1.2vw + .85rem, 1.5rem);
-            --admin-space-card: clamp(1rem, 1vw + .8rem, 1.3rem);
-            --admin-table-cell-y: .88rem;
-            --admin-table-cell-x: .95rem;
-            --admin-table-font: .92rem;
-            --admin-radius-lg: 1.25rem;
-            --admin-radius-md: 1rem;
+            --admin-space-section: clamp(1rem, 1vw + .65rem, 1.25rem);
+            --admin-space-card: clamp(1rem, 1vw + .75rem, 1.25rem);
+            --admin-table-cell-y: .625rem;
+            --admin-table-cell-x: .75rem;
+            --admin-table-font: .9rem;
+            --admin-radius-lg: .875rem;
+            --admin-radius-md: .625rem;
         }
 
         .phase4-page,
@@ -437,7 +446,7 @@
             --page-block-gap: var(--admin-space-section);
         }
 
-        .admin-section-card { background: linear-gradient(180deg, color-mix(in srgb, var(--admin-surface) 96%, white), color-mix(in srgb, var(--admin-primary-soft) 18%, white)); border: 1px solid var(--admin-border); border-radius: 1.4rem; box-shadow: 0 14px 34px color-mix(in srgb, var(--admin-text) 6%, transparent); }
+        .admin-section-card { background: var(--admin-surface); border: 1px solid var(--admin-border); border-radius: var(--admin-radius-lg); box-shadow: var(--admin-shadow); }
         .admin-section-card__head { display:flex; justify-content:space-between; align-items:center; gap:1rem; flex-wrap:wrap; margin-bottom:1rem; }
         .admin-section-card__title { font-size:1.05rem; font-weight:800; margin:0; }
         .admin-section-card__copy { color:var(--admin-muted); margin:0; font-size:.9rem; }
@@ -447,14 +456,14 @@
 
         .admin-card,
         .card {
-            background: color-mix(in srgb, var(--admin-surface) 96%, white);
+            background: var(--admin-surface);
             border: 1px solid var(--admin-border);
-            box-shadow: 0 14px 32px color-mix(in srgb, var(--admin-text) 6%, transparent);
+            box-shadow: var(--admin-shadow);
         }
 
         .card-header,
         .table thead th {
-            background: color-mix(in srgb, var(--admin-table-head-bg) 92%, white);
+            background: var(--admin-table-head-bg);
             color: var(--admin-text);
             border-color: var(--admin-border) !important;
         }
@@ -497,7 +506,7 @@
         textarea:focus {
             border-color: color-mix(in srgb, var(--admin-primary) 42%, white) !important;
             box-shadow: 0 0 0 .2rem color-mix(in srgb, var(--admin-primary) 16%, transparent) !important;
-            background: color-mix(in srgb, var(--admin-surface) 98%, white) !important;
+            background: var(--admin-input-bg) !important;
         }
 
         .alert-success {
@@ -768,17 +777,22 @@
         }
 
         .btn-primary,
+        .btn-primary:hover,
         .btn-primary:focus,
         .btn-primary:active {
-            background: linear-gradient(135deg, var(--admin-primary), var(--admin-accent)) !important;
-            border-color: transparent !important;
-            color: #fff !important;
-            box-shadow: 0 14px 28px color-mix(in srgb, var(--admin-primary) 24%, transparent);
+            background: var(--admin-primary) !important;
+            border-color: var(--admin-primary) !important;
+            color: var(--admin-primary-ink) !important;
+            box-shadow: 0 1px 2px var(--admin-shadow-color);
         }
 
-        .btn-primary:hover {
-            filter: brightness(.98);
-            transform: translateY(-1px);
+        .btn-primary:hover:not(:disabled):not(.disabled) {
+            box-shadow: 0 0 0 2px color-mix(in srgb, var(--admin-primary) 30%, transparent);
+        }
+
+        .btn-primary:focus-visible {
+            outline: 2px solid var(--admin-text);
+            outline-offset: 3px;
         }
 
         .btn-outline-primary {
@@ -1040,8 +1054,8 @@
 
         .admin-page-title {
             margin: 0;
-            font-size: 2rem;
-            font-weight: 900;
+            font-size: 1.875rem;
+            font-weight: 800;
             color: var(--admin-text);
         }
 
@@ -1127,18 +1141,6 @@
             background: color-mix(in srgb, var(--admin-surface) 94%, white);
         }
 
-        .btn-primary {
-            border-color: transparent;
-            background: linear-gradient(135deg, var(--admin-primary), var(--admin-accent));
-            box-shadow: 0 12px 26px rgba(236, 72, 153, .22);
-        }
-
-        .btn-primary:hover,
-        .btn-primary:focus {
-            border-color: transparent;
-            background: linear-gradient(135deg, var(--admin-primary-dark), color-mix(in srgb, var(--admin-accent) 82%, white));
-        }
-
         .btn-icon,
         .btn-action {
             width: 36px;
@@ -1165,17 +1167,17 @@
         }
 
         .admin-card {
-            border: 1px solid rgba(242, 218, 200, .95);
-            background: color-mix(in srgb, var(--admin-surface) 95%, white);
-            border-radius: 1.2rem;
+            border: 1px solid var(--admin-border);
+            background: var(--admin-surface);
+            border-radius: var(--admin-radius-lg);
             box-shadow: var(--admin-shadow);
             overflow: visible;
         }
 
         .admin-card .card-header {
-            background: linear-gradient(180deg, color-mix(in srgb, var(--admin-surface-alt) 55%, white) 0%, var(--admin-surface) 100%);
-            border-bottom: 1px solid color-mix(in srgb, var(--admin-border) 94%, transparent);
-            padding: 1rem 1.25rem;
+            background: var(--admin-surface-alt);
+            border-bottom: 1px solid var(--admin-border);
+            padding: .875rem var(--admin-space-card);
         }
 
         .admin-card .card-body,
@@ -1190,13 +1192,11 @@
 
         .admin-table thead th {
             border-top: 0;
-            font-size: .78rem;
-            text-transform: uppercase;
-            letter-spacing: .04em;
-            color: var(--admin-muted);
-            background: linear-gradient(180deg, var(--admin-table-head-bg) 0%, color-mix(in srgb, var(--admin-table-head-bg) 72%, var(--admin-surface)) 100%);
+            font-size: var(--admin-table-font);
+            font-weight: 700;
+            color: var(--admin-text);
+            background: var(--admin-table-head-bg);
             white-space: nowrap;
-            min-height: 50px;
         }
 
         .admin-table tbody tr:hover {
@@ -1264,18 +1264,18 @@
         .form-control,
         .form-select {
             border-color: var(--admin-border);
-            border-radius: .9rem;
-            min-height: 48px;
+            border-radius: var(--admin-radius-md);
+            min-height: 44px;
             color: var(--admin-text);
             background-color: var(--admin-input-bg);
         }
 
         textarea.form-control {
-            min-height: 120px;
+            min-height: 5rem;
         }
 
         .admin-card-body {
-            padding: 1.25rem;
+            padding: var(--admin-space-card);
         }
 
         .admin-card-body > :first-child,
@@ -1503,7 +1503,7 @@
             .table tbody td,
             .admin-table thead th,
             .admin-table tbody td {
-                padding: .78rem .82rem;
+                padding: var(--admin-table-cell-y) var(--admin-table-cell-x);
             }
         }
 
@@ -1511,8 +1511,8 @@
             :root {
                 --admin-space-section: 1rem;
                 --admin-space-card: 1rem;
-                --admin-table-cell-y: .76rem;
-                --admin-table-cell-x: .78rem;
+                --admin-table-cell-y: .625rem;
+                --admin-table-cell-x: .625rem;
                 --admin-table-font: .88rem;
             }
 
@@ -1973,14 +1973,13 @@ select option {
             column-gap: .9rem;
             row-gap: .18rem;
             align-items: center;
-            padding: 1rem 1.05rem;
-            min-height: 98px;
+            padding: .8rem .9rem;
+            min-height: 88px;
             overflow: hidden;
             isolation: isolate;
-            border-color: color-mix(in srgb, var(--admin-border) 86%, var(--admin-primary) 14%);
-            background:
-                linear-gradient(145deg, color-mix(in srgb, var(--admin-surface) 97%, white), color-mix(in srgb, var(--admin-primary-soft) 20%, var(--admin-surface)));
-            box-shadow: 0 10px 26px color-mix(in srgb, var(--admin-text) 5%, transparent);
+            border-color: var(--admin-border);
+            background: var(--admin-surface);
+            box-shadow: var(--admin-shadow);
         }
         .admin-stat-card::before {
             content: "";
@@ -1991,18 +1990,24 @@ select option {
             background: linear-gradient(90deg, var(--admin-primary), var(--admin-accent));
             opacity: .78;
         }
-        .admin-stat-card::after {
-            content: "";
-            position: absolute;
-            inset-inline-end: -32px;
-            bottom: -44px;
-            width: 92px;
-            height: 92px;
-            border-radius: 999px;
-            background: color-mix(in srgb, var(--admin-primary) 6%, transparent);
-            pointer-events: none;
-            z-index: -1;
+        .admin-task-overview {
+            border: 1px solid var(--admin-border);
+            background: var(--admin-surface);
+            border-radius: var(--admin-radius-card, .875rem);
+            margin-block-end: 1rem;
         }
+        .admin-task-overview > summary {
+            cursor: pointer;
+            padding: .8rem 1rem;
+            font-weight: 750;
+            color: var(--admin-text);
+        }
+        .admin-task-overview > summary:focus-visible {
+            outline: 2px solid var(--admin-text);
+            outline-offset: 2px;
+        }
+        .admin-task-overview[open] > summary { border-bottom: 1px solid var(--admin-border); }
+        .admin-task-overview-content { padding: .85rem; min-width: 0; }
         .admin-stat-icon {
             grid-column: 1;
             grid-row: 1 / span 2;
@@ -2054,8 +2059,8 @@ select option {
             grid-template-columns: auto minmax(0, 1fr);
             grid-template-rows: auto auto auto auto;
             align-content: center;
-            min-height: 132px;
-            padding: 1rem 1.05rem;
+            min-height: 108px;
+            padding: .8rem .9rem;
         }
 
         .admin-stat-card--v2.admin-stat-card--no-icon {
@@ -2143,10 +2148,10 @@ select option {
             padding: clamp(1rem, 1.2vw + .8rem, 1.35rem);
         }
         /* Admin workspace consistency foundation */
-        .admin-page-shell { display:grid; gap:1.25rem; }
+        .admin-page-shell { display:grid; gap:var(--admin-space-section); }
         .admin-page-shell > .row { margin-block:0; }
         .admin-page-shell .admin-card { margin-bottom:0; }
-        .admin-page-shell .admin-card-body { padding:clamp(1rem,1vw + .85rem,1.4rem); }
+        .admin-page-shell .admin-card-body { padding:var(--admin-space-card); }
         .admin-page-shell .admin-section-heading { margin-bottom:1.1rem; }
         .admin-page-shell .admin-section-title { line-height:1.35; }
         .admin-page-shell .admin-section-subtitle { max-width:76ch; line-height:1.65; }
@@ -2519,7 +2524,6 @@ select option {
         .custom-sidebar .nav .nav-item .nav-link:hover { transform: translateX(0); }
         .admin-table tbody tr { transition: background-color .2s ease, transform .2s ease; }
         .admin-table tbody tr:hover { background: color-mix(in srgb, var(--admin-row-hover-bg) 72%, var(--admin-surface)); }
-        .admin-table tbody td { padding-top: 1rem; padding-bottom: 1rem; }
         .admin-panel-loading { position: relative; pointer-events: none; opacity: .7; }
         .admin-loading-spinner { width: 1rem; height: 1rem; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 999px; display: inline-block; animation: adminSpin .8s linear infinite; margin-inline-end: .55rem; vertical-align: -2px; }
         @keyframes adminSpin { to { transform: rotate(360deg); } }
@@ -2832,7 +2836,8 @@ select option {
 
         .table thead th,
         .admin-table thead th {
-            background: linear-gradient(180deg, var(--admin-table-head-bg) 0%, color-mix(in srgb, var(--admin-table-head-bg) 72%, var(--admin-surface)) 100%);
+            background: var(--admin-table-head-bg);
+            color: var(--admin-text);
         }
 
         .table-hover tbody tr:hover,
@@ -2858,9 +2863,20 @@ select option {
             color: var(--admin-text);
         }
 
-.admin-card, .admin-card .card-body, .admin-card .card-header, .content-wrapper, .table-responsive, .table, .table td, .table th {
+        .admin-card, .admin-card .card-body, .admin-card .card-header, .content-wrapper {
             overflow-wrap: anywhere;
-            word-break: break-word;
+        }
+        .table td, .table th {
+            overflow-wrap: break-word;
+            word-break: normal;
+        }
+        .table td .admin-table-identifier,
+        .admin-table td .admin-table-identifier {
+            display: inline-block;
+            white-space: nowrap;
+            overflow-wrap: normal;
+            word-break: normal;
+            font-variant-numeric: tabular-nums;
         }
         .table td .btn,
         .table th .btn,
