@@ -141,6 +141,8 @@ class PurchaseController extends Controller
 
     public function show(Purchase $purchase)
     {
+        $canManageInventory = (bool) request()->user()?->hasPermission('inventory.manage');
+        $canManageSupplierSettlement = (bool) request()->user()?->hasPermission('purchasing.settlements.manage');
         $purchase->load([
             'supplier',
             'items.product',
@@ -150,18 +152,20 @@ class PurchaseController extends Controller
             'receipts' => fn ($query) => $query
                 ->with(['items.purchaseItem', 'receivedBy', 'reversedBy'])
                 ->latest('id'),
-            'settlements' => fn ($query) => $query
-                ->with(['recordedBy', 'voidedBy'])
-                ->latest('paid_at')
-                ->latest('id'),
         ]);
-        $receiptKey = in_array($purchase->status, [Purchase::STATUS_ORDERED, Purchase::STATUS_PARTIALLY_RECEIVED], true)
+        $receiptKey = $canManageInventory && in_array($purchase->status, [Purchase::STATUS_ORDERED, Purchase::STATUS_PARTIALLY_RECEIVED], true)
             ? (string) Str::uuid()
             : null;
-        $settlementKey = (string) Str::uuid();
-        $settlementSummary = $this->purchaseSettlementService->summary($purchase);
-        $canManageInventory = (bool) request()->user()?->hasPermission('inventory.manage');
-        $canManageSupplierSettlement = (bool) request()->user()?->hasPermission('purchasing.settlements.manage');
+        $settlementKey = null;
+        $settlementSummary = null;
+        if ($canManageSupplierSettlement) {
+            $purchase->load(['settlements' => fn ($query) => $query
+                ->with(['recordedBy', 'voidedBy'])
+                ->latest('paid_at')
+                ->latest('id')]);
+            $settlementKey = (string) Str::uuid();
+            $settlementSummary = $this->purchaseSettlementService->summary($purchase);
+        }
 
         return view('admin.purchases.show', compact(
             'purchase',
@@ -380,6 +384,11 @@ class PurchaseController extends Controller
                 if ($product->has_variants && ! $variantId) {
                     throw ValidationException::withMessages([
                         "items.{$index}.product_variant_id" => __('Choose a variant for products that use variants.'),
+                    ]);
+                }
+                if (! $product->has_variants && $variantId) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.product_variant_id" => __('The selected variant does not belong to this product.'),
                     ]);
                 }
                 if ($variantId && (int) $variants->get($variantId)->product_id !== (int) $product->id) {

@@ -38,7 +38,9 @@
         </div>
     </div>
 
-    @include('admin.purchases._settlement')
+    @if($canManageSupplierSettlement)
+        @include('admin.purchases._settlement')
+    @endif
 
     @if($canManageInventory && in_array($purchase->status, [\App\Models\Purchase::STATUS_DRAFT, \App\Models\Purchase::STATUS_ORDERED], true))
         <div class="admin-card mb-4">

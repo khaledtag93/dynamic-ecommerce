@@ -1090,6 +1090,33 @@ class PurchaseReceivingHardeningTest extends TestCase
         );
     }
 
+    public function test_purchase_creation_rejects_obsolete_variant_of_simple_product_without_stock_or_payable_changes(): void
+    {
+        $admin = $this->createSuperAdmin();
+        $product = $this->product(5, false);
+        $variant = $this->variant($product, 1);
+        $supplier = $this->supplier();
+        $input = ['supplier_id'=>$supplier->id,'items'=>[[
+            'product_id'=>$product->id,'product_variant_id'=>$variant->id,'quantity'=>2,'unit_cost'=>'10.00',
+        ]]];
+        $this->actingAs($admin)->post(route('admin.purchases.store'), $input)
+            ->assertSessionHasErrors('items.0.product_variant_id');
+        $this->assertDatabaseCount('purchases',0);
+        $this->assertDatabaseCount('purchase_items',0);
+        $this->assertDatabaseCount('purchase_receipts',0);
+        $this->assertDatabaseCount('purchase_settlements',0);
+        $this->assertDatabaseCount('inventory_movements',0);
+        $this->assertSame(5,(int)$product->fresh()->quantity);
+        $this->assertSame(1,(int)$variant->fresh()->stock);
+        unset($input['items'][0]['product_variant_id']);
+        $this->post(route('admin.purchases.store'),$input)->assertSessionHas('success');
+        $purchase = Purchase::query()->sole();
+        $this->assertNull($purchase->items()->sole()->product_variant_id);
+        $this->assertSame('20.00',$purchase->grand_total);
+        $this->assertSame(5,(int)$product->fresh()->quantity);
+        $this->assertDatabaseCount('purchase_receipts',0);
+    }
+
     private function assertInvalidReceipt(Purchase $purchase): void
     {
         try {

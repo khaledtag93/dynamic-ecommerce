@@ -714,6 +714,32 @@ class PurchaseSettlementIntegrityTest extends TestCase
         $this->assertSame(PurchaseSettlement::STATUS_VOIDED, $settlement->fresh()->status);
     }
 
+    public function test_supplier_settlement_details_are_not_loaded_or_rendered_for_inventory_only_staff(): void
+    {
+        app(AuthorizationService::class)->syncDefaults();
+        $operations = $this->staffWithRole('operations_manager');
+        $finance = $this->staffWithRole('finance_manager');
+        $purchase = $this->purchase();
+        $product = $this->product();
+        $this->item($purchase, $product, 2, 10);
+        app(PurchaseService::class)->receive($purchase);
+        app(PurchaseSettlementService::class)->record($purchase, '5.00', 'cash', 'QA-PRIVATE-SETTLEMENT-REF', (string) Str::uuid(), null, $finance->id);
+        $url = route('admin.purchases.show', $purchase);
+        $response = $this->actingAs($operations)->withSession(['locale'=>'en'])->get($url)
+            ->assertOk()->assertDontSee('QA-PRIVATE-SETTLEMENT-REF')
+            ->assertDontSee(__('Supplier settlement'))
+            ->assertDontSee(__('Balance due'))
+            ->assertViewHas('settlementSummary', null)
+            ->assertViewHas('settlementKey', null);
+        $this->assertFalse($response->viewData('purchase')->relationLoaded('settlements'));
+        $this->assertTrue($response->viewData('purchase')->relationLoaded('receipts'));
+        $this->actingAs($finance)->get($url)->assertOk()
+            ->assertSee('QA-PRIVATE-SETTLEMENT-REF')->assertSee(__('Balance due'))
+            ->assertViewHas('settlementSummary', fn ($summary) => $summary['balance']==='15.00');
+        $this->assertDatabaseCount('purchase_settlements', 1);
+        $this->assertSame(2, (int) $product->fresh()->quantity);
+    }
+
     private function staffWithRole(string $slug): User
     {
         $user = User::factory()->create(['role_as' => 1]);
