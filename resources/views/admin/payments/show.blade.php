@@ -11,7 +11,7 @@
 <div class="row g-3 mb-4">
     @foreach([
         ['label'=>__('Payment status'),'value'=>$payment->status_label,'icon'=>'mdi-cash-check'],
-        ['label'=>__('Amount'),'value'=>$payment->currency.' '.number_format((float)$payment->amount,2),'icon'=>'mdi-cash-multiple'],
+        ['label'=>__('Amount'),'value'=>$payment->display_currency.' '.number_format((float)$payment->amount,2),'icon'=>'mdi-cash-multiple'],
         ['label'=>__('Payment method'),'value'=>$payment->method_label,'icon'=>'mdi-credit-card-outline'],
         ['label'=>__('Gateway verification'),'value'=>data_get($payment->meta,'paymob_hmac_valid') === true ? __('Verified') : (data_get($payment->meta,'paymob_hmac_valid') === false ? __('Failed') : __('Not available')),'icon'=>'mdi-shield-check-outline'],
     ] as $card)<div class="col-md-6 col-xl-3"><div class="admin-card admin-stat-card h-100"><span class="admin-stat-icon"><i class="mdi {{ $card['icon'] }}"></i></span><div class="admin-stat-label">{{ $card['label'] }}</div><div class="admin-stat-value admin-stat-value-sm">{{ $card['value'] }}</div></div></div>@endforeach
@@ -96,7 +96,7 @@
                 <div class="col-md-6"><div class="admin-inline-label">{{ __('Status') }}</div><span class="badge admin-status-badge {{ $payment->status_badge_class }}">{{ $payment->status_label }}</span></div>
                 <div class="col-md-6"><div class="admin-inline-label">{{ __('Provider') }}</div><div>{{ $payment->provider ?: '—' }}</div></div>
                 <div class="col-md-6"><div class="admin-inline-label">{{ __('Provider status') }}</div><div>{{ $payment->provider_status ?: '—' }}</div></div>
-                <div class="col-md-6"><div class="admin-inline-label">{{ __('Amount') }}</div><div class="fw-semibold">{{ $payment->currency }} {{ number_format((float) $payment->amount, 2) }}</div></div>
+                <div class="col-md-6"><div class="admin-inline-label">{{ __('Amount') }}</div><div class="fw-semibold"><bdi dir="ltr">{{ $payment->display_currency }} {{ number_format((float) $payment->amount, 2) }}</bdi></div></div>
                 <div class="col-md-6"><div class="admin-inline-label">{{ __('Created') }}</div><div>{{ optional($payment->created_at)->format('d M Y, h:i A') ?: '—' }}</div></div>
                 <div class="col-md-6"><div class="admin-inline-label">{{ __('Paid at') }}</div><div>{{ optional($payment->paid_at)->format('d M Y, h:i A') ?: '—' }}</div></div>
                 <div class="col-md-6"><div class="admin-inline-label">{{ __('Reference') }}</div><div>{{ $payment->transaction_reference ?: '—' }}</div></div>
