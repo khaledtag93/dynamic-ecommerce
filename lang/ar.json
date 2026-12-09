@@ -6343,5 +6343,11 @@
     "Replenishment context": "بيانات إعادة التوريد",
     "Incoming quantities are not available for sale. Review existing purchase orders before choosing a new quantity and cost.": "الكميات المنتظر استلامها غير متاحة للبيع. راجع أوامر الشراء الحالية قبل تحديد الكمية والتكلفة الجديدة.",
     "Showing up to 12 items that need replenishment attention.": "عرض حتى 12 صنفًا يحتاج إلى متابعة إعادة التوريد.",
-    "Showing up to 12 expired or expiring items within 30 days.": "عرض حتى 12 صنفًا منتهي الصلاحية أو تنتهي صلاحيته خلال 30 يومًا."
+    "Showing up to 12 expired or expiring items within 30 days.": "عرض حتى 12 صنفًا منتهي الصلاحية أو تنتهي صلاحيته خلال 30 يومًا.",
+    "Language-specific customer copy": "نصوص العملاء حسب اللغة",
+    "Shared text is above. Empty language-specific fields use the existing fallback language or shared text. Saving publishes the saved copy; review payment and cancellation wording against actual store rules.": "النص المشترك أعلاه. الحقول الخاصة باللغة الفارغة تستخدم اللغة البديلة الحالية أو النص المشترك. الحفظ ينشر النص المحفوظ؛ راجع صياغة الدفع والإلغاء وفق قواعد المتجر الفعلية.",
+    "Content available": "المحتوى متاح",
+    "No policy text available": "لا يوجد نص للسياسة",
+    "Open saved policy": "فتح السياسة المحفوظة",
+    "Saved content only, including language fallback. Availability does not establish legal approval.": "المحتوى المحفوظ فقط، بما في ذلك اللغة البديلة. توفر النص لا يثبت اعتماده قانونيًا."
 }

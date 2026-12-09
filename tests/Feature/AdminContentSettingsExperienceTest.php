@@ -10,6 +10,40 @@ class AdminContentSettingsExperienceTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_localized_customer_copy_preserves_shared_values_and_policy_availability(): void
+    {
+        $admin = $this->createSuperAdmin();
+        \App\Models\WebsiteSetting::setValue('contact_page_title', 'Shared contact', 'content');
+        \App\Models\WebsiteSetting::setValue('contact_page_title_ar', 'عنوان عربي قديم', 'content');
+        \App\Models\WebsiteSetting::setValue('legal_privacy_body_en', '<p>Synthetic policy text</p>', 'content');
+        \App\Models\WebsiteSetting::setValue('legal_refund_body', '<p></p>', 'content');
+        \App\Models\WebsiteSetting::setValue('paymob_api_key', 'SECRET_CONTENT_NEVER_RENDER', 'payment');
+        $url = route('admin.settings.content');
+        $response = $this->actingAs($admin)->withSession(['locale'=>'ar'])->get($url)
+            ->assertOk()->assertSee('value="Shared contact"', false)->assertSee('عنوان عربي قديم')
+            ->assertDontSee('SECRET_CONTENT_NEVER_RENDER');
+        $this->assertTrue($response->viewData('policyContent')['privacy']['ar']);
+        $this->assertFalse($response->viewData('policyContent')['refund']['en']);
+        $this->put(route('admin.settings.content.update'), [
+            'contact_page_title'=>'Shared contact',
+            'contact_page_title_ar'=>'اتصل بفريق المتجر',
+            'contact_page_title_en'=>'Contact our store',
+            'checkout_support_note_ar'=>'مساعدة الشراء',
+            'checkout_support_note_en'=>'Purchase assistance',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('website_settings', ['key'=>'contact_page_title','value'=>'Shared contact']);
+        $this->withSession(['locale'=>'ar'])->get(route('frontend.contact'))->assertOk()
+            ->assertSee('اتصل بفريق المتجر')->assertDontSee('Contact our store');
+        $this->withSession(['locale'=>'en'])->get(route('frontend.contact'))->assertOk()
+            ->assertSee('Contact our store')->assertDontSee('اتصل بفريق المتجر');
+        $this->assertSame('Purchase assistance', app(\App\Services\Commerce\StoreSettingsService::class)->all()['checkout_support_note']);
+        $this->get(route('frontend.privacy'))->assertOk()->assertSee('Synthetic policy text');
+        $this->get(route('frontend.refund'))->assertOk()->assertSee('This policy has not been published yet');
+        $this->from($url)->put(route('admin.settings.content.update'), ['contact_page_title_en'=>str_repeat('x',256)])
+            ->assertRedirect($url)->assertSessionHasErrors('contact_page_title_en');
+        $this->assertDatabaseHas('website_settings', ['key'=>'contact_page_title_en','value'=>'Contact our store']);
+    }
+
     public function test_store_content_switches_use_aligned_toggle_layout(): void
     {
         $admin = $this->createSuperAdmin();

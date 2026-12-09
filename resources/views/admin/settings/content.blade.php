@@ -46,6 +46,7 @@
                         </div>
                     </div>
                 @endforeach
+                @include('admin.settings._localized-content-fields', ['localizedFields'=>['contact_page_title'=>__('Page title'), 'contact_page_subtitle'=>__('Page subtitle'), 'contact_page_intro'=>__('Intro copy')]])
             </div>
 
             <div class="row g-4 mb-4 admin-settings-section" id="content-panel-footer" role="tabpanel" aria-labelledby="content-tab-footer" data-admin-section-panel="footer">
@@ -115,6 +116,7 @@
                 <div class="col-md-4"><label class="form-label fw-semibold">{{ __('COD note') }}</label><textarea class="form-control" rows="4" name="checkout_cod_note">{{ old('checkout_cod_note', $settings['checkout_cod_note'] ?? '') }}</textarea></div>
                 <div class="col-md-4"><label class="form-label fw-semibold">{{ __('Bank transfer note') }}</label><textarea class="form-control" rows="4" name="checkout_bank_transfer_note">{{ old('checkout_bank_transfer_note', $settings['checkout_bank_transfer_note'] ?? '') }}</textarea></div>
                 <div class="col-md-4"><label class="form-label fw-semibold">{{ __('Online payment note') }}</label><textarea class="form-control" rows="4" name="checkout_online_note">{{ old('checkout_online_note', $settings['checkout_online_note'] ?? '') }}</textarea></div>
+                @include('admin.settings._localized-content-fields', ['localizedFields'=>['checkout_support_note'=>__('Support note'), 'checkout_secure_notice'=>__('Secure checkout notice'), 'checkout_cod_note'=>__('COD note'), 'checkout_bank_transfer_note'=>__('Bank transfer note'), 'checkout_online_note'=>__('Online payment note')]])
             </div>
 
             <div class="row g-4 mb-4 admin-settings-section" id="content-panel-cancellation" role="tabpanel" aria-labelledby="content-tab-cancellation" data-admin-section-panel="cancellation">
@@ -128,6 +130,7 @@
                     </div>
                 </div>
                 <div class="col-md-8"><label class="form-label fw-semibold">{{ __('Cancellation note') }}</label><textarea class="form-control" rows="3" name="orders_customer_cancellation_note">{{ old('orders_customer_cancellation_note', $settings['orders_customer_cancellation_note'] ?? '') }}</textarea></div>
+                @include('admin.settings._localized-content-fields', ['localizedFields'=>['orders_customer_cancellation_note'=>__('Cancellation note')]])
             </div>
 
             <div class="admin-inline-note mb-4">
@@ -137,7 +140,16 @@
 
             @foreach(['privacy' => __('Privacy Policy'),'terms' => __('Terms & Conditions'),'refund' => __('Refund Policy'),'shipping' => __('Shipping Policy')] as $key => $label)
                 <div class="row g-4 mb-4 admin-settings-section" id="content-panel-{{ $key }}" role="tabpanel" aria-labelledby="content-tab-{{ $key }}" data-admin-section-panel="{{ $key }}">
-                    <div class="col-12"><h4 class="mb-0">{{ $label }}</h4></div>
+                    <div class="col-12">
+                        <h4 class="mb-2">{{ $label }}</h4>
+                        <div class="d-flex flex-wrap gap-2 align-items-center" data-policy-content="{{ $key }}">
+                            @foreach(['ar'=>'العربية','en'=>'English'] as $locale=>$language)
+                                <span class="badge text-bg-light border">{{ $language }}: {{ $policyContent[$key][$locale] ? __('Content available') : __('No policy text available') }}</span>
+                            @endforeach
+                            <a class="btn btn-sm btn-light border" href="{{ route('frontend.'.$key) }}" target="_blank" rel="noopener">{{ __('Open saved policy') }}</a>
+                        </div>
+                        <p class="small text-muted mb-0">{{ __('Saved content only, including language fallback. Availability does not establish legal approval.') }}</p>
+                    </div>
                     <div class="col-md-6"><label class="form-label fw-semibold">{{ __('Title') }}</label><input class="form-control" name="legal_{{ $key }}_title" value="{{ old('legal_'.$key.'_title', $settings['legal_'.$key.'_title'] ?? '') }}"></div>
                     <div class="col-12"><label class="form-label fw-semibold">{{ __('Intro') }}</label><textarea class="form-control" rows="3" name="legal_{{ $key }}_intro">{{ old('legal_'.$key.'_intro', $settings['legal_'.$key.'_intro'] ?? '') }}</textarea></div>
                     <div class="col-12"><label class="form-label fw-semibold">{{ __('Body (HTML allowed)') }}</label><textarea class="form-control" rows="8" name="legal_{{ $key }}_body">{{ old('legal_'.$key.'_body', $settings['legal_'.$key.'_body'] ?? '') }}</textarea></div>

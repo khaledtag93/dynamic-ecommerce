@@ -13,7 +13,7 @@
             @endif
         </div>
         <div class="lc-card p-4 p-lg-5">
-            @if(!empty(trim(strip_tags((string) $body))))
+            @if(\App\Support\StorePolicyContent::hasBody($body))
                 <div class="lc-legal-content">{!! $body !!}</div>
             @else
                 <div class="lc-empty-state py-4">

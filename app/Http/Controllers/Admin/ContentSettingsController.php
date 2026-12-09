@@ -13,16 +13,25 @@ class ContentSettingsController extends Controller
     {
     }
 
+    private const LOCALIZED_COPY_LIMITS = [
+        'contact_page_title'=>255, 'contact_page_subtitle'=>255, 'contact_page_intro'=>2000,
+        'checkout_support_note'=>1000, 'checkout_secure_notice'=>2000,
+        'checkout_cod_note'=>1000, 'checkout_bank_transfer_note'=>1000, 'checkout_online_note'=>1000,
+        'orders_customer_cancellation_note'=>1000,
+    ];
+
     public function edit()
     {
-        $settings = $this->settingsService->all();
+        // Editors must not save a locale-resolved value into the shared key.
+        $settings = $this->settingsService->all(false);
+        $policyContent = \App\Support\StorePolicyContent::availability($settings);
 
-        return view('admin.settings.content', compact('settings'));
+        return view('admin.settings.content', compact('settings', 'policyContent'));
     }
 
     public function update(Request $request)
     {
-        $data = $request->validate([
+        $rules = [
             'store_support_email' => ['nullable', 'email', 'max:255'],
             'store_support_phone' => ['nullable', 'string', 'max:100'],
             'store_support_whatsapp' => ['nullable', 'string', 'max:100'],
@@ -79,7 +88,13 @@ class ContentSettingsController extends Controller
             'footer_trust_3_text_en' => ['nullable', 'string', 'max:120'],
             'orders_allow_customer_cancellation' => ['nullable', 'boolean'],
             'orders_customer_cancellation_note' => ['nullable', 'string', 'max:1000'],
-        ]);
+        ];
+        foreach (self::LOCALIZED_COPY_LIMITS as $key => $max) {
+            foreach (['ar', 'en'] as $locale) {
+                $rules[$key.'_'.$locale] = ['nullable', 'string', 'max:'.$max];
+            }
+        }
+        $data = $request->validate($rules);
 
         foreach ([
             'contact_show_email', 'contact_show_phone', 'contact_show_whatsapp', 'contact_show_address', 'contact_show_hours', 'contact_show_map',

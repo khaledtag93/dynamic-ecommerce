@@ -25,7 +25,7 @@ class StoreSettingsService
         return self::SENSITIVE_SETTING_KEYS;
     }
 
-    public function all(): array
+    public function all(bool $localize = true): array
     {
         $defaults = [
             'theme_preset' => 'professional_commerce',
@@ -420,9 +420,10 @@ class StoreSettingsService
 
         $db = WebsiteSetting::query()->pluck('value', 'key')->toArray();
 
-        $settings = LocalizedStoreSettings::apply(
-            $this->replaceLegacyStorefrontCopy(array_merge($defaults, $db))
-        );
+        $settings = $this->replaceLegacyStorefrontCopy(array_merge($defaults, $db));
+        if ($localize) {
+            $settings = LocalizedStoreSettings::apply($settings);
+        }
 
         // Keep the editable base name intact for admin settings. Customer
         // presentation uses explicitly configured localized names, but a
