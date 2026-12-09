@@ -148,8 +148,16 @@ class LeaveRequestService
     public function approve(EmployeeLeaveRequest $request, User $reviewer, ?string $notes = null): EmployeeLeaveRequest
     {
         return DB::transaction(function () use ($request, $reviewer, $notes) {
-            $employee = EmployeeProfile::query()->whereKey($request->employee_profile_id)->lockForUpdate()->firstOrFail();
+            // Read the current owner, preserve employee-before-request lock order,
+            // and reject a concurrent ownership change rather than reviewing stale data.
+            $currentOwnerId = EmployeeLeaveRequest::query()->whereKey($request->id)->firstOrFail()->employee_profile_id;
+            $employee = EmployeeProfile::query()->whereKey($currentOwnerId)->lockForUpdate()->firstOrFail();
             $locked = EmployeeLeaveRequest::query()->whereKey($request->id)->lockForUpdate()->firstOrFail();
+            if ((int) $locked->employee_profile_id !== (int) $employee->id) {
+                throw ValidationException::withMessages([
+                    'leave' => __('The leave request changed. Refresh and review it again.'),
+                ]);
+            }
             // Recheck inside the transaction: callers other than the HTTP controller
             // must never bypass routing/ownership checks.
             $this->approvalRouting->assertReviewer($reviewer, $employee);
@@ -334,8 +342,16 @@ class LeaveRequestService
         ?string $notes,
     ): EmployeeLeaveRequest {
         return DB::transaction(function () use ($request, $reviewer, $status, $notes) {
-            $employee = EmployeeProfile::query()->whereKey($request->employee_profile_id)->lockForUpdate()->firstOrFail();
+            // Read the current owner, preserve employee-before-request lock order,
+            // and reject a concurrent ownership change rather than reviewing stale data.
+            $currentOwnerId = EmployeeLeaveRequest::query()->whereKey($request->id)->firstOrFail()->employee_profile_id;
+            $employee = EmployeeProfile::query()->whereKey($currentOwnerId)->lockForUpdate()->firstOrFail();
             $locked = EmployeeLeaveRequest::query()->whereKey($request->id)->lockForUpdate()->firstOrFail();
+            if ((int) $locked->employee_profile_id !== (int) $employee->id) {
+                throw ValidationException::withMessages([
+                    'leave' => __('The leave request changed. Refresh and review it again.'),
+                ]);
+            }
             $this->approvalRouting->assertReviewer($reviewer, $employee);
 
             if (! $locked->isPending()) {
