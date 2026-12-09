@@ -218,10 +218,14 @@
                                 <label class="form-label fw-semibold" for="supportCaseOwner">{{ __('Owner') }}</label>
                                 <select id="supportCaseOwner" name="assigned_to_user_id" class="form-select">
                                     <option value="">{{ __('Unassigned') }}</option>
+                                    @if($currentOwnerUnavailable)
+                                        <option value="{{ $supportCase->assigned_to_user_id }}" selected>{{ $supportCase->assignee?->name ?: __('Owner') }} · {{ __('Unavailable') }}</option>
+                                    @endif
                                     @foreach($staff as $member)
                                         <option value="{{ $member->id }}" @selected((int)$supportCase->assigned_to_user_id === (int)$member->id)>{{ $member->name }}</option>
                                     @endforeach
                                 </select>
+                                @error('assigned_to_user_id')<div class="text-danger small" role="alert">{{ $message }}</div>@enderror
                             </div>
                             <div class="mb-3">
                                 <label class="form-label fw-semibold" for="supportCasePriority">{{ __('Priority') }}</label>

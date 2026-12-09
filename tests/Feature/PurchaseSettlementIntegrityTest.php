@@ -728,9 +728,9 @@ class PurchaseSettlementIntegrityTest extends TestCase
         $response = $this->actingAs($operations)->withSession(['locale'=>'en'])->get($url)
             ->assertOk()->assertDontSee('QA-PRIVATE-SETTLEMENT-REF')
             ->assertDontSee(__('Supplier settlement'))
-            ->assertDontSee(__('Balance due'))
-            ->assertViewHas('settlementSummary', null)
-            ->assertViewHas('settlementKey', null);
+            ->assertDontSee(__('Balance due'));
+        $this->assertNull($response->viewData('settlementSummary'));
+        $this->assertNull($response->viewData('settlementKey'));
         $this->assertFalse($response->viewData('purchase')->relationLoaded('settlements'));
         $this->assertTrue($response->viewData('purchase')->relationLoaded('receipts'));
         $this->actingAs($finance)->get($url)->assertOk()

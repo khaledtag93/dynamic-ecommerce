@@ -143,7 +143,7 @@ class SupportCaseController extends Controller
     {
         $supportCase->load([
             'customer:id,name,email',
-            'assignee:id,name,email',
+            'assignee:id,name,email,role_as',
             'messages.author:id,name',
         ]);
 
@@ -156,6 +156,15 @@ class SupportCaseController extends Controller
             ->orderBy('name')
             ->limit(100)
             ->get(['id', 'name', 'email']);
+
+        // Preserve the current eligible owner even if outside the first 100.
+        // An ineligible current owner must be replaced or explicitly unassigned.
+        $currentAssignee = $supportCase->assignee;
+        if ($currentAssignee?->hasPermission('support.view') && ! $staff->contains('id', $currentAssignee->id)) {
+            $staff->push($currentAssignee);
+        }
+        $currentOwnerUnavailable = $supportCase->assigned_to_user_id !== null
+            && ! $staff->contains('id', $supportCase->assigned_to_user_id);
 
         $replyTemplates = SupportReplyTemplate::query()
             ->where('is_active', true)
@@ -170,7 +179,7 @@ class SupportCaseController extends Controller
             ],
         ])->all();
 
-        return view('admin.support.show', compact('supportCase', 'staff', 'replyTemplates', 'replyTemplatePayload', 'commerceContext', 'workflowRevision'));
+        return view('admin.support.show', compact('supportCase', 'staff', 'replyTemplates', 'replyTemplatePayload', 'commerceContext', 'workflowRevision', 'currentOwnerUnavailable'));
     }
 
     public function settings()

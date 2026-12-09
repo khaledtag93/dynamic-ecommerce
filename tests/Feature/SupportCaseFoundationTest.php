@@ -407,6 +407,38 @@ class SupportCaseFoundationTest extends TestCase
         $this->actingAs($customer)->get(route('support.show',$case))->assertOk()->assertSee('New customer message');
     }
 
+    public function test_support_workflow_requires_explicit_reassignment_when_current_owner_loses_access(): void
+    {
+        app(AuthorizationService::class)->syncDefaults();
+        $agent = $this->staffWithRole('support_agent');
+        $formerOwner = $this->staffWithRole('cashier');
+        $customer = User::factory()->create(['role_as'=>0]);
+        $order = $this->orderFor($customer, 'QA-SUPPORT-OWNER');
+        $case = SupportCase::create([
+            'case_number'=>'CS-QA-UNAVAILABLE','customer_id'=>$customer->id,'order_id'=>$order->id,
+            'assigned_to_user_id'=>$formerOwner->id,'subject'=>'Synthetic assigned case',
+            'priority'=>SupportCase::PRIORITY_NORMAL,'status'=>SupportCase::STATUS_OPEN,'source'=>'admin',
+        ]);
+        $url = route('admin.support.show',$case);
+        $response = $this->actingAs($agent)->withSession(['locale'=>'en'])->get($url)->assertOk()
+            ->assertViewHas('currentOwnerUnavailable',true)
+            ->assertSee('value="'.$formerOwner->id.'" selected',false);
+        $revision = $response->viewData('workflowRevision');
+        $input = ['status'=>SupportCase::STATUS_PENDING_TEAM,'priority'=>SupportCase::PRIORITY_NORMAL,
+            'assigned_to_user_id'=>$formerOwner->id,'workflow_revision'=>$revision];
+        $this->from($url)->patch(route('admin.support.update',$case),$input)
+            ->assertSessionHasErrors('assigned_to_user_id');
+        $this->assertSame($formerOwner->id,$case->fresh()->assigned_to_user_id);
+        $this->assertSame(SupportCase::STATUS_OPEN,$case->fresh()->status);
+        $this->patch(route('admin.support.update',$case),array_replace($input,['assigned_to_user_id'=>$agent->id]))
+            ->assertSessionHas('success');
+        $this->assertSame($agent->id,$case->fresh()->assigned_to_user_id);
+        $this->assertSame(SupportCase::STATUS_PENDING_TEAM,$case->fresh()->status);
+        $this->assertSame($order->id,$case->fresh()->order_id);
+        $this->assertFalse($formerOwner->fresh()->hasPermission('support.view'));
+        $this->actingAs($formerOwner)->get($url)->assertForbidden();
+    }
+
     private function staffWithRole(string $slug): User
     {
         $user = User::factory()->create(['role_as' => 1]);
