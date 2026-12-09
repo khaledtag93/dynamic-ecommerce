@@ -133,6 +133,66 @@ class CustomerStatementWorkspaceClosureTest extends TestCase
         }
     }
 
+    public function test_financial_views_and_statement_agree_on_legacy_currency_without_mutating_ledger(): void
+    {
+        $owner = $this->createSuperAdmin();
+        $customer = User::factory()->create(['role_as' => 0]);
+        $other = User::factory()->create(['role_as' => 0]);
+        $one = $this->order($customer, 'FIN-USD-A', 0.10, 'usd', '2026-09-20 10:00:00');
+        $two = $this->order($customer, 'FIN-USD-B', 0.20, 'USD', '2026-09-20 11:00:00');
+        $three = $this->order($customer, 'FIN-EGP', 1.00, '', '2026-09-20 12:00:00');
+        $this->order($other, 'FIN-OTHER', 999, 'USD', '2026-09-20 13:00:00');
+        $payments = [];
+        foreach ([[$one, '', '0.10'], [$two, 'usd', '0.20'], [$three, '', '1.00']] as [$order, $currency, $amount]) {
+            $payments[] = \App\Models\Payment::create([
+                'order_id' => $order->id, 'method' => Order::PAYMENT_METHOD_BANK_TRANSFER,
+                'provider' => 'synthetic', 'status' => \App\Models\Payment::STATUS_PAID,
+                'transaction_reference' => 'TX-'.$order->order_number, 'currency' => $currency,
+                'amount' => $amount, 'paid_at' => '2026-09-20 14:00:00',
+            ]);
+        }
+        $return = \App\Models\ReturnRequest::create([
+            'reference' => 'FIN-RETURN', 'order_id' => $two->id, 'user_id' => $customer->id,
+            'status' => \App\Models\ReturnRequest::STATUS_COMPLETED, 'requested_at' => '2026-09-21 10:00:00',
+        ]);
+        \App\Models\OrderRefund::create([
+            'order_id' => $two->id, 'return_request_id' => $return->id,
+            'amount' => '0.10', 'reason' => 'Synthetic refund', 'processed_at' => '2026-09-21 12:00:00',
+        ]);
+        $filters = ['type' => '', 'date_from' => '2026-09-01', 'date_to' => '2026-09-30'];
+        $statement = app(CustomerAccountStatementService::class)->build($customer, $filters);
+        $totals = $statement['totals_by_currency']->keyBy('currency');
+        $this->assertSame(['EGP', 'USD'], $totals->keys()->all());
+        $this->assertSame('0.30', $totals['USD']['order_value']);
+        $this->assertSame('0.30', $totals['USD']['payments_captured']);
+        $this->assertSame('0.10', $totals['USD']['refunds_processed']);
+        $this->assertSame('1.00', $totals['EGP']['payments_captured']);
+        $this->assertSame(8, $statement['matching_count']);
+        $this->assertSame(['EGP', 'USD'], $statement['movements']->pluck('currency')->unique()->sort()->values()->all());
+        $this->assertNull($statement['movements']->firstWhere('type', 'return')['amount']);
+        $args = ['user' => $customer] + $filters;
+        $this->actingAs($owner)->withSession(['locale' => 'en'])
+            ->get(route('admin.customers.statement', $args))->assertOk()
+            ->assertSee('data-statement-context', false)->assertSee('USD 0.10')->assertSee('FIN-RETURN')->assertDontSee('FIN-OTHER');
+        $this->get(route('admin.customers.statement.print', $args))->assertOk()->assertSee('USD 0.10')->assertDontSee('FIN-OTHER');
+        $csv = $this->get(route('admin.customers.statement.export', $args))->assertOk()->streamedContent();
+        $this->assertStringContainsString('0.10,USD', $csv);
+        $this->assertStringNotContainsString('FIN-OTHER', $csv);
+        $this->get(route('admin.payments.index', ['search' => 'TX-FIN-USD-A']))->assertOk()->assertSee('USD 0.10');
+        $this->get(route('admin.payments.show', $payments[0]))->assertOk()->assertSee('USD 0.10');
+        $this->get(route('admin.orders.show', $one))->assertOk()->assertSee('USD 0.10');
+        $this->get(route('admin.returns.show', $return))->assertOk()->assertSee('USD 0.10');
+        $cashier = User::factory()->create(['role_as' => 1]);
+        $cashier->roles()->attach(\App\Models\Role::where('slug', 'cashier')->firstOrFail());
+        $this->actingAs($cashier)->get(route('admin.customers.statement', $args))->assertForbidden();
+        $this->assertSame('', $payments[0]->fresh()->currency);
+        $this->assertSame('usd', $one->fresh()->currency);
+        $this->assertDatabaseCount('orders', 4);
+        $this->assertDatabaseCount('payments', 3);
+        $this->assertDatabaseCount('order_refunds', 1);
+        $this->assertDatabaseCount('return_requests', 1);
+    }
+
     private function order(
         User $customer,
         string $number,
