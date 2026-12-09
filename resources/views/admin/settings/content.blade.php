@@ -11,6 +11,9 @@
         <form class="admin-form-shell" method="POST" action="{{ route('admin.settings.content.update') }}" data-admin-section-tabs="store-content" data-admin-section-history="true" data-admin-error-fields="{{ json_encode($errors->keys()) }}">
             @csrf
             @method('PUT')
+            @if($errors->any())
+                <div class="alert alert-danger" role="alert" data-content-validation><strong>{{ __('Changes were not saved.') }}</strong><ul class="mb-0">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>
+            @endif
 
             <x-admin.section-tabs id="content" :sections="[
                 'contact' => __('Contact page'),
@@ -41,7 +44,7 @@
                         <div class="admin-switch-card h-100 p-3 rounded-4 border d-flex align-items-center justify-content-between gap-3">
                             <label class="fw-bold mb-0" for="{{ $key }}">{{ $label }}</label>
                             <div class="form-check form-switch m-0 flex-nowrap">
-                                <input type="checkbox" role="switch" id="{{ $key }}" class="form-check-input" name="{{ $key }}" value="1" @checked(($settings[$key] ?? '0') === '1')>
+                                <input type="hidden" name="{{ $key }}" value="0"><input type="checkbox" role="switch" id="{{ $key }}" class="form-check-input" name="{{ $key }}" value="1" @checked(filter_var(old($key, $settings[$key] ?? '0'), FILTER_VALIDATE_BOOLEAN))>
                             </div>
                         </div>
                     </div>
@@ -69,7 +72,7 @@
                         <div class="admin-switch-card h-100 p-3 rounded-4 border d-flex align-items-center justify-content-between gap-3">
                             <label class="fw-bold mb-0" for="{{ $key }}">{{ $label }}</label>
                             <div class="form-check form-switch m-0 flex-nowrap">
-                                <input type="checkbox" role="switch" id="{{ $key }}" class="form-check-input" name="{{ $key }}" value="1" @checked(($settings[$key] ?? '1') === '1')>
+                                <input type="hidden" name="{{ $key }}" value="0"><input type="checkbox" role="switch" id="{{ $key }}" class="form-check-input" name="{{ $key }}" value="1" @checked(filter_var(old($key, $settings[$key] ?? '1'), FILTER_VALIDATE_BOOLEAN))>
                             </div>
                         </div>
                     </div>
@@ -125,7 +128,7 @@
                     <div class="admin-switch-card h-100 p-3 rounded-4 border d-flex align-items-center justify-content-between gap-3">
                         <label class="fw-bold mb-0" for="orders_allow_customer_cancellation">{{ __('Allow customer cancellation') }}</label>
                         <div class="form-check form-switch m-0 flex-nowrap">
-                            <input type="checkbox" role="switch" id="orders_allow_customer_cancellation" class="form-check-input" name="orders_allow_customer_cancellation" value="1" @checked(($settings['orders_allow_customer_cancellation'] ?? '1') === '1')>
+                            <input type="hidden" name="orders_allow_customer_cancellation" value="0"><input type="checkbox" role="switch" id="orders_allow_customer_cancellation" class="form-check-input" name="orders_allow_customer_cancellation" value="1" @checked(filter_var(old('orders_allow_customer_cancellation', $settings['orders_allow_customer_cancellation'] ?? '1'), FILTER_VALIDATE_BOOLEAN))>
                         </div>
                     </div>
                 </div>
