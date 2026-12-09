@@ -23,6 +23,11 @@
 
             <form method="POST" action="{{ route('admin.support.settings.sla') }}" data-submit-loading>
                 @csrf @method('PUT')
+                @if($errors->has('sla') || collect($errors->keys())->contains(fn ($key) => str_starts_with($key, 'sla.')))
+                    <div class="alert alert-danger" role="alert" data-sla-errors><ul class="mb-0">
+                        @foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach
+                    </ul></div>
+                @endif
                 <div class="table-responsive admin-table-wrap">
                     <table class="table admin-table align-middle mb-0">
                         <thead>
@@ -63,37 +68,42 @@
 
             <form method="POST" action="{{ route('admin.support.templates.store') }}" data-submit-loading>
                 @csrf
+                @if($errors->supportTemplateCreate->any())
+                    <div class="alert alert-danger" role="alert" data-template-create-errors><ul class="mb-0">
+                        @foreach($errors->supportTemplateCreate->all() as $error)<li>{{ $error }}</li>@endforeach
+                    </ul></div>
+                @endif
                 <div class="row g-3">
                     <div class="col-md-6">
                         <label class="form-label fw-semibold" for="supportTemplateNewNameEn">{{ __('Name (English)') }}</label>
-                        <input id="supportTemplateNewNameEn" name="name" aria-required="true" value="{{ old('name') }}" class="form-control @error('name') is-invalid @enderror" maxlength="160" required>
-                        @error('name')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                        <input id="supportTemplateNewNameEn" name="name" aria-required="true" value="{{ ($errors->supportTemplateCreate->any() ? old('name') : '') }}" class="form-control @error('name', 'supportTemplateCreate') is-invalid @enderror" maxlength="160" required>
+                        @error('name', 'supportTemplateCreate')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
                     <div class="col-md-6">
                         <label class="form-label fw-semibold" for="supportTemplateNewNameAr">{{ __('Name (Arabic)') }}</label>
-                        <input id="supportTemplateNewNameAr" name="name_ar" value="{{ old('name_ar') }}" class="form-control @error('name_ar') is-invalid @enderror" maxlength="160" dir="rtl">
-                        @error('name_ar')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                        <input id="supportTemplateNewNameAr" name="name_ar" value="{{ ($errors->supportTemplateCreate->any() ? old('name_ar') : '') }}" class="form-control @error('name_ar', 'supportTemplateCreate') is-invalid @enderror" maxlength="160" dir="rtl">
+                        @error('name_ar', 'supportTemplateCreate')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
                     <div class="col-md-6">
                         <label class="form-label fw-semibold" for="supportTemplateNewBodyEn">{{ __('Body (English)') }}</label>
-                        <textarea id="supportTemplateNewBodyEn" name="body" aria-required="true" rows="5" class="form-control @error('body') is-invalid @enderror" maxlength="5000" required>{{ old('body') }}</textarea>
-                        @error('body')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                        <textarea id="supportTemplateNewBodyEn" name="body" aria-required="true" rows="5" class="form-control @error('body', 'supportTemplateCreate') is-invalid @enderror" maxlength="5000" required>{{ ($errors->supportTemplateCreate->any() ? old('body') : '') }}</textarea>
+                        @error('body', 'supportTemplateCreate')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
                     <div class="col-md-6">
                         <label class="form-label fw-semibold" for="supportTemplateNewBodyAr">{{ __('Body (Arabic)') }}</label>
-                        <textarea id="supportTemplateNewBodyAr" name="body_ar" rows="5" class="form-control @error('body_ar') is-invalid @enderror" maxlength="5000" dir="rtl">{{ old('body_ar') }}</textarea>
-                        @error('body_ar')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                        <textarea id="supportTemplateNewBodyAr" name="body_ar" rows="5" class="form-control @error('body_ar', 'supportTemplateCreate') is-invalid @enderror" maxlength="5000" dir="rtl">{{ ($errors->supportTemplateCreate->any() ? old('body_ar') : '') }}</textarea>
+                        @error('body_ar', 'supportTemplateCreate')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
                     <div class="col-md-6">
                         <label class="form-label fw-semibold" for="supportTemplateNewVisibility">{{ __('Default visibility') }}</label>
                         <select id="supportTemplateNewVisibility" name="visibility" class="form-select">
-                            <option value="{{ \App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER }}">{{ __('Customer-visible reply') }}</option>
-                            <option value="{{ \App\Models\SupportCaseMessage::VISIBILITY_INTERNAL }}">{{ __('Internal note') }}</option>
+                            <option value="{{ \App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER }}" @selected($errors->supportTemplateCreate->any() && old('visibility') === \App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER)>{{ __('Customer-visible reply') }}</option>
+                            <option value="{{ \App\Models\SupportCaseMessage::VISIBILITY_INTERNAL }}" @selected($errors->supportTemplateCreate->any() && old('visibility') === \App\Models\SupportCaseMessage::VISIBILITY_INTERNAL)>{{ __('Internal note') }}</option>
                         </select>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label fw-semibold" for="supportTemplateNewSort">{{ __('Sort order') }}</label>
-                        <input id="supportTemplateNewSort" type="number" min="0" max="10000" name="sort_order" aria-required="true" value="{{ old('sort_order', 100) }}" class="form-control" required>
+                        <input id="supportTemplateNewSort" type="number" min="0" max="10000" name="sort_order" aria-required="true" value="{{ ($errors->supportTemplateCreate->any() ? old('sort_order', 100) : 100) }}" class="form-control" required>
                     </div>
                     <div class="col-12 text-end">
                         <button class="btn btn-primary" data-loading-text="{{ __('Creating template...') }}">{{ __('Create reply template') }}</button>
@@ -110,7 +120,7 @@
                     <div class="d-flex justify-content-between gap-3 flex-wrap align-items-start mb-3">
                         <div>
                             <div class="d-flex gap-2 align-items-center flex-wrap">
-                                <h4 class="mb-0">{{ $template->displayName() }}</h4>
+                                <h4 class="mb-0" translate="no">{{ $template->displayName() }}</h4>
                                 <span class="badge admin-status-badge {{ $template->is_active ? 'badge-soft-success' : 'badge-soft-secondary' }}">{{ $template->is_active ? __('Active') : __('Inactive') }}</span>
                                 <span class="badge badge-soft-info">{{ $template->visibility === \App\Models\SupportCaseMessage::VISIBILITY_INTERNAL ? __('Internal note') : __('Customer-visible reply') }}</span>
                             </div>
@@ -124,33 +134,39 @@
 
                     <form method="POST" action="{{ route('admin.support.templates.update', $template) }}" data-submit-loading>
                         @csrf @method('PUT')
+                        @php($templateErrors = $errors->getBag('supportTemplate'.$template->id))
+                        @if($templateErrors->any())
+                            <div class="alert alert-danger" role="alert" data-template-edit-errors="{{ $template->id }}"><ul class="mb-0">
+                                @foreach($templateErrors->all() as $error)<li>{{ $error }}</li>@endforeach
+                            </ul></div>
+                        @endif
                         <div class="row g-3">
                             <div class="col-md-6">
                                 <label class="form-label fw-semibold" for="supportTemplateNameEn-{{ $template->id }}">{{ __('Name (English)') }}</label>
-                                <input id="supportTemplateNameEn-{{ $template->id }}" name="name" aria-required="true" value="{{ old('name_'.$template->id, $template->name) }}" class="form-control" maxlength="160" required>
+                                <input id="supportTemplateNameEn-{{ $template->id }}" name="name" aria-required="true" value="{{ ($templateErrors->any() ? old('name') : $template->name) }}" class="form-control" maxlength="160" required>
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label fw-semibold" for="supportTemplateNameAr-{{ $template->id }}">{{ __('Name (Arabic)') }}</label>
-                                <input id="supportTemplateNameAr-{{ $template->id }}" name="name_ar" value="{{ old('name_ar_'.$template->id, $template->name_ar) }}" class="form-control" maxlength="160" dir="rtl">
+                                <input id="supportTemplateNameAr-{{ $template->id }}" name="name_ar" value="{{ ($templateErrors->any() ? old('name_ar') : $template->name_ar) }}" class="form-control" maxlength="160" dir="rtl">
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label fw-semibold" for="supportTemplateBodyEn-{{ $template->id }}">{{ __('Body (English)') }}</label>
-                                <textarea id="supportTemplateBodyEn-{{ $template->id }}" name="body" aria-required="true" rows="4" class="form-control" maxlength="5000" required>{{ old('body_'.$template->id, $template->body) }}</textarea>
+                                <textarea id="supportTemplateBodyEn-{{ $template->id }}" name="body" aria-required="true" rows="4" class="form-control" maxlength="5000" required>{{ ($templateErrors->any() ? old('body') : $template->body) }}</textarea>
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label fw-semibold" for="supportTemplateBodyAr-{{ $template->id }}">{{ __('Body (Arabic)') }}</label>
-                                <textarea id="supportTemplateBodyAr-{{ $template->id }}" name="body_ar" rows="4" class="form-control" maxlength="5000" dir="rtl">{{ old('body_ar_'.$template->id, $template->body_ar) }}</textarea>
+                                <textarea id="supportTemplateBodyAr-{{ $template->id }}" name="body_ar" rows="4" class="form-control" maxlength="5000" dir="rtl">{{ ($templateErrors->any() ? old('body_ar') : $template->body_ar) }}</textarea>
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label fw-semibold" for="supportTemplateVisibility-{{ $template->id }}">{{ __('Default visibility') }}</label>
                                 <select id="supportTemplateVisibility-{{ $template->id }}" name="visibility" class="form-select">
-                                    <option value="{{ \App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER }}" @selected($template->visibility === \App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER)>{{ __('Customer-visible reply') }}</option>
-                                    <option value="{{ \App\Models\SupportCaseMessage::VISIBILITY_INTERNAL }}" @selected($template->visibility === \App\Models\SupportCaseMessage::VISIBILITY_INTERNAL)>{{ __('Internal note') }}</option>
+                                    <option value="{{ \App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER }}" @selected(($templateErrors->any() ? old('visibility') : $template->visibility) === \App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER)>{{ __('Customer-visible reply') }}</option>
+                                    <option value="{{ \App\Models\SupportCaseMessage::VISIBILITY_INTERNAL }}" @selected(($templateErrors->any() ? old('visibility') : $template->visibility) === \App\Models\SupportCaseMessage::VISIBILITY_INTERNAL)>{{ __('Internal note') }}</option>
                                 </select>
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label fw-semibold" for="supportTemplateSort-{{ $template->id }}">{{ __('Sort order') }}</label>
-                                <input id="supportTemplateSort-{{ $template->id }}" type="number" min="0" max="10000" name="sort_order" aria-required="true" value="{{ $template->sort_order }}" class="form-control" required>
+                                <input id="supportTemplateSort-{{ $template->id }}" type="number" min="0" max="10000" name="sort_order" aria-required="true" value="{{ $templateErrors->any() ? old('sort_order') : $template->sort_order }}" class="form-control" required>
                             </div>
                             <div class="col-md-4 d-flex align-items-end justify-content-end">
                                 <button class="btn btn-outline-primary" data-loading-text="{{ __('Saving template...') }}">{{ __('Save template') }}</button>
