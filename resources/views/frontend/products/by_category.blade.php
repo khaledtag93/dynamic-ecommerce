@@ -234,9 +234,11 @@ document.addEventListener('DOMContentLoaded', function () {
         elements.stock.textContent = button.getAttribute('data-stock') || '';
         elements.cartForm.action = button.getAttribute('data-add-to-cart') || '#';
         const inStock = button.getAttribute('data-product-in-stock') === '1';
+        const requiresOption = button.getAttribute('data-requires-option') === '1';
         elements.cartForm.querySelectorAll('button[type="submit"]').forEach((cartButton) => {
-            cartButton.disabled = !inStock;
-            cartButton.setAttribute('aria-disabled', inStock ? 'false' : 'true');
+            cartButton.classList.toggle('d-none', requiresOption);
+            cartButton.disabled = !inStock || requiresOption;
+            cartButton.setAttribute('aria-disabled', cartButton.disabled ? 'true' : 'false');
         });
         elements.openProduct.href = button.getAttribute('data-product-url') || '#';
 
