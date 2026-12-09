@@ -15,7 +15,7 @@ final class StorePolicyContent
         foreach (['privacy', 'terms', 'refund', 'shipping'] as $page) {
             foreach (['ar', 'en'] as $locale) {
                 $result[$page][$locale] = self::hasBody(
-                    LocalizedStoreSettings::resolve($settings, "legal_{${'page'}}_body", $locale)
+                    LocalizedStoreSettings::resolve($settings, 'legal_'.$page.'_body', $locale)
                 );
             }
         }
