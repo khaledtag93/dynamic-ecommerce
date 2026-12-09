@@ -56,7 +56,7 @@
                                 @if($correction->review_notes)<div class="text-muted small mt-1">{{ $correction->review_notes }}</div>@endif
                             </td>
                             <td style="min-width: 260px">
-                                @if($correction->isPending() && auth()->user()?->hasPermission('workforce.manage'))
+                                @if($correction->isPending() && in_array((int) $correction->employee_profile_id, $reviewableEmployeeIds, true))
                                     <form method="POST" action="{{ route('admin.workforce.corrections.approve', $correction) }}" class="mb-2" data-submit-loading>
                                         @csrf
                                         @method('PATCH')
@@ -70,7 +70,7 @@
                                         <button class="btn btn-sm btn-outline-danger w-100" data-loading-text="{{ __('Rejecting...') }}">{{ __('Reject') }}</button>
                                     </form>
                                 @else
-                                    <span class="text-muted small">{{ __('Review complete') }}</span>
+                                    <span class="text-muted small">{{ $correction->isPending() ? __('Not available for your review') : __('Review complete') }}</span>
                                 @endif
                             </td>
                         </tr>

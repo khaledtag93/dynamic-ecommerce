@@ -129,7 +129,7 @@ class LeaveController extends Controller
 
         $filters = [
             'search' => mb_substr(trim((string) $request->string('search')), 0, 100),
-            'status' => array_key_exists($status, EmployeeLeaveRequest::statusOptions()) ? $status : '',
+            'status' => ($status === 'review_mine' || array_key_exists($status, EmployeeLeaveRequest::statusOptions())) ? $status : '',
             'type' => $typeId > 0 ? $typeId : 0,
             'per_page' => max(20, min(100, (int) $request->integer('per_page', 20))),
         ];
@@ -152,7 +152,14 @@ class LeaveController extends Controller
                         });
                 });
             })
-            ->when($filters['status'], fn ($query, $value) => $query->where('status', $value))
+            ->when($filters['status'], function ($query, $value) use ($request) {
+                if ($value === 'review_mine') {
+                    $query->where('status', EmployeeLeaveRequest::STATUS_PENDING)
+                        ->whereIn('employee_profile_id', $this->approvalRouting->reviewableEmployees($request->user())->select('id'));
+                } else {
+                    $query->where('status', $value);
+                }
+            })
             ->when($filters['type'], fn ($query, $value) => $query->where('employee_leave_type_id', $value))
             ->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")
             ->latest('created_at')

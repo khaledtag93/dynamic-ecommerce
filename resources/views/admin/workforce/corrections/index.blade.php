@@ -39,6 +39,9 @@
                     <label class="form-label fw-semibold" for="workforceCorrectionStatus">{{ __('Review status') }}</label>
                     <select id="workforceCorrectionStatus" name="status" class="form-select" data-live-filter-control>
                         <option value="">{{ __('All requests') }}</option>
+                        @if(auth()->user()?->hasPermission('workforce.manage') || $filters['status'] === 'review_mine')
+                            <option value="review_mine" @selected($filters['status'] === 'review_mine')>{{ __('Pending my review') }}</option>
+                        @endif
                         @foreach(\App\Models\EmployeeAttendanceCorrection::statusOptions() as $value => $label)
                             <option value="{{ $value }}" @selected($filters['status'] === $value)>{{ $label }}</option>
                         @endforeach

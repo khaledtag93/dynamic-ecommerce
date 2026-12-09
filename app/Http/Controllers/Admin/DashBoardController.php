@@ -155,7 +155,20 @@ class DashBoardController extends Controller
             ? $inventoryAvailabilityService->lowStockItems(6)
             : collect();
 
-        $hasPriorities = $can('orders.view') || $can('catalog.manage') || $can('payments.view');
+        $reviewTasks = [];
+        if ($can('workforce.view') && $can('workforce.manage')) {
+            $reviewTasks = [
+                ['id'=>'leave','label'=>__('Leave review'),'icon'=>'mdi-calendar-check-outline',
+                    'count'=>\App\Models\EmployeeLeaveRequest::query()->where('status', \App\Models\EmployeeLeaveRequest::STATUS_PENDING)
+                        ->whereIn('employee_profile_id', app(\App\Services\Workforce\LeaveApprovalRoutingService::class)->reviewableEmployees($user)->select('id'))->count(),
+                    'url'=>route('admin.workforce.leave.index', ['status'=>'review_mine'])],
+                ['id'=>'corrections','label'=>__('Attendance corrections'),'icon'=>'mdi-clock-check-outline',
+                    'count'=>\App\Models\EmployeeAttendanceCorrection::query()->where('status', \App\Models\EmployeeAttendanceCorrection::STATUS_PENDING)
+                        ->whereIn('employee_profile_id', app(\App\Services\Workforce\WorkforceAccessService::class)->reviewableEmployees($user)->select('id'))->count(),
+                    'url'=>route('admin.workforce.corrections.index', ['status'=>'review_mine'])],
+            ];
+        }
+        $hasPriorities = $can('orders.view') || $can('catalog.manage') || $can('payments.view') || $reviewTasks !== [];
         $hasRecentActivity = $can('orders.view') || $can('catalog.manage');
         $hasWorkspaces = \App\Support\MerchantWorkspace::entries($user) !== [];
 
@@ -168,6 +181,7 @@ class DashBoardController extends Controller
             'lowStockItems',
             'searchResults',
             'hasPriorities',
+            'reviewTasks',
             'hasRecentActivity',
             'hasWorkspaces',
         ));

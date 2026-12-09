@@ -77,6 +77,22 @@ final class LeaveApprovalRoutingService
         return array_values(array_unique($ids));
     }
 
+    /** Read-only pending-review queue projection; write gate remains authoritative. */
+    public function reviewableEmployees(User $actor): \Illuminate\Database\Eloquent\Builder
+    {
+        $query = $this->access->reviewableEmployees($actor);
+        if ($this->mode() === self::MODE_SCOPED) {
+            return $query;
+        }
+        if ($this->mode() === self::MODE_DIRECT_MANAGER) {
+            $manager = $actor->employeeProfile()->first();
+            if ($manager && $manager->status === EmployeeProfile::STATUS_ACTIVE) {
+                return $query->where('manager_employee_profile_id', $manager->id);
+            }
+        }
+        return $query->whereRaw('1 = 0');
+    }
+
     public function canReview(User $actor, EmployeeProfile|int $employee): bool
     {
         $target = $employee instanceof EmployeeProfile

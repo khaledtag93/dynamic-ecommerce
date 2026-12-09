@@ -37,6 +37,15 @@
             <div><div class="admin-kicker">{{ __('Daily workflow') }}</div><h2 id="home-priorities-title">{{ __('Needs attention') }}</h2></div>
         </div>
         <div class="row g-3">
+            @foreach($reviewTasks as $task)
+                <div class="col-md-6 col-xl-4">
+                    <a data-workforce-review-task="{{ $task['id'] }}" href="{{ $task['url'] }}" class="admin-card admin-home-task d-flex h-100 text-decoration-none">
+                        <span class="admin-home-task-icon"><i class="mdi {{ $task['icon'] }}"></i></span>
+                        <span class="admin-home-task-copy"><strong>{{ $task['label'] }}</strong><small>{{ __('Pending my review') }}</small></span>
+                        <span class="admin-home-task-count">{{ $task['count'] }}</span>
+                    </a>
+                </div>
+            @endforeach
             @if($can('orders.view'))
                 <div class="col-md-6 col-xl-4">
                     <a href="{{ route('admin.orders.index', ['status' => \App\Models\Order::STATUS_PENDING]) }}" class="admin-card admin-home-task d-flex h-100 text-decoration-none">

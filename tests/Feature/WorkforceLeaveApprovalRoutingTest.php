@@ -192,6 +192,51 @@ class WorkforceLeaveApprovalRoutingTest extends TestCase
         $this->assertNull($leave->fresh()->review_notes);
     }
 
+    public function test_workforce_dashboard_and_review_queues_match_eligible_team_and_never_offer_self_review(): void
+    {
+        app(AuthorizationService::class)->syncDefaults();
+        [$head, $lead, $worker, $outside] = $this->team();
+        $type = $this->type();
+        $own = $this->leave($head, $type, '2026-10-05');
+        $direct = $this->leave($lead, $type, '2026-10-10');
+        $indirect = $this->leave($worker, $type, '2026-10-20');
+        $this->leave($outside, $type, '2026-10-25', 'PRIVATE-OTHER-TEAM');
+        $correction = function ($employee, $reason) {
+            $session = \App\Models\EmployeeAttendanceSession::create(['employee_profile_id'=>$employee->id,'clock_in_at'=>'2026-10-01 08:00:00','clock_out_at'=>'2026-10-01 16:00:00','source'=>'manual']);
+            return \App\Models\EmployeeAttendanceCorrection::create([
+                'employee_profile_id'=>$employee->id,'employee_attendance_session_id'=>$session->id,
+                'previous_clock_in_at'=>$session->clock_in_at,'previous_clock_out_at'=>$session->clock_out_at,
+                'requested_clock_in_at'=>'2026-10-01 08:05:00','requested_clock_out_at'=>'2026-10-01 16:00:00',
+                'reason'=>$reason,'status'=>'pending',
+            ]);
+        };
+        $selfCorrection = $correction($head,'SELF-CORRECTION');
+        $teamCorrection = $correction($worker,'TEAM-CORRECTION');
+        $correction($outside,'PRIVATE-OUTSIDE-CORRECTION');
+        $leaveUrl = route('admin.workforce.leave.index',['status'=>'review_mine']);
+        $correctionUrl = route('admin.workforce.corrections.index',['status'=>'review_mine']);
+        $this->actingAs($head->user)->withSession(['locale'=>'en']);
+        $this->get(route('admin.dashboard'))->assertOk()->assertViewHas('reviewTasks',fn ($tasks) => array_column($tasks,'count','id') === ['leave'=>2,'corrections'=>1]);
+        $this->get($leaveUrl)->assertOk()->assertViewHas('requests',fn ($rows) => $rows->total() === 2)
+            ->assertDontSee(route('admin.workforce.leave.approve',$own),false)->assertDontSee('PRIVATE-OTHER-TEAM');
+        $this->get($correctionUrl,['X-Live-List'=>'1'])->assertOk()->assertSee('TEAM-CORRECTION')->assertDontSee('SELF-CORRECTION')->assertDontSee('PRIVATE-OUTSIDE-CORRECTION');
+        $this->get(route('admin.workforce.corrections.index'))->assertOk()->assertSee('SELF-CORRECTION')
+            ->assertDontSee(route('admin.workforce.corrections.approve',$selfCorrection),false)
+            ->assertSee(route('admin.workforce.corrections.approve',$teamCorrection),false);
+        $this->patch(route('admin.workforce.corrections.approve',$selfCorrection))->assertForbidden();
+        config()->set('workforce.leave_approval.routing_mode','direct_manager');
+        $this->get(route('admin.dashboard'))->assertOk()->assertViewHas('reviewTasks',fn ($tasks) => array_column($tasks,'count','id') === ['leave'=>1,'corrections'=>1]);
+        $this->get($leaveUrl,['X-Live-List'=>'1'])->assertOk()->assertSee(route('admin.workforce.leave.approve',$direct),false)
+            ->assertDontSee(route('admin.workforce.leave.approve',$indirect),false);
+        config()->set('workforce.leave_approval.routing_mode','invalid');
+        $this->get($leaveUrl)->assertOk()->assertViewHas('requests',fn ($rows) => $rows->total() === 0);
+        $this->actingAs($worker->user)->get(route('admin.dashboard'))->assertOk()->assertViewHas('reviewTasks',[])
+            ->assertDontSee('data-workforce-review-task',false);
+        $this->get($correctionUrl)->assertForbidden();
+        $this->assertDatabaseCount('employee_attendance_corrections',3);
+        $this->assertSame('pending',$selfCorrection->fresh()->status);
+    }
+
     private function team(): array
     {
         $head = $this->profile($this->user('team_supervisor'), 'ORG-HEAD');

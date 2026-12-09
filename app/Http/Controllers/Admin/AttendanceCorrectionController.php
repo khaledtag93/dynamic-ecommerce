@@ -66,7 +66,7 @@ class AttendanceCorrectionController extends Controller
 
         $filters = [
             'search' => mb_substr(trim((string) $request->string('search')), 0, 100),
-            'status' => array_key_exists($status, EmployeeAttendanceCorrection::statusOptions()) ? $status : '',
+            'status' => ($status === 'review_mine' || array_key_exists($status, EmployeeAttendanceCorrection::statusOptions())) ? $status : '',
             'per_page' => max(20, min(100, (int) $request->integer('per_page', 20))),
         ];
 
@@ -88,14 +88,25 @@ class AttendanceCorrectionController extends Controller
                         });
                 });
             })
-            ->when($filters['status'], fn ($query, $value) => $query->where('status', $value))
+            ->when($filters['status'], function ($query, $value) use ($request) {
+                if ($value === 'review_mine') {
+                    $query->where('status', EmployeeAttendanceCorrection::STATUS_PENDING)
+                        ->whereIn('employee_profile_id', $this->access->reviewableEmployees($request->user())->select('id'));
+                } else {
+                    $query->where('status', $value);
+                }
+            })
             ->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")
             ->latest('created_at')
             ->paginate($filters['per_page'])
             ->withQueryString();
 
+        $reviewableEmployeeIds = $this->access->reviewableEmployees($request->user())
+            ->whereIn('id', $corrections->getCollection()->pluck('employee_profile_id'))
+            ->pluck('id')->map(fn ($id) => (int) $id)->all();
+
         if ($request->header('X-Live-List') === '1') {
-            return response()->view('admin.workforce.corrections._results', compact('corrections', 'filters'));
+            return response()->view('admin.workforce.corrections._results', compact('corrections', 'filters', 'reviewableEmployeeIds'));
         }
 
         $stats = [
@@ -105,7 +116,7 @@ class AttendanceCorrectionController extends Controller
             'total' => $this->access->restrictForeignKey(EmployeeAttendanceCorrection::query(), $request->user())->count(),
         ];
 
-        return view('admin.workforce.corrections.index', compact('corrections', 'filters', 'stats'));
+        return view('admin.workforce.corrections.index', compact('corrections', 'filters', 'stats', 'reviewableEmployeeIds'));
     }
 
     public function approve(Request $request, EmployeeAttendanceCorrection $employeeAttendanceCorrection)

@@ -45,6 +45,9 @@
                     <label class="form-label fw-semibold" for="workforceLeaveStatus">{{ __('Status') }}</label>
                     <select id="workforceLeaveStatus" name="status" class="form-select" data-live-filter-control>
                         <option value="">{{ __('All statuses') }}</option>
+                        @if(auth()->user()?->hasPermission('workforce.manage') || $filters['status'] === 'review_mine')
+                            <option value="review_mine" @selected($filters['status'] === 'review_mine')>{{ __('Pending my review') }}</option>
+                        @endif
                         @foreach(\App\Models\EmployeeLeaveRequest::statusOptions() as $value => $label)
                             <option value="{{ $value }}" @selected($filters['status'] === $value)>{{ $label }}</option>
                         @endforeach

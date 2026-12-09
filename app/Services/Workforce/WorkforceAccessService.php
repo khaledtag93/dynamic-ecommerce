@@ -53,6 +53,16 @@ final class WorkforceAccessService
             : $query->whereIn($column, $this->visibleEmployeeIds($actor));
     }
 
+    /** Read-only projection of the existing reviewer scope. */
+    public function reviewableEmployees(User $actor): Builder
+    {
+        $query = EmployeeProfile::query();
+        if (! $actor->hasPermission('workforce.manage')) {
+            return $query->whereRaw('1 = 0');
+        }
+        return $this->restrictEmployees($query, $actor)->where('user_id', '!=', $actor->id);
+    }
+
     public function canView(User $actor, EmployeeProfile|int $employee): bool
     {
         if ($this->isOrganizationAdmin($actor)) {

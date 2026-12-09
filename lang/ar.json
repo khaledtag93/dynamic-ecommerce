@@ -6372,5 +6372,7 @@
     "No orders match this status": "لا توجد طلبات بهذه الحالة",
     "This order is for collection at the store. Contact support to confirm pickup arrangements.": "هذا الطلب للاستلام من المتجر. تواصل مع الدعم لتأكيد ترتيبات الاستلام.",
     "This order is cancelled and remains in your account history.": "تم إلغاء هذا الطلب، ويظل موجودًا في سجل طلباتك.",
-    "Order cancelled": "تم إلغاء الطلب"
+    "Order cancelled": "تم إلغاء الطلب",
+    "Pending my review": "بانتظار مراجعتي",
+    "Not available for your review": "غير متاح لمراجعتك"
 }
