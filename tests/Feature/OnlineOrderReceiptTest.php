@@ -34,7 +34,8 @@ class OnlineOrderReceiptTest extends TestCase
         $this->get(route('orders.show',$active))->assertOk()->assertSee('Pay at the store when collecting your order.')->assertDontSee('Receipt Street');
         $this->get(route('orders.receipt',$active))->assertOk()->assertSee('Store pickup')->assertDontSee('Receipt Street');
         $this->get(route('orders.show',$completed))->assertOk()->assertSee('Payment is recorded as paid. No further payment is requested.')->assertDontSee('You can pay the courier when the shipment reaches you.');
-        $this->get(route('orders.success',$cancelled))->assertOk()->assertSee('This order is cancelled. Contact support if you need clarification about any payment or refund.');
+        $this->get(route('orders.success',$cancelled))->assertOk()->assertSee('This order is cancelled. Contact support if you need clarification about any payment or refund.')
+            ->assertSee('This order is cancelled and remains in your account history.')->assertDontSee('Order placed successfully');
         $this->get(route('orders.show',$foreign))->assertNotFound();
         $this->withSession(['locale'=>'ar'])->get($url)->assertOk()->assertSee('الطلبات النشطة')->assertSee('QA-OWN-ACTIVE')->assertDontSee('QA-FOREIGN-ACTIVE');
         $this->assertDatabaseCount('orders',4);

@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', __('Order placed successfully') . ' | ' . ($storeSettings['store_name'] ?? 'Storefront'))
+@section('title', ($order->status === $order::STATUS_CANCELLED ? __('Order cancelled') : __('Order placed successfully')) . ' | ' . ($storeSettings['store_name'] ?? 'Storefront'))
 
 @section('content')
 <section class="py-5 lc-page-shell">
@@ -19,10 +19,10 @@
             <div class="row g-4 align-items-center">
                 <div class="col-lg-7">
                     <div class="d-inline-flex align-items-center justify-content-center rounded-circle text-white mb-4" style="width:78px;height:78px;background:linear-gradient(135deg,var(--lc-primary),var(--lc-primary-dark)); box-shadow:0 20px 40px color-mix(in srgb, var(--lc-primary) 22%, transparent);">
-                        <i class="bi bi-check2-circle fs-1"></i>
+                        <i class="bi {{ $order->status === $order::STATUS_CANCELLED ? 'bi-x-circle' : 'bi-check2-circle' }} fs-1" aria-hidden="true"></i>
                     </div>
-                    <div class="text-uppercase small text-muted fw-bold mb-2">{{ __('Order placed successfully') }}</div>
-                    <h1 class="fw-bold mb-2" style="font-size:clamp(2rem,4vw,3rem);">{{ __('Your order has been received and is now part of your account history.') }}</h1>
+                    <div class="text-uppercase small text-muted fw-bold mb-2">{{ $order->status === $order::STATUS_CANCELLED ? __('Order cancelled') : __('Order placed successfully') }}</div>
+                    <h1 class="fw-bold mb-2" style="font-size:clamp(2rem,4vw,3rem);">{{ $order->status === $order::STATUS_CANCELLED ? __('This order is cancelled and remains in your account history.') : __('Your order has been received and is now part of your account history.') }}</h1>
                     <p class="text-muted mb-4" style="max-width: 38rem;">{{ __('Track payment, delivery, and future order updates from your account.') }}</p>
                     <div class="d-flex gap-2 flex-wrap mb-4">
                         <span class="lc-status-badge lc-badge-processing">{{ $order->status_label }}</span>
