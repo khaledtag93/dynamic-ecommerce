@@ -117,6 +117,26 @@ class Product extends Model
             ->orderBy('id');
     }
 
+    // Read-only storefront selection from the already hydrated active variants.
+    public function preferredStorefrontVariant(?int $requestedId = null): ?ProductVariant
+    {
+        if (! $this->has_variants || ! $this->relationLoaded('activeVariants')) {
+            return null;
+        }
+
+        $variants = $this->activeVariants;
+        if ($requestedId !== null && ($requested = $variants->firstWhere('id', $requestedId))) {
+            return $requested;
+        }
+
+        $sellable = $variants->filter(fn ($variant) => (int) ($variant->sellable_quantity ?? $variant->stock) > 0);
+
+        return $sellable->firstWhere('is_default', true)
+            ?? $sellable->first()
+            ?? $variants->firstWhere('is_default', true)
+            ?? $variants->first();
+    }
+
     public function defaultVariant()
     {
         return $this->hasOne(ProductVariant::class)
