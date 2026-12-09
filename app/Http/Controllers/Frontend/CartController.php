@@ -229,6 +229,10 @@ class CartController extends Controller
                     'line_total' => round((float) $updatedItem->line_total, 2),
                 ],
                 'cart' => $this->cartSummaryPayload($summary),
+                'coupon' => $summary['coupon'] ? [
+                    'code' => (string) $summary['coupon_code'],
+                    'label' => (string) $summary['coupon_label'],
+                ] : null,
             ]);
         }
 
