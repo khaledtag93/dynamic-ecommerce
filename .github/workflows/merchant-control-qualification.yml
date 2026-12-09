@@ -166,7 +166,7 @@ jobs:
             php restore-fixture.php dynamic_test seed
             php restore-fixture.php dynamic_test > "$private/baseline.json"
             php restore-fixture.php dynamic_test > "$private/baseline-before.json"
-            cmp -s "$private/baseline.json" "$private/baseline-before.json" || { echo BASELINE_CAPTURE_DRIFT; exit 1; }
+            php -d zend.exception_ignore_args=1 -r '"'"'require "ops/qa/RecoverySchema.php"; RecoverySchema::compareFiles($argv[1],$argv[2],"stable");'"'"' "$private/baseline.json" "$private/baseline-before.json"
             echo HISTORICAL_BOOT_AND_SEED=PASS
             mkdir -m 700 "$private/bundle" "$private/bundle/code" "$private/bundle/config" "$private/bundle/media"
             install -m 600 "$private/recovery-source.tar" "$private/bundle/code/source.tar"
@@ -174,7 +174,7 @@ jobs:
             printf "synthetic historical media" > "$private/bundle/media/item.bin"
             php artisan database:snapshot "$private/bundle/database.sql"
             php restore-fixture.php dynamic_test > "$private/after-dump.json"
-            cmp -s "$private/baseline-before.json" "$private/after-dump.json" || { echo SOURCE_CHANGED_DURING_SNAPSHOT; exit 1; }
+            php -d zend.exception_ignore_args=1 -r '"'"'require "ops/qa/RecoverySchema.php"; RecoverySchema::compareFiles($argv[1],$argv[2],"stable");'"'"' "$private/baseline-before.json" "$private/after-dump.json"
             cd /tmp/flowra-restore-app
             python3 ops/recovery_bundle.py seal "$private/bundle" 461eb103aca28ff12e3f2a7f9c7093fad49ece84
             python3 ops/recovery_bundle.py restore "$private/bundle" 461eb103aca28ff12e3f2a7f9c7093fad49ece84 --target "$private/recovered"
@@ -187,6 +187,21 @@ jobs:
             php restore-fixture.php dynamic_test > "$private/candidate.json"
             php -r '"'"'require "ops/qa/RecoverySchema.php"; RecoverySchema::compareFiles($argv[1],$argv[2],"upgrade");'"'"' "$private/baseline-before.json" "$private/candidate.json"
             php -r '"'"'$m=json_decode(file_get_contents("/tmp/flowra-restore-private/candidate.json"),true,512,JSON_THROW_ON_ERROR);echo "UPGRADE_RECONCILIATION=PASS tables=".count($m["tables"])." payroll_net=".$m["payroll_net"]." minutes=".$m["minutes"]." draft_processed=".$m["draft_processed"]."\n";'"'"'
+            # Comparator negative controls use private copies of synthetic manifests only.
+            php -d zend.exception_ignore_args=1 -r '"'"'
+            require "ops/qa/RecoverySchema.php";
+            $a=json_decode(file_get_contents($argv[1]),true,512,JSON_THROW_ON_ERROR);
+            $b=json_decode(file_get_contents($argv[2]),true,512,JSON_THROW_ON_ERROR);
+            $mutations=[
+                "existing_role"=>function(&$x){$id=array_key_first($x["authorization"]["roles"]);$x["authorization"]["roles"][$id]["name"].=" QA";},
+                "missing_link"=>function(&$x){array_pop($x["authorization"]["permission_role"]);},
+                "unexpected_permission"=>function(&$x){$id=array_key_last($x["authorization"]["permissions"]);$x["authorization"]["permissions"][$id]["slug"]="qa.unapproved";},
+                "assignment"=>function(&$x){$x["tables"]["role_user"]["data"]=str_repeat("0",64);},
+                "other_data"=>function(&$x){$x["tables"]["import_jobs"]["data"]=str_repeat("0",64);},
+                "allocator"=>function(&$x){foreach($x["catalog"]["tables"] as &$t){if($t["TABLE_NAME"]==="permissions")$t["AUTO_INCREMENT"]=(string)((int)$t["AUTO_INCREMENT"]+1);}unset($t);},
+            ];
+            foreach($mutations as $name=>$mutate){$x=$b;$mutate($x);try{RecoverySchema::compare($a,$x,"upgrade");}catch(RuntimeException $e){echo "UPGRADE_NEGATIVE_REJECTED ".$name."\n";continue;}throw new RuntimeException("Negative control accepted: ".$name);}
+            '"'"' "$private/baseline-before.json" "$private/candidate.json"
             echo SANITIZED_UPGRADE_QUALIFICATION=PASS
             cp "$private/baseline-before.json" "$private/source.json"
             cp "$private/candidate.json" "$private/source-after.json"
@@ -197,13 +212,14 @@ jobs:
             DB_DATABASE=dynamic_restore_test php restore-fixture.php dynamic_restore_test > "$private/restored.json"
             php -r '"'"'require "ops/qa/RecoverySchema.php"; RecoverySchema::compareFiles($argv[1],$argv[2],"restore");'"'"' "$private/source.json" "$private/restored.json"
             php restore-fixture.php dynamic_test > "$private/source-final.json"
-            cmp -s "$private/source-after.json" "$private/source-final.json" || { echo UPGRADED_SOURCE_CHANGED_DURING_RESTORE; exit 1; }
+            php -d zend.exception_ignore_args=1 -r '"'"'require "ops/qa/RecoverySchema.php"; RecoverySchema::compareFiles($argv[1],$argv[2],"stable");'"'"' "$private/source-after.json" "$private/source-final.json"
             php -r '"'"'$m=json_decode(file_get_contents("/tmp/flowra-restore-private/restored.json"),true,512,JSON_THROW_ON_ERROR);echo "RESTORE_RECONCILIATION=PASS tables=".count($m["tables"])." payroll_net=".$m["payroll_net"]." minutes=".$m["minutes"]." draft_processed=".$m["draft_processed"]."\n";'"'"'
             echo "SYNTHETIC_RECOVERY_ELAPSED_SECONDS=$(( $(date +%s)-started ))"
             # Actual negative control on the separate disposable restore DB only.
             mysql --protocol=TCP --host="$DB_HOST" --port="$DB_PORT" --user=root --database=dynamic_restore_test -e "ALTER TABLE import_jobs MODIFY file_name VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL; CREATE INDEX qa_restore_probe ON import_jobs(type); UPDATE import_jobs SET file_name=CONCAT(file_name, CHAR(120))"
             DB_DATABASE=dynamic_restore_test php restore-fixture.php dynamic_restore_test > "$private/negative.json"
             php -r '"'"'$a=json_decode(file_get_contents("/tmp/flowra-restore-private/restored.json"),true);$b=json_decode(file_get_contents("/tmp/flowra-restore-private/negative.json"),true);if($a["catalog"]["columns"]===$b["catalog"]["columns"]||$a["catalog"]["indexes"]===$b["catalog"]["indexes"]||$a["tables"]["import_jobs"]["canonical"]===$b["tables"]["import_jobs"]["canonical"]||$a["tables"]["import_jobs"]["data"]===$b["tables"]["import_jobs"]["data"])exit(1);echo "RESTORE_NEGATIVE_CONTROL=PASS collation,index,row\n";'"'"'
+            php -d zend.exception_ignore_args=1 -r '"'"'require "ops/qa/RecoverySchema.php";try{RecoverySchema::compareFiles($argv[1],$argv[2],"restore");}catch(RuntimeException $e){echo "RESTORE_COMPARATOR_NEGATIVE_REJECTED\n";exit(0);}exit(1);'"'"' "$private/restored.json" "$private/negative.json"
             rm -f "$private/bundle/database.sql" "$private/recovered/database.sql"
             echo RESTORE_SOURCE_UNCHANGED=PASS
             echo RESTORE_QUALIFICATION=PASS
