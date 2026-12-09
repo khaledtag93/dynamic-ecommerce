@@ -2320,6 +2320,29 @@ select option {
             background: linear-gradient(135deg, var(--admin-primary), var(--admin-accent));
             border-color: transparent;
         }
+        /* Keep pagination controls intact even inside narrow, wrap-anywhere panels. */
+        .pagination {
+            flex-wrap: wrap;
+            max-width: 100%;
+            row-gap: .35rem;
+        }
+        .pagination .page-item { flex: 0 0 auto; }
+        .pagination .page-link {
+            white-space: nowrap;
+            overflow-wrap: normal;
+            word-break: normal;
+        }
+        .flowra-pagination { min-width: 0; }
+        .flowra-pagination-summary {
+            flex: 1 1 12rem;
+            min-width: 0;
+            overflow-wrap: normal;
+            word-break: normal;
+        }
+        .flowra-pagination-links {
+            flex: 0 1 auto;
+            min-width: 0;
+        }
         .admin-pagination-wrap .pagination {
             gap: .25rem;
             flex-wrap: wrap;
