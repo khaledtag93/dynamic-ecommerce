@@ -81,10 +81,17 @@
                                 @endif
                                 <div class="col-md-4">
                                     <label class="form-label fw-semibold" for="supportReplyVisibility">{{ __('Visibility') }}</label>
-                                    <select id="supportReplyVisibility" name="visibility" class="form-select" data-support-visibility>
-                                        <option value="{{ \App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER }}" @selected(old('visibility', \App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER) === \App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER)>{{ __('Customer-visible reply') }}</option>
-                                        <option value="{{ \App\Models\SupportCaseMessage::VISIBILITY_INTERNAL }}" @selected(old('visibility', \App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER) === \App\Models\SupportCaseMessage::VISIBILITY_INTERNAL)>{{ __('Internal note') }}</option>
+                                    @php
+                                        $replyVisibility = old('visibility', \App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER);
+                                        if (!in_array($replyVisibility, [\App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER, \App\Models\SupportCaseMessage::VISIBILITY_INTERNAL], true)) {
+                                            $replyVisibility = \App\Models\SupportCaseMessage::VISIBILITY_INTERNAL;
+                                        }
+                                    @endphp
+                                    <select id="supportReplyVisibility" name="visibility" class="form-select @error('visibility') is-invalid @enderror" required data-support-visibility>
+                                        <option value="{{ \App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER }}" @selected($replyVisibility === \App\Models\SupportCaseMessage::VISIBILITY_CUSTOMER)>{{ __('Customer-visible reply') }}</option>
+                                        <option value="{{ \App\Models\SupportCaseMessage::VISIBILITY_INTERNAL }}" @selected($replyVisibility === \App\Models\SupportCaseMessage::VISIBILITY_INTERNAL)>{{ __('Internal note') }}</option>
                                     </select>
+                                    @error('visibility')<div class="invalid-feedback">{{ $message }}</div>@enderror
                                 </div>
                                 <div class="col-12">
                                     <label class="visually-hidden" for="supportAdminReplyMessage">{{ __('Message') }}</label>
