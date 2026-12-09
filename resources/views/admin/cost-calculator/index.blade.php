@@ -274,7 +274,7 @@
 
                         <div class="table-responsive mb-4">
                             <table class="table align-middle cost-table" id="materialsTable" role="table" aria-label="{{ __('Used Materials') }}">
-                                <th role="columnheader" scope="col"ead role="rowgroup">
+                                <thead role="rowgroup">
                                     <tr role="row">
                                         <th role="columnheader" scope="col" style="min-width: 260px">{{ __('Material') }}</th>
                                         <th role="columnheader" scope="col" style="min-width: 130px">{{ __('Quantity') }}</th>
@@ -300,7 +300,7 @@
 
                         <div class="table-responsive mb-4">
                             <table class="table align-middle cost-table" id="extrasTable" role="table" aria-label="{{ __('Extra Expenses') }}">
-                                <th role="columnheader" scope="col"ead role="rowgroup">
+                                <thead role="rowgroup">
                                     <tr role="row">
                                         <th role="columnheader" scope="col">{{ __('Expense name') }}</th>
                                         <th role="columnheader" scope="col">{{ __('Amount') }}</th>
