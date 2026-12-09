@@ -417,7 +417,6 @@ class CheckoutIdempotencyTest extends TestCase
         $service = new CheckoutService(
             $cartService,
             $couponService,
-            app(InventoryAvailabilityService::class),
             app(InventoryService::class),
             app(PaymentService::class),
             app(ProfitService::class),
