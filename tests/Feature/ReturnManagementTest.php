@@ -22,6 +22,32 @@ class ReturnManagementTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_received_return_shows_read_only_merchandise_capacity_without_recording_refund(): void
+    {
+        $customer = User::factory()->create();
+        $manager = $this->createSuperAdmin();
+        [$order, $item] = $this->makePaidCompletedOrder($customer, 2);
+        $service = app(ReturnRequestService::class);
+        $return = $service->createForCustomer($order, $customer, [[
+            'order_item_id' => $item->id,
+            'quantity' => 1,
+            'reason_code' => ReturnRequestItem::REASON_DEFECTIVE,
+            'requested_resolution' => ReturnRequestItem::RESOLUTION_REFUND,
+        ]]);
+        $this->assertNull($service->previewMerchandiseRefundCapacity($return));
+        $id = $return->items->first()->id;
+        $service->approve($return, [$id => 1], null, $manager);
+        $service->receive($return, [$id => 1], [$id => 0], $manager);
+        $this->actingAs($manager)->withSession(['locale'=>'en'])
+            ->get(route('admin.returns.show', $return))->assertOk()
+            ->assertSee('data-return-refund-capacity', false)
+            ->assertSee('EGP 100.00')->assertSee('Not a guaranteed refundable balance.');
+        $this->assertSame('100.00', $service->previewMerchandiseRefundCapacity($return));
+        $this->assertDatabaseCount('order_refunds', 0);
+        $this->assertSame(ReturnRequest::STATUS_RECEIVED, $return->fresh()->status);
+        $this->assertSame(Order::PAYMENT_STATUS_PAID, $order->fresh()->payment_status);
+    }
+
     public function test_return_live_work_queue_exposes_matching_action_and_current_counts(): void
     {
         $customer = User::factory()->create();

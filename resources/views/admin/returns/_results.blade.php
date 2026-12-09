@@ -41,7 +41,7 @@
                             <td>{{ $returnRequest->items_count }}</td>
                             <td><span class="badge admin-status-badge {{ $returnRequest->status_badge_class }}">{{ $returnRequest->status_label }}</span></td>
                             <td>{{ optional($returnRequest->requested_at)->format('M d, Y H:i') ?: '—' }}</td>
-                            <td class="text-end"><a href="{{ route('admin.returns.show', $returnRequest) }}" class="btn btn-sm btn-light border">{{ match($returnRequest->status) { 'requested' => __('Review'), 'approved' => __('Receive items'), 'received' => __('Complete return'), default => __('View') } }}</a></td>
+                            <td class="text-end"><a href="{{ route('admin.returns.show', $returnRequest) }}" class="btn btn-sm btn-light border">{{ auth()->user()?->hasPermission('orders.manage') ? match($returnRequest->status) { 'requested' => __('Review'), 'approved' => __('Receive items'), 'received' => __('Complete return'), default => __('View') } : __('View') }}</a></td>
                         </tr>
                     @empty
                         <tr><td colspan="7" class="py-5"><div class="admin-empty-state py-4"><div class="empty-icon"><i class="mdi mdi-package-variant-closed-remove"></i></div><h5>{{ __('No return requests found') }}</h5><p class="text-muted mb-0">{{ __('Try clearing the filters or wait for a new customer return request.') }}</p></div></td></tr>

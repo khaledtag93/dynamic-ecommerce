@@ -152,6 +152,13 @@
                     <h4 class="mb-2">{{ __('Complete return') }}</h4>
                     <p class="text-muted small mb-1">{{ __('Refund amount is explicit and uses the canonical order refund ledger. An exchange order is required when received items are approved for exchange.') }}</p>
                     <p class="text-muted small">{{ __('Linking an exchange order records the replacement linkage only. Settle any price difference through explicit payment or refund workflows.') }}</p>
+                    @if($merchandiseRefundCapacity !== null)
+                        <div class="border rounded-3 p-3 mb-3" data-return-refund-capacity>
+                            <div class="small fw-semibold">{{ __('Merchandise refund capacity at review time') }}</div>
+                            <div class="fw-bold" dir="ltr">{{ $returnRequest->order?->currency }} {{ $merchandiseRefundCapacity }}</div>
+                            <p class="small text-muted mb-0">{{ __('Not a guaranteed refundable balance. Payment evidence and current amounts are checked again on completion.') }}</p>
+                        </div>
+                    @endif
                     <form method="POST" action="{{ route('admin.returns.complete', $returnRequest) }}" data-submit-loading data-return-complete-form data-return-currency="{{ $returnRequest->order?->currency ?? 'EGP' }}">
                         @csrf
                         @method('PATCH')

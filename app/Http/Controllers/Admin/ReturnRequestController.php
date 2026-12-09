@@ -64,7 +64,7 @@ class ReturnRequestController extends Controller
         ]);
     }
 
-    public function show(ReturnRequest $returnRequest)
+    public function show(Request $request, ReturnRequest $returnRequest)
     {
         $returnRequest->load([
             'order',
@@ -78,7 +78,11 @@ class ReturnRequestController extends Controller
             'exchangeOrder',
         ]);
 
-        return view('admin.returns.show', compact('returnRequest'));
+        $merchandiseRefundCapacity = $request->user()->hasPermission('orders.manage')
+            ? $this->returnRequestService->previewMerchandiseRefundCapacity($returnRequest)
+            : null;
+
+        return view('admin.returns.show', compact('returnRequest', 'merchandiseRefundCapacity'));
     }
 
     public function approve(Request $request, ReturnRequest $returnRequest): RedirectResponse

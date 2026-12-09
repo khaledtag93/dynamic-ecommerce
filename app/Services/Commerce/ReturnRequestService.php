@@ -625,6 +625,20 @@ class ReturnRequestService
         });
     }
 
+    /**
+     * Read-only merchandise capacity at review time. The completion command
+     * independently recalculates under lock and validates the payment ledger.
+     */
+    public function previewMerchandiseRefundCapacity(ReturnRequest $returnRequest): ?string
+    {
+        $current = ReturnRequest::query()->with('order')->findOrFail($returnRequest->id);
+        if ($current->status !== ReturnRequest::STATUS_RECEIVED || ! $current->order) {
+            return null;
+        }
+
+        return $this->centsToMoney($this->maxAdditionalRmaRefundCents($current, $current->order));
+    }
+
     private function maxAdditionalRmaRefundCents(ReturnRequest $returnRequest, Order $order): int
     {
         $order->loadMissing(['items', 'refunds.posReturnItems', 'refunds.returnRequest.items']);
