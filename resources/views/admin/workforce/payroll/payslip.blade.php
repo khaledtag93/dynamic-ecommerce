@@ -7,7 +7,7 @@
     <x-admin.page-header
         :kicker="__('Payroll')"
         :title="__('Payslip')"
-        :description="__('Frozen payroll statement generated from the finalized payroll entry snapshot.')"
+        :description="$entry->payrollRun->isDraft() ? __('Draft payroll preview — not a finalized statement.') : __('Frozen payroll statement generated from the finalized payroll entry snapshot.')"
     >
         @if($selfView)
             <a href="{{ route('admin.workforce.payroll.my-payslips') }}" class="btn btn-light border btn-text-icon"><i class="mdi mdi-arrow-left"></i><span>{{ __('Back to my payslips') }}</span></a>
@@ -29,6 +29,11 @@
                     <div class="admin-inline-label">{{ __('Payroll period') }}</div>
                     <h4 class="mb-1">{{ $entry->payrollRun?->period?->name }}</h4>
                     <div class="text-muted">{{ $entry->payrollRun?->period?->starts_on?->format('d M Y') }} → {{ $entry->payrollRun?->period?->ends_on?->format('d M Y') }}</div>
+                    <div class="mt-2" data-payroll-statement-status="{{ $entry->payrollRun->status }}">
+                        <span class="badge admin-status-badge {{ $entry->payrollRun->isPaid() ? 'badge-soft-success' : ($entry->payrollRun->isDraft() ? 'badge-soft-warning' : 'badge-soft-info') }}">{{ \App\Models\PayrollRun::statusOptions()[$entry->payrollRun->status] }}</span>
+                    </div>
+                    @if($entry->payrollRun->approved_at)<div class="text-muted small">{{ __('Approved at :time', ['time'=>$entry->payrollRun->approved_at->format('d M Y H:i')]) }}</div>@endif
+                    @if($entry->payrollRun->paid_at)<div class="text-muted small">{{ __('Paid at :time', ['time'=>$entry->payrollRun->paid_at->format('d M Y H:i')]) }}</div>@endif
                     @if($entry->payrollRun?->period?->pay_date)<div class="text-muted">{{ __('Pay date: :date', ['date' => $entry->payrollRun->period->pay_date->format('d M Y')]) }}</div>@endif
                 </div>
             </div>
@@ -81,6 +86,12 @@
         </div>
     </div>
 
+    @if($entry->payrollRun->isDraft())
+        <div class="alert alert-warning mt-4" role="status">{{ __('Draft payroll preview — not a finalized statement.') }}</div>
+    @elseif($entry->payrollRun->isApproved())
+        <div class="alert alert-info mt-4" role="status">{{ __('Approved payroll — payment has not been recorded.') }}</div>
+    @endif
+    <div class="text-muted small mt-3">{{ __('Paid is an internal payroll workflow status in V1; it does not verify bank settlement or payroll-file acceptance.') }}</div>
     <div class="alert alert-warning border-0 rounded-4 mt-4 mb-0">
         {{ __('This V1 payroll statement does not automatically apply statutory tax, social insurance, or jurisdiction-specific deductions. Only explicit approved payroll components are reflected.') }}
     </div>

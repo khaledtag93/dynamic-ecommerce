@@ -1777,6 +1777,8 @@
     "From :count days": "ابتداءً من :count أيام",
     "From date": "من تاريخ",
     "From previous: :rate": "من المرحلة السابقة: :rate",
+    "Draft payroll preview — not a finalized statement.": "معاينة مسودة الرواتب — ليست بيانًا نهائيًا.",
+    "Approved payroll — payment has not been recorded.": "تم اعتماد الرواتب — لم يتم تسجيل السداد بعد.",
     "Frozen payroll statement generated from the finalized payroll entry snapshot.": "بيان رواتب ثابت ناتج عن لقطة سجل الرواتب النهائية.",
     "Fulfillment": "طريقة الاستلام",
     "Fulfillment quality is supporting retention": "جودة التنفيذ تدعم الاحتفاظ بالعملاء",
