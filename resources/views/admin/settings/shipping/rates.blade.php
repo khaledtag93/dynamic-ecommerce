@@ -13,6 +13,54 @@
         {{ __('Store pickup does not need a rate and is always quoted as zero shipping. Standard and Express shipping require an active zone rate before checkout can use them.') }}
     </div>
 
+    <section class="admin-card mb-4" aria-labelledby="shippingPreviewHeading" data-shipping-preview>
+        <div class="admin-card-body">
+            <h4 id="shippingPreviewHeading">{{ __('Preview a shipping quote') }}</h4>
+            <p class="small text-muted">{{ __('Use sample city, country and basket amounts to check the current shipping configuration. No order is created or settings changed.') }}</p>
+            <form method="GET" action="{{ route('admin.settings.shipping.rates') }}" class="row g-3">
+                <input type="hidden" name="quote_preview" value="1">
+                <div class="col-md-4">
+                    <label for="previewMethod" class="form-label">{{ __('Delivery method') }}</label>
+                    <select id="previewMethod" name="preview_method" class="form-select" required>
+                        @foreach($previewMethods as $method)
+                            <option value="{{ $method->code }}" @selected(($previewInput['preview_method'] ?? '') === $method->code)>{{ $method->displayName() }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                @foreach(['city'=>__('City'),'country'=>__('Country')] as $key=>$label)
+                    <div class="col-md-4">
+                        <label for="preview-{{ $key }}" class="form-label">{{ $label }}</label>
+                        <input id="preview-{{ $key }}" name="preview_{{ $key }}" class="form-control" maxlength="120" value="{{ $previewInput['preview_'.$key] ?? '' }}">
+                    </div>
+                @endforeach
+                @foreach(['subtotal'=>__('Subtotal'),'discount'=>__('Discount')] as $key=>$label)
+                    <div class="col-md-4">
+                        <label for="preview-{{ $key }}" class="form-label">{{ $label }}</label>
+                        <input id="preview-{{ $key }}" name="preview_{{ $key }}" type="number" min="0" max="9999999999.99" step="0.01" class="form-control" value="{{ $previewInput['preview_'.$key] ?? '0.00' }}" required>
+                    </div>
+                @endforeach
+                <div class="col-md-4 d-flex align-items-end"><button class="btn btn-primary w-100">{{ __('Calculate preview') }}</button></div>
+            </form>
+            @if($previewErrors)
+                <div class="alert alert-warning mt-3 mb-0" role="alert">
+                    @foreach($previewErrors as $message)<div>{{ $message }}</div>@endforeach
+                </div>
+            @elseif($previewQuote)
+                <dl class="mt-3 mb-0 border rounded-3 p-3" data-shipping-preview-result>
+                    <dt>{{ __('Delivery method') }}</dt><dd>{{ $previewQuote['method_name'] }}</dd>
+                    <dt>{{ __('Shipping zone') }}</dt><dd>{{ $previewQuote['zone_name'] ?? '—' }}</dd>
+                    <dt>{{ __('Shipping amount') }}</dt><dd dir="ltr">{{ number_format($previewQuote['amount'], 2, '.', '') }}</dd>
+                    <dt>{{ __('Free shipping') }}</dt><dd>{{ $previewQuote['free_shipping_threshold'] === null ? __('Not applicable') : ($previewQuote['free_shipping_qualified'] ? __('Qualified') : __('Not qualified')) }}</dd>
+                    @if($previewQuote['free_shipping_threshold'] !== null)
+                        <dt>{{ __('Threshold basis') }}</dt><dd>{{ \App\Models\ShippingRate::thresholdBasisOptions()[$previewQuote['threshold_basis']] ?? '—' }} · {{ number_format($previewQuote['threshold_basis_amount'], 2, '.', '') }}</dd>
+                        <dt>{{ __('Remaining amount for free shipping') }}</dt><dd dir="ltr">{{ number_format($previewQuote['free_shipping_remaining'], 2, '.', '') }}</dd>
+                    @endif
+                    <dt>{{ __('Estimated delivery') }}</dt><dd>{{ $previewQuote['eta_label'] ?? '—' }}</dd>
+                </dl>
+            @endif
+        </div>
+    </section>
+
     @forelse($zones as $zone)
         <div class="admin-card mb-4">
             <div class="admin-card-body">

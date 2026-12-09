@@ -1,6 +1,6 @@
 <div data-live-results aria-busy="false">
 <div class="admin-card mb-3"><div class="admin-card-body">
-    <div class="d-flex flex-wrap gap-2" aria-label="{{ __('Returns & RMA') }}">
+    <div class="return-queue-grid" aria-label="{{ __('Returns & RMA') }}">
         @foreach(['requested'=>__('Requested'),'approved'=>__('Approved'),'received'=>__('Received'),'completed'=>__('Completed')] as $status => $label)
             <a href="{{ route('admin.returns.index', ['status'=>$status]) }}" data-live-link @if($filters['status']===$status) aria-current="true" @endif class="btn btn-sm {{ $filters['status']===$status ? 'btn-primary' : 'btn-light border' }}">{{ $label }} · {{ $stats[$status] }}</a>
         @endforeach

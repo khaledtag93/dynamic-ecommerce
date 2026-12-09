@@ -6329,5 +6329,12 @@
     "Active pickup methods: :pickup. Active rates with active shipping methods and zones containing cities: :rates. Configuration is not proof of coverage or provider readiness.": "طرق الاستلام المفعّلة: :pickup. التعريفات المفعّلة المرتبطة بطرق شحن ومناطق مفعّلة تحتوي على مدن: :rates. الإعدادات لا تثبت التغطية أو جاهزية مزود الخدمة.",
     "Receive items": "استلام المنتجات",
     "Merchandise refund capacity at review time": "الحد المتاح من قيمة المنتجات للاسترداد وقت المراجعة",
-    "Not a guaranteed refundable balance. Payment evidence and current amounts are checked again on completion.": "هذا ليس رصيدًا مضمونًا للاسترداد. تتم إعادة التحقق من أدلة الدفع والمبالغ الحالية عند الإكمال."
+    "Not a guaranteed refundable balance. Payment evidence and current amounts are checked again on completion.": "هذا ليس رصيدًا مضمونًا للاسترداد. تتم إعادة التحقق من أدلة الدفع والمبالغ الحالية عند الإكمال.",
+    "Preview a shipping quote": "معاينة تكلفة الشحن",
+    "Use sample city, country and basket amounts to check the current shipping configuration. No order is created or settings changed.": "استخدم مدينة ودولة ومبالغ سلة تجريبية للتحقق من إعدادات الشحن الحالية. لا يتم إنشاء طلب أو تغيير الإعدادات.",
+    "Calculate preview": "احسب التكلفة التجريبية",
+    "Qualified": "مؤهل",
+    "Not qualified": "غير مؤهل",
+    "Remaining amount for free shipping": "المبلغ المتبقي للشحن المجاني",
+    "Shipping amount": "تكلفة الشحن"
 }

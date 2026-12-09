@@ -32,6 +32,26 @@ class ShippingEngineTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_merchant_shipping_preview_uses_current_quote_without_mutating_commerce(): void
+    {
+        [, $method, $rate] = $this->configureRate(city: 'Cairo', amount: 60, threshold: 600, basis: ShippingRate::BASIS_AFTER_DISCOUNTS);
+        $before = $rate->getAttributes();
+        $input = ['quote_preview'=>'1','preview_method'=>$method->code,'preview_city'=>'Cairo','preview_country'=>'EG','preview_subtotal'=>'650.00','preview_discount'=>'100.00'];
+        $url = route('admin.settings.shipping.rates', $input);
+        $this->actingAs($this->createSuperAdmin())->withSession(['locale'=>'en'])
+            ->get($url)->assertOk()->assertSee('data-shipping-preview-result', false)
+            ->assertViewHas('previewQuote', fn ($q) => $q['amount'] === 60.0 && $q['free_shipping_remaining'] === 50.0);
+        $this->get(route('admin.settings.shipping.rates', array_replace($input, ['preview_city'=>'Unsupported QA City'])))
+            ->assertOk()->assertViewHas('previewQuote', fn ($q) => $q === null)->assertViewHas('previewErrors', fn ($e) => count($e) > 0);
+        $this->get(route('admin.settings.shipping.rates', array_replace($input, ['preview_discount'=>'651.00'])))
+            ->assertOk()->assertViewHas('previewQuote', fn ($q) => $q === null)->assertViewHas('previewErrors', fn ($e) => count($e) > 0);
+        $this->assertSame($before, $rate->fresh()->getAttributes());
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('cart_items', 0);
+        $this->assertDatabaseCount('order_refunds', 0);
+        $this->actingAs($this->staffWithRole('cashier'))->get($url)->assertForbidden();
+    }
+
     public function test_zone_rate_quote_and_free_shipping_threshold_before_discounts(): void
     {
         [$zone, $method, $rate] = $this->configureRate(

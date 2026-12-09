@@ -12,6 +12,7 @@ use App\Services\Commerce\ShippingService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ShippingSettingsController extends Controller
 {
@@ -227,9 +228,43 @@ class ShippingSettingsController extends Controller
         return back()->with('success', __('Shipping city removed.'));
     }
 
-    public function rates()
+    public function rates(Request $request)
     {
+        $previewMethods = $this->shippingService->activeMethods();
+        $previewInput = [];
+        $previewQuote = null;
+        $previewErrors = [];
+        if ($request->query('quote_preview') === '1') {
+            $validator = validator($request->query(), [
+                'preview_method' => ['required', 'string', 'max:60'],
+                'preview_city' => ['nullable', 'string', 'max:120'],
+                'preview_country' => ['nullable', 'string', 'max:120'],
+                'preview_subtotal' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999.99'],
+                'preview_discount' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'lte:preview_subtotal'],
+            ]);
+            if ($validator->fails()) {
+                $previewErrors = $validator->errors()->all();
+            } else {
+                $previewInput = $validator->validated();
+                try {
+                    $previewQuote = $this->shippingService->quote(
+                        $previewInput['preview_method'],
+                        $previewInput['preview_city'] ?? '',
+                        $previewInput['preview_country'] ?? '',
+                        (float) $previewInput['preview_subtotal'],
+                        (float) $previewInput['preview_discount'],
+                    );
+                } catch (ValidationException $exception) {
+                    $previewErrors = $exception->validator->errors()->all();
+                }
+            }
+        }
+
         return view('admin.settings.shipping.rates', [
+            'previewMethods' => $previewMethods,
+            'previewInput' => $previewInput,
+            'previewQuote' => $previewQuote,
+            'previewErrors' => $previewErrors,
             'zones' => ShippingZone::query()
                 ->where('is_active', true)
                 ->orderBy('priority')
