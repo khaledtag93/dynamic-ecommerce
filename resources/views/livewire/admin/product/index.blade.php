@@ -421,7 +421,7 @@
                 <table class="table admin-table align-middle mb-0">
                     <thead>
                         <tr>
-                            <th style="width: 52px;">#</th>
+                            <th scope="col" class="product-id-column">#</th>
 
                             <th style="width: 72px;">{{ __('Image') }}</th>
 
@@ -491,7 +491,7 @@
                     <tbody>
                         @forelse ($products as $product)
                             <tr wire:key="product-row-{{ $product->id }}">
-                                <td>
+                                <td class="product-id-column">
                                     <div class="d-flex align-items-center gap-2">
                                         <input
                                             type="checkbox"
@@ -502,7 +502,7 @@
                                             @if(!$selectAll) wire:model.live="selectedProducts" @endif
                                             aria-label="{{ __('Select product :name', ['name' => $product->name]) }}"
                                         >
-                                        <span class="text-muted small">#{{ $product->id }}</span>
+                                        <bdi dir="ltr" class="admin-table-identifier text-muted small">#{{ $product->id }}</bdi>
                                     </div>
                                 </td>
 
@@ -1251,24 +1251,12 @@
             outline: none;
         }
 
-        .admin-table thead th {
-            background: color-mix(in srgb, var(--admin-surface-alt) 72%, white);
-            border-bottom: 1px solid var(--border-soft);
-            color: var(--admin-muted);
-            font-size: 0.82rem;
-            font-weight: 800;
-            padding: 1rem 0.9rem;
+        .product-admin-page .product-id-column {
+            min-width: 6.5rem;
             white-space: nowrap;
         }
-
-        .admin-table tbody td {
-            padding: 1rem 0.9rem;
-            border-color: color-mix(in srgb, var(--admin-border) 70%, white);
-            vertical-align: middle;
-        }
-
-        .admin-table tbody tr:hover {
-            background: color-mix(in srgb, var(--admin-bg) 55%, white);
+        .product-admin-page .product-id-column .row-checkbox {
+            flex-shrink: 0;
         }
 
         .sort-btn {
@@ -1313,24 +1301,23 @@
         .product-name {
             font-weight: 700;
             color: var(--text-main);
-            margin-bottom: 0.45rem;
+            margin-bottom: 0.25rem;
         }
 
         .product-meta {
             display: flex;
             flex-wrap: wrap;
-            gap: 0.4rem;
+            gap: 0.25rem 0.5rem;
         }
 
         .meta-chip {
             display: inline-flex;
             align-items: center;
-            padding: 0.28rem 0.55rem;
-            border-radius: 999px;
-            background: color-mix(in srgb, var(--admin-surface-alt) 45%, white);
-            color: var(--text-muted);
-            font-size: 0.76rem;
-            font-weight: 600;
+            padding: 0;
+            color: var(--admin-muted);
+            font-size: .8rem;
+            font-weight: 500;
+            overflow-wrap: anywhere;
         }
 
         .inline-display .price-text,

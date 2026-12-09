@@ -42,8 +42,8 @@
     .cost-calculator-page .cost-section-title h5,
     .cost-calculator-page .cost-section-title h6 { margin-bottom: 0; }
     .cost-calculator-page .cost-summary-card {
-        border: 1px solid color-mix(in srgb, var(--admin-primary) 16%, var(--admin-border));
-        background: color-mix(in srgb, var(--admin-primary-soft) 24%, var(--admin-surface));
+        border: 1px solid var(--admin-border);
+        background: var(--admin-surface);
     }
     .cost-calculator-page .cost-section-nav {
         display: flex;
@@ -182,9 +182,9 @@
         </div>
     </div>
 
-    <div class="row g-4">
-        <div class="col-xl-4" id="cost-materials">
-            <div class="admin-card h-100">
+    <div class="row g-4 align-items-start">
+        <div class="col-xl-5 col-xxl-4" id="cost-materials">
+            <div class="admin-card admin-card-body">
                 <div class="cost-section-title">
                     <div>
                         <h5>{{ __('Raw Materials') }}</h5>
@@ -264,8 +264,8 @@
             </div>
         </div>
 
-        <div class="col-xl-8" id="cost-recipe">
-            <div class="admin-card">
+        <div class="col-xl-7 col-xxl-8" id="cost-recipe">
+            <div class="admin-card admin-card-body">
                 <div class="cost-section-title">
                     <div>
                         <h5>{{ __('Product Recipe & Cost') }}</h5>
