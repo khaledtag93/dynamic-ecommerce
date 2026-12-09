@@ -20,19 +20,25 @@ fi
 
 echo "[3/7] Installing Node dependencies if needed..."
 if [ ! -d node_modules ]; then
-  npm install
+  npm ci
 else
   echo "node_modules already exists, skipping npm install."
 fi
 
-echo "[4/7] Clearing caches..."
+echo "[4/7] Checking local environment and clearing caches..."
+key_status=0
+php scripts/check-dev-app-key.php || key_status=$?
+if [ "$key_status" -ne 0 ] && [ "$key_status" -ne 10 ]; then
+  exit "$key_status"
+fi
 php artisan optimize:clear
 
 echo "[5/7] Ensuring APP_KEY exists..."
-if grep -q '^APP_KEY=$' .env || ! grep -q '^APP_KEY=base64:' .env; then
-  php artisan key:generate --force
+if [ "$key_status" -eq 10 ]; then
+  php artisan key:generate
+  php scripts/check-dev-app-key.php
 else
-  echo "APP_KEY already set, skipping key generation."
+  echo "APP_KEY already set, preserving existing key."
 fi
 
 echo "[6/7] Running migrations..."

@@ -99,14 +99,6 @@ class AppServiceProvider extends ServiceProvider
                                 ->take(14)
                                 ->get();
 
-                            if ($categories->isEmpty()) {
-                                $categories = Category::query()
-                                    ->with('translations')
-                                    ->latest('id')
-                                    ->take(14)
-                                    ->get();
-                            }
-
                             $context['storefront']['categories'] = $categories;
                         } catch (\Throwable $categoryException) {
                             // Keep the storefront usable if category lookup fails.

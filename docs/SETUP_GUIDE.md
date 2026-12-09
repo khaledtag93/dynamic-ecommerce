@@ -18,15 +18,15 @@ bash scripts/dev-setup.sh
 ## What the scripts do
 - check that `.env` exists
 - install Composer dependencies if missing
-- install Node dependencies if missing
+- install locked Node dependencies with `npm ci` if missing
 - clear cached config/view/routes
-- generate app key only if missing
+- require local configuration, preserve valid existing raw/base64 app keys, and generate only from one explicit blank `APP_KEY=` entry; invalid or conflicting keys require manual resolution
 - run migrations
 - build frontend assets
 
 ## If `.env` is missing
 1. Copy `.env.example` to `.env`
-2. Fill database credentials and API keys
+2. Fill only isolated local database credentials. Keep live delivery flags off; do not supply real provider keys during development.
 3. Run the setup script again
 
 ## Release packaging rule
