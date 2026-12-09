@@ -8,6 +8,9 @@
     </x-admin.page-header>
 
     @include('admin.settings.shipping._nav', ['shippingSection' => 'rates'])
+    @if($errors->any())
+        <div class="alert alert-danger" role="alert">@foreach($errors->all() as $message)<div>{{ $message }}</div>@endforeach</div>
+    @endif
 
     <div class="alert alert-info border-0 rounded-4">
         {{ __('Store pickup does not need a rate and is always quoted as zero shipping. Standard and Express shipping require an active zone rate before checkout can use them.') }}
@@ -73,34 +76,45 @@
 
                 <div class="row g-3">
                     @foreach($methods as $method)
-                        @php($rate = $rates->get($zone->id . ':' . $method->id))
+                        @php
+                            $rate = $rates->get($zone->id . ':' . $method->id);
+                            $rateErrors = $errors->getBag('shipping_rate_'.$zone->id.'_'.$method->id);
+                            $rateDraft = $rateErrors->any();
+                            $rateValue = static function ($key, $saved) use ($rateDraft) {
+                                $value = $rateDraft ? old($key, $saved) : $saved;
+                                return is_scalar($value) || $value === null ? $value : $saved;
+                            };
+                        @endphp
                         <div class="col-xl-6">
                             <form method="POST" action="{{ route('admin.settings.shipping.rates.upsert') }}" class="border rounded-4 p-3 h-100" data-submit-loading>
                                 @csrf
+                                @if($rateDraft)
+                                    <div class="alert alert-danger" role="alert">@foreach($rateErrors->all() as $message)<div>{{ $message }}</div>@endforeach</div>
+                                @endif
                                 <input type="hidden" name="shipping_zone_id" value="{{ $zone->id }}">
                                 <input type="hidden" name="shipping_method_id" value="{{ $method->id }}">
                                 <div class="d-flex justify-content-between gap-3 mb-3">
                                     <div><div class="fw-bold">{{ $method->displayName() }}</div><div class="text-muted small">{{ $method->code }}</div></div>
                                     <div>
                                         <input type="hidden" name="is_active" value="0">
-                                        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="shippingRateActive-{{ $zone->id }}-{{ $method->id }}" name="is_active" value="1" @checked($rate?->is_active ?? true)><label class="visually-hidden" for="shippingRateActive-{{ $zone->id }}-{{ $method->id }}">{{ __('Active') }}</label></div>
+                                        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="shippingRateActive-{{ $zone->id }}-{{ $method->id }}" name="is_active" value="1" @checked($rateDraft ? in_array(old('is_active', 0), ['1', 1, true], true) : ($rate?->is_active ?? true))><label class="visually-hidden" for="shippingRateActive-{{ $zone->id }}-{{ $method->id }}">{{ __('Active') }}</label></div>
                                     </div>
                                 </div>
                                 <div class="row g-2">
                                     <div class="col-md-4">
                                         <label class="form-label small fw-semibold" for="shippingRateAmount-{{ $zone->id }}-{{ $method->id }}">{{ __('Rate amount') }}</label>
-                                        <input id="shippingRateAmount-{{ $zone->id }}-{{ $method->id }}" type="number" name="amount" aria-required="true" min="0" step="0.01" class="form-control" value="{{ $rate?->amount ?? '' }}" required>
+                                        <input id="shippingRateAmount-{{ $zone->id }}-{{ $method->id }}" type="number" name="amount" aria-required="true" min="0" step="0.01" class="form-control" value="{{ $rateValue('amount', $rate?->amount ?? '') }}" required>
                                     </div>
                                     <div class="col-md-4">
                                         <label class="form-label small fw-semibold" for="shippingRateThreshold-{{ $zone->id }}-{{ $method->id }}">{{ __('Free threshold') }}</label>
-                                        <input id="shippingRateThreshold-{{ $zone->id }}-{{ $method->id }}" type="number" name="free_shipping_threshold" min="0.01" step="0.01" class="form-control" value="{{ $rate?->free_shipping_threshold ?? '' }}">
+                                        <input id="shippingRateThreshold-{{ $zone->id }}-{{ $method->id }}" type="number" name="free_shipping_threshold" min="0.01" step="0.01" class="form-control" value="{{ $rateValue('free_shipping_threshold', $rate?->free_shipping_threshold ?? '') }}">
                                     </div>
                                     <div class="col-md-4">
                                         <label class="form-label small fw-semibold" for="shippingRateBasis-{{ $zone->id }}-{{ $method->id }}">{{ __('Threshold basis') }}</label>
                                         <select id="shippingRateBasis-{{ $zone->id }}-{{ $method->id }}" name="threshold_basis" class="form-select">
                                             <option value="">{{ __('Not applicable') }}</option>
                                             @foreach(\App\Models\ShippingRate::thresholdBasisOptions() as $value => $label)
-                                                <option value="{{ $value }}" @selected($rate?->threshold_basis === $value)>{{ $label }}</option>
+                                                <option value="{{ $value }}" @selected($rateValue('threshold_basis', $rate?->threshold_basis) === $value)>{{ $label }}</option>
                                             @endforeach
                                         </select>
                                     </div>
