@@ -127,7 +127,7 @@ class CustomerAccountStatementService
 
         if ($this->includesType($type, 'order')) {
             $rows = $this->orderScope($customer, $from, $to)
-                ->selectRaw("COALESCE(NULLIF(orders.currency, ''), 'EGP') AS statement_currency")
+                ->selectRaw("UPPER(COALESCE(NULLIF(TRIM(orders.currency), ''), 'EGP')) AS statement_currency")
                 ->selectRaw('SUM(orders.grand_total) AS statement_total')
                 ->groupBy('statement_currency')
                 ->get();
@@ -137,7 +137,7 @@ class CustomerAccountStatementService
 
         if ($this->includesType($type, 'payment')) {
             $rows = $this->paymentScope($customer, $from, $to)
-                ->selectRaw("COALESCE(NULLIF(payments.currency, ''), NULLIF(orders.currency, ''), 'EGP') AS statement_currency")
+                ->selectRaw("UPPER(COALESCE(NULLIF(TRIM(payments.currency), ''), NULLIF(TRIM(orders.currency), ''), 'EGP')) AS statement_currency")
                 ->selectRaw('SUM(payments.amount) AS statement_total')
                 ->groupBy('statement_currency')
                 ->get();
@@ -147,7 +147,7 @@ class CustomerAccountStatementService
 
         if ($this->includesType($type, 'refund')) {
             $rows = $this->refundScope($customer, $from, $to)
-                ->selectRaw("COALESCE(NULLIF(orders.currency, ''), 'EGP') AS statement_currency")
+                ->selectRaw("UPPER(COALESCE(NULLIF(TRIM(orders.currency), ''), 'EGP')) AS statement_currency")
                 ->selectRaw('SUM(order_refunds.amount) AS statement_total')
                 ->groupBy('statement_currency')
                 ->get();
@@ -430,7 +430,7 @@ class CustomerAccountStatementService
             'reference' => $order->order_number,
             'status_label' => $order->status_label,
             'amount' => $this->canonicalMoney($order->grand_total),
-            'currency' => $order->currency ?: 'EGP',
+            'currency' => $order->display_currency,
             'occurred_at' => $order->placed_at ?: $order->created_at,
             'details' => __('Payment: :payment · Delivery: :delivery', [
                 'payment' => $order->payment_status_label,
@@ -448,7 +448,7 @@ class CustomerAccountStatementService
             'reference' => $payment->transaction_reference ?: ($payment->order?->order_number ?? '#'.$payment->id),
             'status_label' => $payment->status_label,
             'amount' => $this->canonicalMoney($payment->amount),
-            'currency' => $payment->currency ?: ($payment->order?->currency ?? 'EGP'),
+            'currency' => $payment->display_currency,
             'occurred_at' => $payment->paid_at,
             'details' => trim(($payment->method_label ?: __('Payment')).($payment->order ? ' · '.$payment->order->order_number : '')),
             'url' => route('admin.payments.show', $payment),
@@ -465,7 +465,7 @@ class CustomerAccountStatementService
             'reference' => $returnReference ?: ($refund->order?->order_number ?? '#'.$refund->id),
             'status_label' => __('Processed'),
             'amount' => $this->canonicalMoney($refund->amount),
-            'currency' => $refund->order?->currency ?: 'EGP',
+            'currency' => $refund->order?->display_currency ?? 'EGP',
             'occurred_at' => $refund->processed_at ?: $refund->created_at,
             'details' => $refund->reason ?: __('Refund linked to :order', [
                 'order' => $refund->order?->order_number ?? '#'.$refund->order_id,
@@ -484,7 +484,7 @@ class CustomerAccountStatementService
             'reference' => $returnRequest->reference,
             'status_label' => $returnRequest->status_label,
             'amount' => null,
-            'currency' => $returnRequest->order?->currency,
+            'currency' => $returnRequest->order?->display_currency,
             'occurred_at' => $returnRequest->requested_at ?: $returnRequest->created_at,
             'details' => $returnRequest->order
                 ? __('Linked order: :order', ['order' => $returnRequest->order->order_number])
