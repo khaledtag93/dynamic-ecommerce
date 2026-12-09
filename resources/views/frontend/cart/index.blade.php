@@ -83,7 +83,7 @@
                                     @php($productSlug = $item->meta['product_slug'] ?? optional($item->product)->slug)
                                     <article class="lc-cart-item" data-cart-item="{{ $item->id }}">
                                         @if($productSlug)
-                                            <a href="{{ route('frontend.products.show', $productSlug) }}" class="lc-cart-item__media">
+                                            <a href="{{ route('frontend.products.show', ['product' => $productSlug] + ($item->product_variant_id ? ['variant_id' => $item->product_variant_id] : [])) }}" class="lc-cart-item__media">
                                                 <img src="{{ $item->image_url ?: asset('images/storefront-placeholder.svg') }}" alt="{{ $item->product_name }}">
                                             </a>
                                         @else
@@ -96,7 +96,7 @@
                                             <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap">
                                                 <div>
                                                     @if($productSlug)
-                                                        <a href="{{ route('frontend.products.show', $productSlug) }}" class="lc-cart-item__title text-dark">{{ $item->product_name }}</a>
+                                                        <a href="{{ route('frontend.products.show', ['product' => $productSlug] + ($item->product_variant_id ? ['variant_id' => $item->product_variant_id] : [])) }}" class="lc-cart-item__title text-dark">{{ $item->product_name }}</a>
                                                     @else
                                                         <div class="lc-cart-item__title text-dark">{{ $item->product_name }}</div>
                                                     @endif
