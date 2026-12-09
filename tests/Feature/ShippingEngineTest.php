@@ -274,7 +274,7 @@ class ShippingEngineTest extends TestCase
                 'threshold_basis' => ShippingRate::BASIS_BEFORE_DISCOUNTS,
                 'is_active' => '1',
             ])
-            ->assertSessionHasErrors(['amount', 'free_shipping_threshold']);
+            ->assertSessionHasErrorsIn('shipping_rate_'.$zone->id.'_'.$method->id, ['amount', 'free_shipping_threshold']);
 
         $rate->refresh();
 
@@ -311,7 +311,7 @@ class ShippingEngineTest extends TestCase
             ->assertRedirect();
 
         $this->post(route('admin.settings.shipping.cities.store', $zoneB), ['name' => ' new   cairo '])
-            ->assertSessionHasErrors('name');
+            ->assertSessionHasErrorsIn('shipping_city_'.$zoneB->id, ['name']);
 
         $this->assertDatabaseCount('shipping_zone_cities', 1);
     }

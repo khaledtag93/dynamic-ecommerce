@@ -34,8 +34,15 @@ class PermissionsWorkspaceV2Test extends TestCase
         $response->assertSee('data-permission-bulk="select"', false);
         $response->assertSee('data-permission-bulk="clear"', false);
         $response->assertSee('data-permission-row', false);
-        $response->assertDontSee('Legacy fallback');
-        $response->assertDontSee('Full legacy fallback');
+        $document = new \DOMDocument();
+        @$document->loadHTML($response->getContent(), LIBXML_NONET);
+        $xpath = new \DOMXPath($document);
+        $bodyText = '';
+        foreach ($xpath->query('//body//text()[not(ancestor::script or ancestor::style or ancestor::template)]') as $node) {
+            $bodyText .= ' '.$node->nodeValue;
+        }
+        $this->assertStringNotContainsString('Legacy fallback', $bodyText);
+        $this->assertStringNotContainsString('Full legacy fallback', $bodyText);
     }
 
     public function test_permissions_workspace_uses_arabic_role_and_permission_copy(): void

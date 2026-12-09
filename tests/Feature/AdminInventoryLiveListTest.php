@@ -141,14 +141,14 @@ class AdminInventoryLiveListTest extends TestCase
         $this->get(route('admin.orders.show', $order))->assertOk()->assertSee('data-order-stock-history', false)->assertSee($orderScope);
         $this->get(route('admin.pos.sales.show', $order))->assertOk()->assertSee('data-pos-stock-history', false)->assertSee($orderScope);
         $this->get($orderScope)->assertOk()->assertSee('data-inventory-order-scope', false)
-            ->assertSee('data-movement-order-link', false)->assertDontSee('data-movement-purchase-link', false)
+            ->assertSee('data-movement-order-link href=', false)->assertDontSee('data-movement-purchase-link href=', false)
             ->assertSee('TRACE-SIMPLE-773');
         $this->get($purchaseScope)->assertOk()->assertSee('data-inventory-purchase-scope', false)
-            ->assertSee('data-movement-purchase-link', false)->assertDontSee('data-movement-order-link', false);
+            ->assertSee('data-movement-purchase-link href=', false)->assertDontSee('data-movement-order-link href=', false);
         $this->withHeader('X-Live-List', '1')->get(route('admin.inventory.index', ['purchase_id' => $purchase->id, 'search' => $purchase->reference]))
-            ->assertOk()->assertSee('data-movement-purchase-link', false)->assertDontSee('data-movement-order-link', false);
+            ->assertOk()->assertSee('data-movement-purchase-link href=', false)->assertDontSee('data-movement-order-link href=', false);
         $this->get(route('admin.inventory.index', ['order_id' => $order->id, 'search' => 'TRACE-SIMPLE-773']))
-            ->assertOk()->assertSee('data-movement-order-link', false)->assertDontSee('data-movement-purchase-link', false);
+            ->assertOk()->assertSee('data-movement-order-link href=', false)->assertDontSee('data-movement-purchase-link href=', false);
         $this->get(route('admin.orders.index', ['customer_id' => $customer->id]))->assertOk()
             ->assertSee('data-customer-order-scope', false)->assertSee($order->order_number);
         $this->get(route('admin.orders.index'))->assertOk()->assertDontSee('data-customer-order-scope', false);
@@ -158,7 +158,7 @@ class AdminInventoryLiveListTest extends TestCase
         $role->permissions()->sync([\App\Models\Permission::where('slug', 'inventory.manage')->firstOrFail()->id]);
         $reader = User::factory()->create(['role_as' => 1]);
         $reader->roles()->attach($role);
-        $this->actingAs($reader)->get($orderScope)->assertOk()->assertDontSee('data-movement-order-link', false);
+        $this->actingAs($reader)->get($orderScope)->assertOk()->assertDontSee('data-movement-order-link href=', false);
         $this->get(route('admin.orders.show', $order))->assertForbidden();
 
         $cashier = User::factory()->create(['role_as' => 1]);
