@@ -3758,57 +3758,51 @@ select option {
 const adminLocale = @json(app()->getLocale());
 const adminTranslations = @json($adminTranslations ?? []);
 
+// Legacy fallback is limited to complete UI labels, never substring replacement.
 function adminTranslateValue(value) {
   if (!value || adminLocale !== 'ar') return value;
-  let result = String(value);
-  const entries = Object.entries(adminTranslations).sort((a, b) => b[0].length - a[0].length);
-  for (const [source, target] of entries) {
-    if (!source || source === target) continue;
-    if (result === source) return target;
-    result = result.split(source).join(target);
-  }
-  return result;
+  const original = String(value);
+  const key = original.trim();
+  if (!key || !Object.prototype.hasOwnProperty.call(adminTranslations, key)) return value;
+  return original.replace(key, () => adminTranslations[key]);
+}
+
+function adminTranslationProtected(el) {
+  return !!el?.closest?.('[translate="no"], [data-no-translate]');
 }
 
 function adminTranslateNodeText(node) {
   if (!node || !node.nodeValue || adminLocale !== 'ar') return;
+  const parent = node.parentElement;
+  if (!parent || adminTranslationProtected(parent) || parent.closest('script,style,textarea,[contenteditable="true"]')) return;
   const original = node.nodeValue;
   const translated = adminTranslateValue(original);
   if (translated !== original) node.nodeValue = translated;
 }
 
 function adminTranslateElement(el) {
-  if (!el || adminLocale !== 'ar') return;
+  if (!el || adminLocale !== 'ar' || adminTranslationProtected(el)) return;
   ['placeholder', 'title', 'aria-label', 'data-loading-text', 'data-confirm-message'].forEach((attr) => {
     if (el.hasAttribute && el.hasAttribute(attr)) {
-      const translated = adminTranslateValue(el.getAttribute(attr));
-      if (translated) el.setAttribute(attr, translated);
+      const original = el.getAttribute(attr);
+      const translated = adminTranslateValue(original);
+      if (translated !== original) el.setAttribute(attr, translated);
     }
   });
   if (el.tagName === 'INPUT' && ['button', 'submit'].includes((el.type || '').toLowerCase()) && el.value) {
     const translated = adminTranslateValue(el.value);
-    if (translated) el.value = translated;
+    if (translated !== el.value) el.value = translated;
   }
-  if (el.tagName === 'OPTION' && el.textContent) {
-    const translated = adminTranslateValue(el.textContent);
-    if (translated) el.textContent = translated;
-  }
+  // Option text is handled by the text walker; do not rewrite option values.
 }
 
 function adminTranslateContent(root = document.body) {
-  if (adminLocale !== 'ar' || !root) return;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode(node) {
-      if (!node.parentElement) return NodeFilter.FILTER_REJECT;
-      const tag = node.parentElement.tagName;
-      if (['SCRIPT', 'STYLE', 'TEXTAREA'].includes(tag)) return NodeFilter.FILTER_REJECT;
-      if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
-      return NodeFilter.FILTER_ACCEPT;
-    }
-  });
+  if (adminLocale !== 'ar' || !root || adminTranslationProtected(root)) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const textNodes = [];
   while (walker.nextNode()) textNodes.push(walker.currentNode);
   textNodes.forEach(adminTranslateNodeText);
+  if (root.nodeType === 1) adminTranslateElement(root);
   root.querySelectorAll?.('*').forEach(adminTranslateElement);
 }
 
@@ -3825,32 +3819,7 @@ document.addEventListener('DOMContentLoaded', () => {
   observer.observe(document.body, { childList: true, subtree: true });
 });
 
-function adminApplyResidualTranslations() {
-  if (adminLocale !== 'ar') return;
-  const replaceString = (value) => {
-    const trimmed = value.trim();
-    if (!trimmed || !adminTranslations[trimmed]) return value;
-    return value.replace(trimmed, adminTranslations[trimmed]);
-  };
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
-  const textNodes = [];
-  while (walker.nextNode()) textNodes.push(walker.currentNode);
-  textNodes.forEach((node) => {
-    if (!node.parentElement) return;
-    const tag = node.parentElement.tagName;
-    if (['SCRIPT', 'STYLE'].includes(tag)) return;
-    node.textContent = replaceString(node.textContent);
-  });
-  document.querySelectorAll('[placeholder],[title],[data-loading-text],[data-confirm-message]').forEach((el) => {
-    ['placeholder', 'title', 'data-loading-text', 'data-confirm-message'].forEach((attr) => {
-      const value = el.getAttribute(attr);
-      if (value) el.setAttribute(attr, replaceString(value));
-    });
-  });
-}
-
 document.addEventListener('DOMContentLoaded', function () {
-  adminApplyResidualTranslations();
 
   if (window.bootstrap && bootstrap.Tooltip) {
     document.querySelectorAll('[data-bs-toggle="tooltip"], [data-admin-tooltip]').forEach((element) => {
