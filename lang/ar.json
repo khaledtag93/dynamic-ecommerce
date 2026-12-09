@@ -6446,5 +6446,6 @@
     "Enter a barcode.": "أدخل الباركود.",
     "Enter a valid whole quantity.": "أدخل كمية صحيحة.",
     "Updating sale…": "جارٍ تحديث البيع…",
-    "Sale updated.": "تم تحديث البيع."
+    "Sale updated.": "تم تحديث البيع.",
+    "Cart updates are pending. Please wait for the confirmed totals.": "توجد تحديثات للسلة قيد التنفيذ. انتظر تأكيد الإجماليات."
 }
