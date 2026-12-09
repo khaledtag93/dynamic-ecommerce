@@ -41,7 +41,17 @@
         'total' => (int) ($readiness['counts']['total'] ?? 0),
     ];
     $readinessAllowExecute = (bool) ($readiness['allow_execute'] ?? false);
-    $readinessTone = $readinessOverall === 'blocked' ? 'danger' : ($readinessOverall === 'warning' ? 'warning' : 'success');
+    // Display evidence only when the remote supplied a complete, consistent check summary.
+    $readinessEvidence = $remote_available
+        && $readinessCounts['total'] > 0
+        && count($readiness['checks'] ?? []) === $readinessCounts['total']
+        && $readinessCounts['ok'] + $readinessCounts['warnings'] + $readinessCounts['blockers'] === $readinessCounts['total'];
+    $readinessPassed = $readinessEvidence && $readinessAllowExecute
+        && $readinessCounts['ok'] === $readinessCounts['total']
+        && $readinessCounts['warnings'] === 0 && $readinessCounts['blockers'] === 0
+        && ! in_array($readinessOverall, ['blocked', 'warning'], true);
+    $readinessLabel = $readinessEvidence ? $readinessLabel : __('Unavailable');
+    $readinessTone = ! $readinessEvidence ? 'warning' : ($readinessOverall === 'blocked' || $readinessCounts['blockers'] > 0 ? 'danger' : ($readinessPassed ? 'success' : 'warning'));
     $resultReadiness = is_array($result['readiness'] ?? null) ? $result['readiness'] : $readiness;
     $deployButtonDisabled = ! $enabled || ! $remote_available || ! $deploy_script_exists;
     $rollbackButtonDisabled = ! $enabled || ! $remote_available || ! $rollback_script_exists || count($backups) === 0;
@@ -49,7 +59,7 @@
     $monitoringTotals = is_array($monitoring['totals'] ?? null) ? $monitoring['totals'] : [];
     $monitoringReadiness = is_array($monitoring['readiness'] ?? null) ? $monitoring['readiness'] : [];
     $recentMonitoringActions = $monitoring['recent_actions'] ?? [];
-    $healthScore = (int) ($monitoringReadiness['score'] ?? 0);
+    $healthScore = $readinessEvidence && is_numeric($monitoringReadiness['score'] ?? null) ? (int) $monitoringReadiness['score'] : null;
     $successRate = $monitoring['success_rate'] ?? null;
     $avgDurationHuman = (string) ($monitoring['avg_duration_human'] ?? __('n/a'));
     $lastLiveDeploy = $monitoring['last_live_deploy'] ?? null;
@@ -128,8 +138,8 @@
             <div class="admin-kpi-card h-100 deploy-monitor-card">
                 <div class="admin-kpi-icon"><i class="mdi mdi-heart-pulse"></i></div>
                 <div class="admin-kpi-label">{{ __('Deploy health score') }}</div>
-                <div class="admin-kpi-value admin-stat-value-sm">{{ number_format($healthScore) }}/100</div>
-                <span class="badge {{ $toneClasses[$readinessTone] ?? 'badge-soft-primary' }} mt-2">{{ $monitoringReadiness['label'] ?? $readinessLabel }}</span>
+                <div class="admin-kpi-value admin-stat-value-sm">{{ $healthScore === null ? __('Unavailable') : number_format($healthScore).'/100' }}</div>
+                <span class="badge {{ $toneClasses[$readinessTone] ?? 'badge-soft-primary' }} mt-2">{{ $readinessLabel }}</span>
             </div>
         </div>
         <div class="col-12 col-md-6 col-xl-3">
@@ -152,7 +162,7 @@
             <div class="admin-kpi-card h-100 deploy-monitor-card">
                 <div class="admin-kpi-icon"><i class="mdi mdi-shield-alert-outline"></i></div>
                 <div class="admin-kpi-label">{{ __('Open readiness risks') }}</div>
-                <div class="admin-kpi-value admin-stat-value-sm">{{ number_format((int) ($monitoringReadiness['blockers'] ?? 0)) }} / {{ number_format((int) ($monitoringReadiness['warnings'] ?? 0)) }}</div>
+                <div class="admin-kpi-value admin-stat-value-sm">{{ $readinessEvidence ? number_format($readinessCounts['blockers']).' / '.number_format($readinessCounts['warnings']) : __('Unavailable') }}</div>
                 <span class="badge badge-soft-warning mt-2">{{ __('Blockers / warnings') }}</span>
             </div>
         </div>
@@ -227,7 +237,7 @@
                             <h3 class="h5 mb-1">{{ __('Operational signals') }}</h3>
                             <p class="text-muted mb-0">{{ __('Quick visibility into the most important moments before you press deploy.') }}</p>
                         </div>
-                        <span class="badge {{ $toneClasses[$readinessTone] ?? 'badge-soft-primary' }}">{{ $monitoringReadiness['label'] ?? $readinessLabel }}</span>
+                        <span class="badge {{ $toneClasses[$readinessTone] ?? 'badge-soft-primary' }}">{{ $readinessLabel }}</span>
                     </div>
 
                     <div class="deploy-signal-list">
@@ -305,12 +315,16 @@
                         </div>
                     @endif
 
-                    @if($readinessOverall === 'blocked')
+                    @if(! $readinessEvidence)
+                        <div class="alert alert-warning border-0 rounded-4 mb-4 deploy-readiness-alert" role="status">
+                            <div class="fw-semibold">{{ __('Readiness') }}: {{ __('Unavailable') }}</div>
+                        </div>
+                    @elseif($readinessOverall === 'blocked')
                         <div class="alert alert-danger border-0 rounded-4 mb-4 deploy-readiness-alert">
                             <div class="fw-semibold mb-1">{{ __('Live deploy is currently blocked.') }}</div>
                             <div class="small mb-0">{{ __('Resolve the blocker items below first, or run dry-run mode to review the full readiness report safely.') }}</div>
                         </div>
-                    @elseif($readinessOverall === 'warning')
+                    @elseif($readinessOverall === 'warning' && $readinessAllowExecute)
                         <div class="alert alert-warning border-0 rounded-4 mb-4 deploy-readiness-alert">
                             <div class="fw-semibold mb-1">{{ __('Deploy is allowed, but it needs review.') }}</div>
                             <div class="small mb-0">{{ __('Warnings were found in the readiness checks. Dry-run is recommended before any live action.') }}</div>
@@ -329,23 +343,29 @@
                         <div class="deploy-readiness-stats">
                             <div class="deploy-readiness-stat">
                                 <span class="text-muted small">{{ __('OK') }}</span>
-                                <strong>{{ number_format($readinessCounts['ok']) }}</strong>
+                                <strong>{{ $readinessEvidence ? number_format($readinessCounts['ok']) : __('Unavailable') }}</strong>
                             </div>
                             <div class="deploy-readiness-stat is-warning">
                                 <span class="text-muted small">{{ __('Warnings') }}</span>
-                                <strong>{{ number_format($readinessCounts['warnings']) }}</strong>
+                                <strong>{{ $readinessEvidence ? number_format($readinessCounts['warnings']) : __('Unavailable') }}</strong>
                             </div>
                             <div class="deploy-readiness-stat is-danger">
                                 <span class="text-muted small">{{ __('Blockers') }}</span>
-                                <strong>{{ number_format($readinessCounts['blockers']) }}</strong>
+                                <strong>{{ $readinessEvidence ? number_format($readinessCounts['blockers']) : __('Unavailable') }}</strong>
                             </div>
                             <div class="deploy-readiness-stat">
                                 <span class="text-muted small">{{ __('Checks') }}</span>
-                                <strong>{{ number_format($readinessCounts['total']) }}</strong>
+                                <strong>{{ $readinessEvidence ? number_format($readinessCounts['total']) : __('Unavailable') }}</strong>
                             </div>
                         </div>
 
-                        @if($readinessCounts['blockers'] > 0 || $readinessCounts['warnings'] > 0)
+                        @if(! $readinessEvidence)
+                            <div class="deploy-readiness-list mt-3">
+                                <div class="deploy-readiness-item">
+                                    <strong>{{ __('Unavailable') }}</strong>
+                                </div>
+                            </div>
+                        @elseif($readinessCounts['blockers'] > 0 || $readinessCounts['warnings'] > 0)
                             <div class="row g-3 mt-1">
                                 @if($readinessCounts['blockers'] > 0)
                                     <div class="col-12 col-lg-6">
@@ -374,11 +394,17 @@
                                     </div>
                                 @endif
                             </div>
-                        @else
+                        @elseif($readinessPassed)
                             <div class="deploy-readiness-list mt-3">
                                 <div class="deploy-readiness-item is-success">
                                     <strong>{{ __('All readiness checks passed.') }}</strong>
                                     <small>{{ __('The server looks ready for a live deploy, while dry-run remains available for a final preview.') }}</small>
+                                </div>
+                            </div>
+                        @else
+                            <div class="deploy-readiness-list mt-3">
+                                <div class="deploy-readiness-item">
+                                    <strong>{{ __('Needs review') }}</strong>
                                 </div>
                             </div>
                         @endif
