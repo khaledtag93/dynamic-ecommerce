@@ -135,6 +135,13 @@ class Order extends Model
         'delivered_at' => 'datetime',
     ];
 
+    public function getDisplayCurrencyAttribute(): string
+    {
+        $currency = strtoupper(trim((string) $this->currency, ' '));
+
+        return $currency !== '' ? $currency : 'EGP';
+    }
+
     public static function statusOptions(): array
     {
         return [
