@@ -15,20 +15,31 @@
     .pos-checkout-sticky { min-width:0; }
     @container (min-width: 800px) { .pos-shell { grid-template-columns:minmax(0,1.4fr) minmax(280px,.9fr); } .pos-checkout-sticky { position:sticky; top:1rem; } }
     @container (max-width: 799px) { .pos-checkout-sticky { position:static; } }
-    @container (max-width: 1100px) { .pos-cart-line { grid-template-columns:repeat(2,minmax(0,1fr)) !important; } .pos-cart-line__item { grid-column:1/-1; } .pos-discount-form { grid-template-columns:1fr !important; } }
+    @container (max-width: 1100px) { .pos-discount-form { grid-template-columns:1fr !important; } }
     @media (max-width: 575.98px) { .pos-taskbar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:.5rem; gap:.35rem; } .pos-task-total { grid-column:1/-1; margin-inline-start:0; text-align:end; } .pos-taskbar .btn { min-width:0; justify-content:center; white-space:normal; font-size:.85rem; padding:.4rem; } .pos-shift-panel > summary { padding:.6rem .75rem; } }
     .pos-checkout-sticky { align-self:start; }
     .pos-scan-field { min-height: 3.35rem; font-size: 1.05rem; }
-    .pos-cart-line { display: grid; grid-template-columns: minmax(0, 1.5fr) 100px minmax(132px,1fr) 105px 44px; gap: .8rem; align-items: center; padding: 1rem 0; border-bottom: 1px solid var(--admin-border); }
+    .pos-cart-line { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-areas:"item item" "unit total" "quantity remove" "discount discount"; gap:.45rem .75rem; align-items:center; padding:.8rem 0; border-bottom:1px solid var(--admin-border); }
+    .pos-cart-line__item { grid-area:item; min-width:0; }
+    .pos-cart-line__unit { grid-area:unit; min-width:0; }
+    .pos-cart-line__total { grid-area:total; text-align:end; min-width:0; }
+    .pos-cart-line .pos-quantity-control { grid-area:quantity; }
+    .pos-cart-line__remove { grid-area:remove; justify-self:end; }
+    .pos-sale-list { container-type:inline-size; }
+    @container (min-width:620px) {
+        .pos-cart-line { grid-template-columns:minmax(0,1.5fr) minmax(85px,.7fr) minmax(132px,1fr) minmax(100px,.8fr) 44px; grid-template-areas:"item unit quantity total remove" "discount discount discount discount discount"; }
+    }
     .pos-sale-list { max-height:clamp(15rem,48dvh,34rem); overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; min-width:0; overflow-anchor:none; }
     .pos-quantity-control { display:flex; align-items:center; gap:.2rem; min-width:0; }
     .pos-quantity-control input { min-width:0; padding-inline:.25rem; text-align:center; }
+    .pos-quantity-control .pos-qty-step { min-width:36px; min-height:44px; justify-content:center; align-items:center; }
+    .pos-cart-line__remove .btn { min-width:44px; min-height:44px; }
     .pos-qty-step { display:none; flex:0 0 auto; }
     .pos-live-ready .pos-qty-step { display:inline-flex; }
     .pos-live-ready .pos-qty-fallback { display:none; }
     .pos-live-ready [data-pos-feedback] { min-height:1.25rem; overflow-wrap:normal; }
     .pos-cart-line:last-child { border-bottom: 0; }
-    .pos-cart-line__discount { grid-column: 1 / -1; }
+    .pos-cart-line__discount { grid-area:discount; }
     .pos-discount-panel { border: 1px dashed var(--admin-border); border-radius: .85rem; padding: .7rem .8rem; background: rgba(15, 23, 42, .018); }
     .pos-discount-panel > summary { cursor: pointer; font-weight: 700; list-style: none; }
     .pos-discount-panel > summary::-webkit-details-marker { display: none; }
@@ -53,8 +64,6 @@
     .pos-action-dock { position: sticky; bottom: .75rem; z-index: 12; margin-top: 1rem; padding: .7rem; border: 1px solid var(--admin-border); border-radius: 1rem; background: color-mix(in srgb, var(--admin-surface) 94%, transparent); backdrop-filter: blur(12px); box-shadow: 0 12px 30px rgba(15,23,42,.10); }
 
     @media (max-width: 767.98px) {
-        .pos-cart-line { grid-template-columns: 1fr 1fr; }
-        .pos-cart-line__item { grid-column: 1 / -1; }
         .pos-cart-line__remove { justify-self: end; }
         .pos-discount-form { grid-template-columns: 1fr; }
         .pos-shift-history__row { grid-template-columns:1fr 1fr; }

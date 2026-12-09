@@ -102,7 +102,11 @@
     .retail-hero-slider__track{min-width:0}
     .retail-hero-slide{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.9fr);align-items:center;gap:clamp(1rem,3vw,2rem);padding:clamp(1rem,2.2vw,1.8rem);background:var(--lc-soft);color:var(--lc-text)}
     .retail-hero-slide[hidden],.retail-hero-slider__controls[hidden]{display:none!important}
-    .retail-hero-slide--text-only{grid-template-columns:1fr}
+    .retail-hero-slide--text-only{grid-template-columns:1fr;text-align:center;justify-items:center;padding:clamp(1rem,2vw,1.75rem)}
+    .retail-hero-slide--text-only .retail-hero-slide__content{max-width:68ch}
+    .retail-hero-slide--text-only p{margin-inline:auto}
+    .retail-hero-slide--text-only .retail-hero-slide__actions{justify-content:center}
+    .retail-hero-slide--text-only :is(h1,h2){font-size:clamp(1.4rem,2.4vw,2.15rem)}
     .retail-hero-slide--campaign-1{background:color-mix(in srgb,var(--lc-primary) 9%,var(--lc-surface))}
     .retail-hero-slide--campaign-2{background:color-mix(in srgb,var(--lc-primary-dark) 10%,var(--lc-surface))}
     .retail-hero-slide--campaign-3{background:color-mix(in srgb,var(--lc-secondary) 8%,var(--lc-surface))}

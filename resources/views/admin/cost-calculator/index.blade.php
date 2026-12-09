@@ -26,8 +26,8 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        background: linear-gradient(135deg, var(--admin-primary), var(--admin-accent));
-        color: #fff;
+        background: var(--admin-primary);
+        color: var(--admin-primary-ink);
         box-shadow: 0 8px 18px color-mix(in srgb, var(--admin-primary) 22%, transparent);
         font-weight: 800;
         flex: 0 0 30px;
@@ -107,6 +107,17 @@
         </div>
     @endif
 
+    <nav class="cost-section-nav" aria-label="{{ __('Cost calculator sections') }}">
+        <a href="#cost-materials"><i class="mdi mdi-flask-outline"></i>{{ __('Raw Materials') }}</a>
+        <a href="#cost-recipe"><i class="mdi mdi-clipboard-list-outline"></i>{{ __('Product Recipe') }}</a>
+        @if($selectedProduct)
+            <a href="#cost-results"><i class="mdi mdi-chart-line"></i>{{ __('Profit Calculation') }}</a>
+        @endif
+    </nav>
+
+    <details class="admin-task-overview">
+        <summary>{{ __('Overview') }} · {{ __('Saved Recipes') }}: {{ number_format($totals['products_with_cost']) }}</summary>
+        <div class="admin-task-overview-content">
     <div class="row g-3 mb-4">
         <div class="col-md-6 col-xl-3">
             <div class="admin-card admin-stat-card h-100">
@@ -142,13 +153,7 @@
         </div>
     </div>
 
-    <nav class="cost-section-nav" aria-label="{{ __('Cost calculator sections') }}">
-        <a href="#cost-materials"><i class="mdi mdi-flask-outline"></i>{{ __('Raw Materials') }}</a>
-        <a href="#cost-recipe"><i class="mdi mdi-clipboard-list-outline"></i>{{ __('Product Recipe') }}</a>
-        @if($selectedProduct)
-            <a href="#cost-results"><i class="mdi mdi-chart-line"></i>{{ __('Profit Calculation') }}</a>
-        @endif
-    </nav>
+
 
     <div class="cost-workflow-card mb-4">
         <div class="row g-3">
@@ -181,6 +186,9 @@
             </div>
         </div>
     </div>
+
+        </div>
+    </details>
 
     <div class="row g-4 align-items-start">
         <div class="col-xl-5 col-xxl-4" id="cost-materials">
@@ -449,8 +457,27 @@ document.addEventListener('DOMContentLoaded', function () {
     let materialIndex = 0;
     let extraIndex = 0;
 
+    // Match the server's decimal scales and round each line before summing.
+    function decimalUnits(value, scale) {
+        const text = String(value ?? '').trim();
+        if (text === '') return 0n;
+        const match = text.match(/^\+?(?:(\d+)(?:\.(\d*))?|\.(\d+))$/);
+        if (!match) return null;
+        const fraction = match[2] ?? match[3] ?? '';
+        if (fraction.length > scale) return null;
+        return BigInt((match[1] || '0') + fraction.padEnd(scale, '0'));
+    }
+
     function money(value) {
-        return Number(value || 0).toFixed(2);
+        const sign = value < 0n ? '-' : '';
+        const abs = value < 0n ? -value : value;
+        return sign + (abs / 100n) + '.' + String(abs % 100n).padStart(2, '0');
+    }
+
+    function roundHalfUp(numerator, denominator) {
+        const sign = numerator < 0n ? -1n : 1n;
+        const abs = numerator < 0n ? -numerator : numerator;
+        return sign * ((abs * 2n + denominator) / (denominator * 2n));
     }
 
     function escapeHtml(value) {
@@ -510,31 +537,38 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function calculate() {
-        let materialsCost = 0;
-
+        let materialsCost = 0n, extraCost = 0n, valid = true;
         materialBody.querySelectorAll('tr').forEach(function (tr) {
-            const qty = parseFloat(tr.querySelector('.material-qty')?.value || 0);
-            const price = parseFloat(tr.querySelector('.material-price')?.value || 0);
-            const total = qty * price;
+            const qty = decimalUnits(tr.querySelector('.material-qty')?.value, 3);
+            const price = decimalUnits(tr.querySelector('.material-price')?.value, 2);
+            const name = tr.querySelector('.material-select')?.selectedOptions[0]?.dataset.name || tr.querySelector('.material-name')?.value;
+            if (qty === null || price === null || qty > 999999999999n || price > 999999999999n) {
+                valid = false;
+                tr.querySelector('.material-total').textContent = '—';
+                return;
+            }
+            const total = name && qty > 0n ? roundHalfUp(qty * price, 1000n) : 0n;
             materialsCost += total;
             tr.querySelector('.material-total').textContent = money(total);
         });
 
-        let extraCost = 0;
-        extraBody.querySelectorAll('.extra-amount').forEach(function (input) {
-            extraCost += parseFloat(input.value || 0);
+        extraBody.querySelectorAll('tr').forEach(function (tr) {
+            const amount = decimalUnits(tr.querySelector('.extra-amount')?.value, 2);
+            if (amount === null || amount > 999999999999n) { valid = false; return; }
+            if (tr.querySelector('input[type=text]')?.value) extraCost += amount;
         });
 
+        const sale = decimalUnits(sellingPrice.value, 2);
         const totalCost = materialsCost + extraCost;
-        const sale = parseFloat(sellingPrice.value || 0);
-        const profit = sale - totalCost;
-        const margin = sale > 0 ? (profit / sale) * 100 : 0;
-
-        document.getElementById('materialsCostLabel').textContent = money(materialsCost);
-        document.getElementById('extraCostLabel').textContent = money(extraCost);
-        document.getElementById('totalCostLabel').textContent = money(totalCost);
-        document.getElementById('profitLabel').textContent = money(profit);
-        document.getElementById('marginLabel').textContent = Number(margin || 0).toFixed(2);
+        const profit = (sale ?? 0n) - totalCost;
+        const margin = sale > 0n ? roundHalfUp(profit * 10000n, sale) : 0n;
+        valid = valid && sale !== null && sale <= 999999999999n && totalCost <= 999999999999n
+            && profit >= -999999999999n && profit <= 999999999999n
+            && margin >= -99999999n && margin <= 99999999n;
+        const values = {materialsCostLabel:materialsCost, extraCostLabel:extraCost, totalCostLabel:totalCost, profitLabel:profit, marginLabel:margin};
+        for (const [id, value] of Object.entries(values)) {
+            document.getElementById(id).textContent = valid ? money(value) : '—';
+        }
     }
 
     document.getElementById('addMaterialRow').addEventListener('click', function () {

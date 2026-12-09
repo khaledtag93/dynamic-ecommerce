@@ -56,6 +56,12 @@
         </div>
     @endif
 
+    <details class="admin-task-overview" wire:key="catalog-overview" wire:ignore.self>
+        <summary>
+            {{ __('Catalog workspace') }} · {{ __('Filtered') }}: {{ $products->total() }}
+            <span class="small text-muted ms-2">{{ __('Needs content') }}: {{ $this->catalogHealth['needs_content'] }} · {{ __('Low stock') }}: {{ $this->catalogHealth['low_stock'] }} · {{ __('Out of stock') }}: {{ $this->catalogHealth['out_of_stock'] }}</span>
+        </summary>
+        <div class="admin-task-overview-content">
     <div class="admin-card mb-4 product-toolbar-card">
         <div class="card-body p-3 p-lg-4">
             <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
@@ -185,6 +191,9 @@
             </div>
         </div>
     </div>
+
+        </div>
+    </details>
 
     {{-- Filters --}}
     <div class="card admin-card mb-4 product-toolbar-card">

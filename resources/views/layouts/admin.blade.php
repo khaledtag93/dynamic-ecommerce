@@ -1973,14 +1973,13 @@ select option {
             column-gap: .9rem;
             row-gap: .18rem;
             align-items: center;
-            padding: 1rem 1.05rem;
-            min-height: 98px;
+            padding: .8rem .9rem;
+            min-height: 88px;
             overflow: hidden;
             isolation: isolate;
-            border-color: color-mix(in srgb, var(--admin-border) 86%, var(--admin-primary) 14%);
-            background:
-                linear-gradient(145deg, color-mix(in srgb, var(--admin-surface) 97%, white), color-mix(in srgb, var(--admin-primary-soft) 20%, var(--admin-surface)));
-            box-shadow: 0 10px 26px color-mix(in srgb, var(--admin-text) 5%, transparent);
+            border-color: var(--admin-border);
+            background: var(--admin-surface);
+            box-shadow: var(--admin-shadow);
         }
         .admin-stat-card::before {
             content: "";
@@ -1991,18 +1990,24 @@ select option {
             background: linear-gradient(90deg, var(--admin-primary), var(--admin-accent));
             opacity: .78;
         }
-        .admin-stat-card::after {
-            content: "";
-            position: absolute;
-            inset-inline-end: -32px;
-            bottom: -44px;
-            width: 92px;
-            height: 92px;
-            border-radius: 999px;
-            background: color-mix(in srgb, var(--admin-primary) 6%, transparent);
-            pointer-events: none;
-            z-index: -1;
+        .admin-task-overview {
+            border: 1px solid var(--admin-border);
+            background: var(--admin-surface);
+            border-radius: var(--admin-radius-card, .875rem);
+            margin-block-end: 1rem;
         }
+        .admin-task-overview > summary {
+            cursor: pointer;
+            padding: .8rem 1rem;
+            font-weight: 750;
+            color: var(--admin-text);
+        }
+        .admin-task-overview > summary:focus-visible {
+            outline: 2px solid var(--admin-text);
+            outline-offset: 2px;
+        }
+        .admin-task-overview[open] > summary { border-bottom: 1px solid var(--admin-border); }
+        .admin-task-overview-content { padding: .85rem; min-width: 0; }
         .admin-stat-icon {
             grid-column: 1;
             grid-row: 1 / span 2;
@@ -2054,8 +2059,8 @@ select option {
             grid-template-columns: auto minmax(0, 1fr);
             grid-template-rows: auto auto auto auto;
             align-content: center;
-            min-height: 132px;
-            padding: 1rem 1.05rem;
+            min-height: 108px;
+            padding: .8rem .9rem;
         }
 
         .admin-stat-card--v2.admin-stat-card--no-icon {
@@ -2865,7 +2870,8 @@ select option {
             overflow-wrap: break-word;
             word-break: normal;
         }
-        .admin-table-identifier {
+        .table td .admin-table-identifier,
+        .admin-table td .admin-table-identifier {
             display: inline-block;
             white-space: nowrap;
             overflow-wrap: normal;
