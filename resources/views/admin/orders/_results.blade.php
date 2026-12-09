@@ -80,7 +80,7 @@
                             @php($orderCurrency = strtoupper(trim((string) $order->currency)) ?: 'EGP')
                             <tr>
                                 <td>
-                                    <div class="fw-bold">{{ $order->order_number }}</div>
+                                    <div class="fw-bold"><span translate="no">{{ $order->order_number }}</span></div>
                                     @if(in_array($order->sales_channel, [\App\Models\Order::SALES_CHANNEL_POS, \App\Models\Order::SALES_CHANNEL_STOREFRONT], true))
                                         <div class="small text-muted" data-order-sales-channel="{{ $order->sales_channel }}">{{ $order->sales_channel === \App\Models\Order::SALES_CHANNEL_POS ? __('Point of Sale') : __('Storefront') }}</div>
                                     @endif
@@ -90,7 +90,7 @@
                                     @endif
                                 </td>
                                 <td>
-                                    <div class="fw-semibold">{{ $order->customer_name }}</div>
+                                    <div class="fw-semibold"><span translate="no">{{ $order->customer_name }}</span></div>
                                     <div class="text-muted small">{{ $order->customer_email }}</div>
                                     <div class="text-muted small">{{ $order->customer_phone }}</div>
                                 </td>
