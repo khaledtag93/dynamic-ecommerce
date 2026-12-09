@@ -151,7 +151,10 @@ class CartCheckoutClosureTest extends TestCase
         $this->assertStringContainsString("form.dataset.cartCouponPending = '1';", $view);
         $this->assertStringContainsString("form.setAttribute('aria-busy', 'true');", $view);
         $this->assertStringContainsString("form.classList.add('lc-loading');", $view);
-        $this->assertStringContainsString('aria-hidden="true"', $view);
+        $this->assertStringContainsString("spinner.setAttribute('aria-hidden', 'true');", $view);
+        $this->assertStringContainsString('button.disabled = true;', $view);
+        $this->assertStringContainsString('button.disabled = previous.disabled;', $view);
+        $this->assertStringContainsString('button.replaceChildren(...previous.children);', $view);
         $this->assertStringContainsString("button.setAttribute('aria-disabled', 'true');", $view);
         $this->assertStringContainsString("button.removeAttribute('aria-disabled');", $view);
         $this->assertStringContainsString("form.removeAttribute('aria-busy');", $view);
