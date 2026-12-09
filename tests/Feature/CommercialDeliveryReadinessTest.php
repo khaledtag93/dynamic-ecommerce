@@ -16,6 +16,7 @@ final class CommercialDeliveryReadinessTest extends TestCase
     {
         $hidden = Category::query()->create([
             'name' => 'Private preparation category', 'slug' => 'private-preparation-category', 'status' => 1,
+            'description' => 'Synthetic', 'meta_title' => 'Synthetic', 'meta_keyword' => 'Synthetic', 'meta_description' => 'Synthetic',
         ]);
         foreach (['en', 'ar'] as $locale) {
             $this->withSession(['locale' => $locale])->get(route('frontend.home'))->assertOk()
@@ -26,6 +27,7 @@ final class CommercialDeliveryReadinessTest extends TestCase
 
         $visible = Category::query()->create([
             'name' => 'Public launch category', 'slug' => 'public-launch-category', 'status' => 0,
+            'description' => 'Synthetic', 'meta_title' => 'Synthetic', 'meta_keyword' => 'Synthetic', 'meta_description' => 'Synthetic',
         ]);
         $this->withSession(['locale' => 'en'])->get(route('frontend.home'))->assertOk()
             ->assertSee('Public launch category')

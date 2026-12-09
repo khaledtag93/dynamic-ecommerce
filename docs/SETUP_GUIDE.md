@@ -32,6 +32,8 @@ bash scripts/dev-setup.sh
 ## Release packaging rule
 Distribute only a reviewed release package without real `.env` files or customer data. `.env.example` is a development example, not a production configuration.
 
+The existing `scripts/package-dev-zip.sh` and `scripts/package-dev-zip.bat` now archive the exact committed HEAD only, with no worktree copy or overwrite. They exclude untracked `.env`, local uploads, logs and uncommitted changes by construction. Review tracked content for secrets, customer data, asset entitlement and release suitability before sharing; a committed source archive is not a commercial installation package.
+
 ## Isolated clean merchant foundation (candidate; not a production installer)
 
 The default DatabaseSeeder is a **development demo**: it creates Tag Marketplace copy and sample catalog data. Do not use it for a merchant installation.

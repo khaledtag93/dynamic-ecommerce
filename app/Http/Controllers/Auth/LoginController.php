@@ -37,7 +37,8 @@ class LoginController extends Controller
         );
 
         if ((int) $user->role_as === 1) {
-            return redirect()->route('admin.dashboard')->with('success', __('Welcome back to the admin dashboard.'));
+            $landing = \App\Support\StaffLanding::routeFor($user);
+            return redirect()->route($landing)->with('success', __('Logged in successfully.'));
         }
 
         if ($link = app(CustomerEmailVerification::class)->intendedLink($request, $user)) {
