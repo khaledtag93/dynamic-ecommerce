@@ -74,7 +74,7 @@
                                 @endif
                             </td>
                             <td class="small">{{ $payment->transaction_reference ?: '—' }}</td>
-                            <td>{{ $payment->currency }} {{ number_format((float) $payment->amount, 2) }}</td>
+                            <td><bdi dir="ltr">{{ $payment->display_currency }} {{ number_format((float) $payment->amount, 2) }}</bdi></td>
                             <td>{{ optional($payment->created_at)->format('M d, Y H:i') ?: '—' }}</td>
                             <td class="text-end"><a href="{{ route('admin.payments.show', $payment) }}" class="btn btn-sm btn-light border btn-text-icon"><i class="mdi mdi-eye-outline"></i><span>{{ __('View') }}</span></a></td>
                         </tr>
