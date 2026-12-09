@@ -75,8 +75,30 @@
         white-space: nowrap;
     }
     .cost-calculator-page .material-total {
-        min-width: 90px;
+        min-width: 0;
         display: inline-block;
+        font-variant-numeric:tabular-nums;
+    }
+    #cost-recipe { container-type:inline-size; }
+    .cost-cell-label { display:block; font-size:.8rem; font-weight:700; color:var(--admin-muted); margin-bottom:.25rem; }
+    #materialsTable .form-control, #materialsTable .form-select, #extrasTable .form-control { width:100%; min-width:0; }
+    #materialsTable td, #extrasTable td { min-width:0; }
+    #materialsTable .remove-row, #extrasTable .remove-row { min-width:44px; min-height:44px; }
+    #cost-results { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr)); gap:.65rem; margin-inline:0; }
+    #cost-results > div { width:auto; padding:0; margin:0; }
+    #cost-results .cost-summary-card { display:flex; flex-direction:column; align-items:flex-start; justify-content:space-between; min-height:88px; padding:.75rem; }
+    #cost-results .cost-summary-card > .text-muted.small { margin-top:0!important; padding-top:0; border-top:0; }
+    @container (max-width: 880px) {
+        #materialsTable, #extrasTable, #materialsTable tbody, #extrasTable tbody { display:block; width:100%; }
+        #materialsTable thead, #extrasTable thead { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+        #materialsTable tbody tr, #extrasTable tbody tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem; padding:.75rem; margin-bottom:.65rem; border:1px solid var(--admin-border); border-radius:.75rem; }
+        #materialsTable tbody td, #extrasTable tbody td { display:block; width:auto; padding:0; border:0; white-space:normal; }
+        #materialsTable tbody td:first-child, #extrasTable tbody td:first-child { grid-column:1/-1; }
+        #materialsTable tbody td:last-child { grid-column:2; align-self:end; }
+        #extrasTable tbody td:last-child { align-self:end; }
+    }
+    @container (min-width: 881px) {
+        #materialsTable .cost-cell-label, #extrasTable .cost-cell-label { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
     }
     html[dir="rtl"] .cost-calculator-page .form-select {
         background-position: left .75rem center;
@@ -191,86 +213,9 @@
     </details>
 
     <div class="row g-4 align-items-start">
-        <div class="col-xl-5 col-xxl-4" id="cost-materials">
-            <div class="admin-card admin-card-body">
-                <div class="cost-section-title">
-                    <div>
-                        <h5>{{ __('Raw Materials') }}</h5>
-                        <p class="text-muted mb-0">{{ __('This is your reusable material price list.') }}</p>
-                    </div>
-                    <span class="badge bg-light text-dark">{{ $materials->count() }}</span>
-                </div>
-
-                <form method="POST" action="{{ route('admin.cost-calculator.materials.store') }}" class="mb-4" data-submit-loading>
-                    @csrf
-                    <div class="mb-3">
-                        <label class="form-label">{{ __('Material name') }}</label>
-                        <input type="text" name="name" class="form-control" placeholder="{{ __('Example: MDF wood') }}" required>
-                    </div>
-                    <div class="row g-2">
-                        <div class="col-md-4">
-                            <label class="form-label">{{ __('Code') }}</label>
-                            <input type="text" name="code" class="form-control" placeholder="{{ __('Optional') }}">
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label">{{ __('Unit') }}</label>
-                            <input type="text" name="unit" class="form-control" placeholder="{{ __('Meter') }}" required>
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label">{{ __('Unit price') }}</label>
-                            <input type="number" step="0.01" min="0" name="unit_price" class="form-control" required>
-                        </div>
-                    </div>
-                    <div class="mt-3">
-                        <label class="form-label">{{ __('Notes') }}</label>
-                        <textarea name="notes" rows="2" class="form-control" placeholder="{{ __('Optional') }}"></textarea>
-                    </div>
-                    <button class="btn btn-primary w-100 mt-3" type="submit">
-                        <i class="mdi mdi-plus"></i> {{ __('Add material') }}
-                    </button>
-                </form>
-
-                <div class="table-responsive">
-                    <table class="table table-sm align-middle cost-table">
-                        <thead>
-                            <tr>
-                                <th>{{ __('Material') }}</th>
-                                <th>{{ __('Unit') }}</th>
-                                <th class="text-end">{{ __('Unit price') }}</th>
-                                <th class="text-end">{{ __('Action') }}</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @forelse($materials as $material)
-                                <tr>
-                                    <td>
-                                        <strong>{{ $material->name }}</strong>
-                                        @if($material->code)
-                                            <div class="small text-muted">{{ $material->code }}</div>
-                                        @endif
-                                    </td>
-                                    <td>{{ $material->unit }}</td>
-                                    <td class="text-end">{{ number_format($material->unit_price, 2) }}</td>
-                                    <td class="text-end">
-                                        <form method="POST" action="{{ route('admin.cost-calculator.materials.destroy', $material) }}" data-submit-loading data-confirm-title="{{ __('Delete material') }}" data-confirm-message="{{ __('Delete this material?') }}" data-confirm-subtitle="{{ __('This removes the reusable material record from the material list.') }}" data-confirm-ok="{{ __('Delete') }}" data-confirm-cancel="{{ __('Cancel') }}">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button class="btn btn-sm btn-outline-danger" type="submit" title="{{ __('Delete') }}">
-                                                <i class="mdi mdi-delete-outline"></i>
-                                            </button>
-                                        </form>
-                                    </td>
-                                </tr>
-                            @empty
-                                <tr>
-                                    <td colspan="4" class="text-center text-muted py-4">{{ __('No raw materials yet.') }}</td>
-                                </tr>
-                            @endforelse
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
+        @unless($selectedProduct)
+            @include('admin.cost-calculator._materials')
+        @endunless
 
         <div class="col-xl-7 col-xxl-8" id="cost-recipe">
             <div class="admin-card admin-card-body">
@@ -328,18 +273,18 @@
                         </div>
 
                         <div class="table-responsive mb-4">
-                            <table class="table align-middle cost-table" id="materialsTable">
-                                <thead>
-                                    <tr>
-                                        <th style="min-width: 260px">{{ __('Material') }}</th>
-                                        <th style="min-width: 130px">{{ __('Quantity') }}</th>
-                                        <th style="min-width: 120px">{{ __('Unit') }}</th>
-                                        <th style="min-width: 140px">{{ __('Unit price') }}</th>
-                                        <th class="text-end" style="min-width: 110px">{{ __('Line total') }}</th>
-                                        <th class="text-end" style="width: 60px">{{ __('Action') }}</th>
+                            <table class="table align-middle cost-table" id="materialsTable" role="table" aria-label="{{ __('Used Materials') }}">
+                                <th role="columnheader" scope="col"ead role="rowgroup">
+                                    <tr role="row">
+                                        <th role="columnheader" scope="col" style="min-width: 260px">{{ __('Material') }}</th>
+                                        <th role="columnheader" scope="col" style="min-width: 130px">{{ __('Quantity') }}</th>
+                                        <th role="columnheader" scope="col" style="min-width: 120px">{{ __('Unit') }}</th>
+                                        <th role="columnheader" scope="col" style="min-width: 140px">{{ __('Unit price') }}</th>
+                                        <th role="columnheader" scope="col" class="text-end" style="min-width: 110px">{{ __('Line total') }}</th>
+                                        <th role="columnheader" scope="col" class="text-end" style="width: 60px">{{ __('Action') }}</th>
                                     </tr>
                                 </thead>
-                                <tbody></tbody>
+                                <tbody role="rowgroup"></tbody>
                             </table>
                         </div>
 
@@ -354,15 +299,15 @@
                         </div>
 
                         <div class="table-responsive mb-4">
-                            <table class="table align-middle cost-table" id="extrasTable">
-                                <thead>
-                                    <tr>
-                                        <th>{{ __('Expense name') }}</th>
-                                        <th>{{ __('Amount') }}</th>
-                                        <th class="text-end">{{ __('Action') }}</th>
+                            <table class="table align-middle cost-table" id="extrasTable" role="table" aria-label="{{ __('Extra Expenses') }}">
+                                <th role="columnheader" scope="col"ead role="rowgroup">
+                                    <tr role="row">
+                                        <th role="columnheader" scope="col">{{ __('Expense name') }}</th>
+                                        <th role="columnheader" scope="col">{{ __('Amount') }}</th>
+                                        <th role="columnheader" scope="col" class="text-end">{{ __('Action') }}</th>
                                     </tr>
                                 </thead>
-                                <tbody></tbody>
+                                <tbody role="rowgroup"></tbody>
                             </table>
                         </div>
 
@@ -406,6 +351,9 @@
                 @endif
             </div>
         </div>
+        @if($selectedProduct)
+            @include('admin.cost-calculator._materials')
+        @endif
     </div>
 </div>
 
@@ -448,6 +396,14 @@ document.addEventListener('DOMContentLoaded', function () {
         labor: @json(__('Labor')),
         packaging: @json(__('Packaging')),
         expensePlaceholder: @json(__('Labor, packaging, electricity...')),
+        material: @json(__('Material')),
+        quantity: @json(__('Quantity')),
+        unit: @json(__('Unit')),
+        unitPrice: @json(__('Unit price')),
+        lineTotal: @json(__('Line total')),
+        expenseName: @json(__('Expense name')),
+        amount: @json(__('Amount')),
+        remove: @json(__('Remove item')),
     };
 
     const materialBody = document.querySelector('#materialsTable tbody');
@@ -503,19 +459,21 @@ document.addEventListener('DOMContentLoaded', function () {
     function addMaterialRow(row = {}) {
         const index = materialIndex++;
         const tr = document.createElement('tr');
+        tr.setAttribute('role', 'row');
 
         tr.innerHTML = `
-            <td>
-                <select name="materials[${index}][raw_material_id]" class="form-select material-select mb-2">
+            <td role="cell">
+                <label class="cost-cell-label" for="cost-material-${index}">${escapeHtml(labels.material)}</label>
+                <select id="cost-material-${index}" name="materials[${index}][raw_material_id]" class="form-select material-select mb-2">
                     ${materialOptions(row.raw_material_id || '')}
                 </select>
-                <input type="text" name="materials[${index}][material_name]" class="form-control material-name" value="${escapeHtml(row.material_name || '')}" placeholder="${escapeHtml(labels.manualMaterialName)}">
+                <input aria-label="${escapeHtml(labels.manualMaterialName)}" type="text" name="materials[${index}][material_name]" class="form-control material-name" value="${escapeHtml(row.material_name || '')}" placeholder="${escapeHtml(labels.manualMaterialName)}">
             </td>
-            <td><input type="number" step="0.001" min="0" name="materials[${index}][quantity]" class="form-control material-qty" value="${escapeHtml(row.quantity || '')}"></td>
-            <td><input type="text" name="materials[${index}][unit]" class="form-control material-unit" value="${escapeHtml(row.unit || '')}"></td>
-            <td><input type="number" step="0.01" min="0" name="materials[${index}][unit_price]" class="form-control material-price" value="${escapeHtml(row.unit_price || '')}"></td>
-            <td class="text-end"><strong class="material-total">0.00</strong></td>
-            <td class="text-end"><button type="button" class="btn btn-sm btn-outline-danger remove-row"><i class="mdi mdi-close"></i></button></td>
+            <td role="cell"><label class="cost-cell-label" for="cost-qty-${index}">${escapeHtml(labels.quantity)}</label><input type="number" step="0.001" min="0" name="materials[${index}][quantity]" id="cost-qty-${index}" class="form-control material-qty" value="${escapeHtml(row.quantity || '')}"></td>
+            <td role="cell"><label class="cost-cell-label" for="cost-unit-${index}">${escapeHtml(labels.unit)}</label><input type="text" name="materials[${index}][unit]" id="cost-unit-${index}" class="form-control material-unit" value="${escapeHtml(row.unit || '')}"></td>
+            <td role="cell"><label class="cost-cell-label" for="cost-price-${index}">${escapeHtml(labels.unitPrice)}</label><input type="number" step="0.01" min="0" name="materials[${index}][unit_price]" id="cost-price-${index}" class="form-control material-price" value="${escapeHtml(row.unit_price || '')}"></td>
+            <td role="cell" class="text-end"><span class="cost-cell-label">${escapeHtml(labels.lineTotal)}</span><strong class="material-total">0.00</strong></td>
+            <td role="cell" class="text-end"><button type="button" class="btn btn-sm btn-outline-danger remove-row" aria-label="${escapeHtml(labels.remove)}"><i class="mdi mdi-close"></i></button></td>
         `;
 
         materialBody.appendChild(tr);
@@ -525,11 +483,12 @@ document.addEventListener('DOMContentLoaded', function () {
     function addExtraRow(row = {}) {
         const index = extraIndex++;
         const tr = document.createElement('tr');
+        tr.setAttribute('role', 'row');
 
         tr.innerHTML = `
-            <td><input type="text" name="extras[${index}][name]" class="form-control" value="${escapeHtml(row.name || '')}" placeholder="${escapeHtml(labels.expensePlaceholder)}"></td>
-            <td><input type="number" step="0.01" min="0" name="extras[${index}][amount]" class="form-control extra-amount" value="${escapeHtml(row.amount || '')}"></td>
-            <td class="text-end"><button type="button" class="btn btn-sm btn-outline-danger remove-row"><i class="mdi mdi-close"></i></button></td>
+            <td role="cell"><label class="cost-cell-label" for="cost-extra-name-${index}">${escapeHtml(labels.expenseName)}</label><input id="cost-extra-name-${index}" type="text" name="extras[${index}][name]" class="form-control" value="${escapeHtml(row.name || '')}" placeholder="${escapeHtml(labels.expensePlaceholder)}"></td>
+            <td role="cell"><label class="cost-cell-label" for="cost-extra-amount-${index}">${escapeHtml(labels.amount)}</label><input id="cost-extra-amount-${index}" type="number" step="0.01" min="0" name="extras[${index}][amount]" class="form-control extra-amount" value="${escapeHtml(row.amount || '')}"></td>
+            <td role="cell" class="text-end"><button type="button" class="btn btn-sm btn-outline-danger remove-row" aria-label="${escapeHtml(labels.remove)}"><i class="mdi mdi-close"></i></button></td>
         `;
 
         extraBody.appendChild(tr);

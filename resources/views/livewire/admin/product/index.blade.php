@@ -196,17 +196,10 @@
     </details>
 
     {{-- Filters --}}
-    <div class="card admin-card mb-4 product-toolbar-card">
-        <div class="card-body p-3 p-lg-4">
-            <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-3">
-                <div class="product-filter-heading">
-                    <h5 class="mb-1">{{ __('Filter workspace') }}</h5>
-                    <p class="text-muted mb-0 small">{{ __('Search, narrow, and reset the catalog list without leaving the page.') }}</p>
-                </div>
-                <div class="text-muted small">{{ __('Livewire updates these results automatically as you work.') }}</div>
-            </div>
-            <div class="row g-3 align-items-end">
-                <div class="col-12 col-lg-4">
+    <div class="card admin-card mb-3 product-toolbar-card">
+        <div class="card-body p-3">
+            <div class="catalog-search-grid">
+                <div class="catalog-search-field">
                     <label class="form-label filter-label" for="catalogSearch">{{ __('Search') }}</label>
                     <div class="input-group modern-input-group">
                         <span class="input-group-text">
@@ -222,7 +215,21 @@
                     </div>
                 </div>
 
-                <div class="col-6 col-lg-2">
+                <div class="catalog-reset-field">
+                    <button
+                        type="button"
+                        class="btn btn-light w-100 btn-modern catalog-reset-button"
+                        wire:click="resetFilters"
+                        wire:loading.attr="disabled"
+                    >
+                        {{ __('Reset') }}
+                    </button>
+                </div>
+            </div>
+            <details class="catalog-advanced-filters" wire:key="catalog-advanced-filters" wire:ignore.self>
+                <summary>{{ __('Filter workspace') }} @if($this->activeFilterCount > 0)<span class="small text-muted">· {{ $this->activeFilterCount }} {{ __('active filters') }}</span>@endif</summary>
+                <div class="catalog-advanced-grid">
+                <div class="catalog-advanced-field">
                     <label class="form-label filter-label" for="catalogStatusFilter">{{ __('Status') }}</label>
                     <select id="catalogStatusFilter" class="form-select" wire:model.live="statusFilter">
                         <option value="">{{ __('All') }}</option>
@@ -231,7 +238,7 @@
                     </select>
                 </div>
 
-                <div class="col-6 col-lg-2">
+                <div class="catalog-advanced-field">
                     <label class="form-label filter-label" for="catalogCategoryFilter">{{ __('Category') }}</label>
                     <select id="catalogCategoryFilter" class="form-select" wire:model.live="categoryFilter">
                         <option value="">{{ __('All Categories') }}</option>
@@ -241,7 +248,7 @@
                     </select>
                 </div>
 
-                <div class="col-6 col-lg-2">
+                <div class="catalog-advanced-field">
                     <label class="form-label filter-label" for="catalogBrandFilter">{{ __('Brand') }}</label>
                     <select id="catalogBrandFilter" class="form-select" wire:model.live="brandFilter">
                         <option value="">{{ __('All Brands') }}</option>
@@ -251,7 +258,7 @@
                     </select>
                 </div>
 
-                <div class="col-6 col-lg-2">
+                <div class="catalog-advanced-field">
                     <label class="form-label filter-label" for="catalogReadinessFilter">{{ __('Content readiness') }}</label>
                     <select id="catalogReadinessFilter" class="form-select" wire:model.live="readinessFilter">
                         <option value="">{{ __('All products') }}</option>
@@ -260,7 +267,7 @@
                     </select>
                 </div>
 
-                <div class="col-6 col-lg-2">
+                <div class="catalog-advanced-field">
                     <label class="form-label filter-label" for="catalogStockFilter">{{ __('Inventory') }}</label>
                     <select id="catalogStockFilter" class="form-select" wire:model.live="stockFilter">
                         <option value="">{{ __('All stock levels') }}</option>
@@ -270,7 +277,7 @@
                     </select>
                 </div>
 
-                <div class="col-6 col-lg-2">
+                <div class="catalog-advanced-field">
                     <label class="form-label filter-label" for="catalogFeaturedFilter">{{ __('Featured') }}</label>
                     <select id="catalogFeaturedFilter" class="form-select" wire:model.live="featuredFilter">
                         <option value="">{{ __('All products') }}</option>
@@ -279,7 +286,7 @@
                     </select>
                 </div>
 
-                <div class="col-6 col-lg-1">
+                <div class="catalog-advanced-field">
                     <label class="form-label filter-label" for="catalogPerPage">{{ __('Per Page') }}</label>
                     <select id="catalogPerPage" class="form-select" wire:model.live="perPage">
                         <option value="10">10</option>
@@ -289,17 +296,8 @@
                     </select>
                 </div>
 
-                <div class="col-12 col-lg-1">
-                    <button
-                        type="button"
-                        class="btn btn-light w-100 btn-modern"
-                        wire:click="resetFilters"
-                        wire:loading.attr="disabled"
-                    >
-                        {{ __('Reset') }}
-                    </button>
                 </div>
-            </div>
+            </details>
         </div>
     </div>
 
@@ -345,7 +343,7 @@
                     @endif
                 </div>
 
-                <div class="d-flex flex-wrap gap-2">
+                <div class="flex-wrap gap-2 {{ $this->selectedCount > 0 ? 'd-flex' : 'd-none' }}">
                     <button
                         type="button"
                         class="btn btn-outline-secondary btn-modern"
@@ -1154,6 +1152,14 @@
             color: var(--bs-body-color);
             font-weight: 700;
         }
+
+        .catalog-search-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(5.5rem,auto); align-items:end; gap:.65rem; }
+        .catalog-search-field, .catalog-reset-field, .catalog-advanced-field { min-width:0; }
+        .catalog-reset-button { white-space:nowrap; word-break:normal; overflow-wrap:normal; min-height:44px; }
+        .catalog-advanced-filters { margin-top:.7rem; border-top:1px solid var(--admin-border); }
+        .catalog-advanced-filters > summary { padding:.65rem 0 .15rem; cursor:pointer; font-weight:700; color:var(--admin-text); }
+        .catalog-advanced-filters > summary:focus-visible { outline:2px solid var(--admin-text); outline-offset:2px; }
+        .catalog-advanced-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:.65rem; padding-top:.65rem; }
 
         .product-admin-page {
             --primary-color: var(--admin-primary);
