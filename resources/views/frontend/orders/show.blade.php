@@ -3,14 +3,14 @@
 @section('title', __('Order details') . ' | ' . ($storeSettings['store_name'] ?? 'Storefront'))
 
 @section('content')
-<section class="py-5 lc-page-shell">
+<section class="py-5 lc-page-shell customer-order-workspace">
     <div class="container">
         @php($latestPayment = $order->latestPayment)
         @php($currency = $order->display_currency)
         <div class="d-flex justify-content-between align-items-center mb-4 gap-3 flex-wrap">
             <div>
                 <div class="text-uppercase small text-muted fw-bold mb-1">{{ __('Order details') }}</div>
-                <h1 class="fw-bold mb-0">{{ $order->order_number }}</h1>
+                <h1 class="fw-bold mb-0 text-break"><bdi dir="ltr">{{ $order->order_number }}</bdi></h1>
             </div>
             <div class="d-flex gap-2 flex-wrap">
                 <a href="{{ route('orders.index') }}" class="btn lc-btn-soft"><i class="bi bi-arrow-left me-2"></i>{{ __('My Orders') }}</a>
@@ -47,9 +47,9 @@
                         <div>
                             <div class="text-muted small text-uppercase fw-bold mb-2">{{ __('Status overview') }}</div>
                             <div class="d-flex gap-2 flex-wrap">
-                                <span data-order-status class="lc-status-badge {{ $order->status === \App\Models\Order::STATUS_COMPLETED ? 'lc-badge-success' : ($order->status === \App\Models\Order::STATUS_CANCELLED ? 'lc-badge-danger' : 'lc-badge-processing') }}">{{ $order->status_label }}</span>
-                                <span data-order-payment-status class="lc-status-badge {{ $order->payment_status === \App\Models\Order::PAYMENT_STATUS_PAID ? 'lc-badge-success' : ($order->payment_status === \App\Models\Order::PAYMENT_STATUS_FAILED ? 'lc-badge-danger' : 'lc-badge-unpaid') }}">{{ $order->payment_status_label }}</span>
-                                <span data-order-delivery-status class="lc-status-badge {{ $order->delivery_status === \App\Models\Order::DELIVERY_STATUS_DELIVERED ? 'lc-badge-success' : ($order->delivery_status === \App\Models\Order::DELIVERY_STATUS_CANCELLED ? 'lc-badge-danger' : 'lc-badge-processing') }}">{{ $order->delivery_status_label }}</span>
+                                <div class="customer-order-status-item"><span class="small text-muted">{{ __('Order status') }}</span><span data-order-status class="lc-status-badge {{ $order->status === \App\Models\Order::STATUS_COMPLETED ? 'lc-badge-success' : ($order->status === \App\Models\Order::STATUS_CANCELLED ? 'lc-badge-danger' : 'lc-badge-processing') }}">{{ $order->status_label }}</span></div>
+                                <div class="customer-order-status-item"><span class="small text-muted">{{ __('Payment status') }}</span><span data-order-payment-status class="lc-status-badge {{ $order->payment_status === \App\Models\Order::PAYMENT_STATUS_PAID ? 'lc-badge-success' : ($order->payment_status === \App\Models\Order::PAYMENT_STATUS_FAILED ? 'lc-badge-danger' : 'lc-badge-unpaid') }}">{{ $order->payment_status_label }}</span></div>
+                                <div class="customer-order-status-item"><span class="small text-muted">{{ __('Delivery status') }}</span><span data-order-delivery-status class="lc-status-badge {{ $order->delivery_status === \App\Models\Order::DELIVERY_STATUS_DELIVERED ? 'lc-badge-success' : ($order->delivery_status === \App\Models\Order::DELIVERY_STATUS_CANCELLED ? 'lc-badge-danger' : 'lc-badge-processing') }}">{{ $order->delivery_status_label }}</span></div>
                             </div>
                         </div>
                         <div class="text-end">
@@ -66,27 +66,31 @@
                     @endif
 
                     <div class="table-responsive">
-                        <table class="table align-middle lc-table-hover mb-0">
-                            <thead>
-                                <tr>
-                                    <th>{{ __('Product') }}</th>
-                                    <th>{{ __('Price') }}</th>
-                                    <th>{{ __('Qty') }}</th>
-                                    <th class="text-end">{{ __('Total') }}</th>
+                        <table class="table align-middle lc-table-hover mb-0 customer-order-items" role="table" aria-label="{{ __('Items') }}">
+                            <thead role="rowgroup">
+                                <tr role="row">
+                                    <th scope="col" role="columnheader">{{ __('Product') }}</th>
+                                    <th scope="col" role="columnheader">{{ __('Price') }}</th>
+                                    <th scope="col" role="columnheader">{{ __('Qty') }}</th>
+                                    <th class="text-end" scope="col" role="columnheader">{{ __('Total') }}</th>
                                 </tr>
                             </thead>
-                            <tbody>
+                            <tbody role="rowgroup">
                                 @foreach($order->items as $item)
-                                    <tr>
-                                        <td>
-                                            <div class="fw-semibold">{{ $item->product_name }}</div>
+                                    <tr role="row">
+                                        <td role="cell">
+                                            <span class="customer-order-field" aria-hidden="true">{{ __('Product') }}</span>
+                                            <div class="fw-semibold text-break" translate="no">{{ $item->product_name }}</div>
+                                            @if($item->variant_name)
+                                                <div class="small text-muted" data-order-item-variant translate="no">{{ $item->variant_name }}</div>
+                                            @endif
                                             @if($item->sku)
-                                                <div class="small text-muted">SKU: {{ $item->sku }}</div>
+                                                <div class="small text-muted">SKU: <bdi dir="ltr">{{ $item->sku }}</bdi></div>
                                             @endif
                                         </td>
-                                        <td>{{ $currency }} {{ number_format($item->unit_price, 2) }}</td>
-                                        <td>{{ $item->quantity }}</td>
-                                        <td class="text-end fw-semibold">{{ $currency }} {{ number_format($item->line_total, 2) }}</td>
+                                        <td role="cell"><span class="customer-order-field" aria-hidden="true">{{ __('Price') }}</span><bdi dir="ltr">{{ $currency }} {{ number_format($item->unit_price, 2) }}</bdi></td>
+                                        <td role="cell"><span class="customer-order-field" aria-hidden="true">{{ __('Qty') }}</span>{{ $item->quantity }}</td>
+                                        <td role="cell" class="text-end fw-semibold"><span class="customer-order-field" aria-hidden="true">{{ __('Total') }}</span><bdi dir="ltr">{{ $currency }} {{ number_format($item->line_total, 2) }}</bdi></td>
                                     </tr>
                                 @endforeach
                             </tbody>
@@ -292,4 +296,24 @@ document.addEventListener('DOMContentLoaded', function () {
     }, true);
 });
 </script>
+@endpush
+
+@push('styles')
+<style>
+.customer-order-status-item{display:grid;gap:.25rem;min-width:0}
+.customer-order-workspace .row > *{min-width:0}
+.customer-order-items td{overflow-wrap:anywhere}
+.customer-order-field{display:none}
+@media(max-width:767.98px){
+.customer-order-workspace .lc-card{padding:1rem!important}
+.customer-order-workspace .customer-order-items,.customer-order-items tbody{display:block;width:100%;min-width:0}
+.customer-order-items thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.customer-order-items tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem;padding:.8rem;margin-bottom:.65rem;border:1px solid var(--lc-border);border-radius:var(--lc-control-radius)}
+.customer-order-items tbody td{display:block;min-width:0;padding:0;border:0;text-align:start!important;white-space:normal;overflow-wrap:anywhere}
+.customer-order-items tbody td:first-child,.customer-order-items tbody td:last-child{grid-column:1/-1}
+.customer-order-field{display:block;font-size:.78rem;font-weight:600;color:var(--lc-muted);margin-bottom:.2rem}
+.customer-order-workspace .row-item{gap:.65rem;flex-wrap:wrap}
+.customer-order-workspace .btn{min-height:44px;white-space:normal}
+}
+</style>
 @endpush
