@@ -30,6 +30,13 @@ class PosController extends Controller
 
     public function index(Request $request)
     {
+        if ($request->expectsJson() && $request->hasHeader('X-Pos-Snapshot')) {
+            $id = $request->header('X-Pos-Snapshot');
+            abort_unless(is_string($id) && ctype_digit($id), 400);
+
+            return $this->liveWorkspace($request, (int) $id, '');
+        }
+
         $cart = $this->posService->cartFor($request->user());
         $summary = $this->posService->summary($cart);
         $heldCarts = $this->posService->heldCartsFor($request->user());
@@ -72,6 +79,39 @@ class PosController extends Controller
             'cashPaymentMethod',
             'cardPaymentMethod'
         ));
+    }
+
+    private function liveWorkspace(Request $request, int $cartId, string $message)
+    {
+        $cart = PosCart::query()
+            ->whereKey($cartId)
+            ->where('cashier_user_id', $request->user()->id)
+            ->where('status', PosCart::STATUS_OPEN)
+            ->whereNotNull('open_token')
+            ->with(['items.product', 'items.variant', 'customer'])
+            ->firstOrFail();
+        $summary = $this->posService->summary($cart);
+        $canDiscount = $request->user()->hasPermission('pos.discount');
+        $data = compact('cart', 'summary', 'canDiscount');
+
+        return response()->json([
+            'cart_id' => (int) $cart->id,
+            'message' => $message,
+            'sale_html' => view('admin.pos._current_sale', $data)->render(),
+            'totals_html' => view('admin.pos._totals', $data)->render(),
+            'grand_total_display' => 'EGP '.number_format($summary['grand_total'], 2),
+            'cash_default' => number_format($summary['grand_total'], 2, '.', ''),
+            'has_items' => $cart->items->isNotEmpty(),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    private function routineResponse(Request $request, PosCart $cart, string $message)
+    {
+        if ($request->expectsJson() && $request->header('X-Pos-Live') === '1') {
+            return $this->liveWorkspace($request, (int) $cart->id, $message);
+        }
+
+        return redirect()->route('admin.pos.index')->with('success', $message);
     }
 
     public function productLookup(Request $request)
@@ -256,9 +296,7 @@ class PosController extends Controller
             (int) $request->user()->id,
         );
 
-        return redirect()
-            ->route('admin.pos.index')
-            ->with('success', __('Added :item to the POS cart.', [
+        return $this->routineResponse($request, $posCart, __('Added :item to the POS cart.', [
                 'item' => $item->variant_name ?: $item->product_name,
             ]));
     }
@@ -284,7 +322,7 @@ class PosController extends Controller
             (int) $request->user()->id,
         );
 
-        return redirect()->route('admin.pos.index')->with('success', __('Added :item to the POS cart.', [
+        return $this->routineResponse($request, $posCart, __('Added :item to the POS cart.', [
             'item' => $item->variant_name ?: $item->product_name,
         ]));
     }
@@ -304,9 +342,7 @@ class PosController extends Controller
             (int) $request->user()->id,
         );
 
-        return redirect()
-            ->route('admin.pos.index')
-            ->with('success', __('POS quantity updated.'));
+        return $this->routineResponse($request, $posCart, __('POS quantity updated.'));
     }
 
     public function removeItem(Request $request, PosCart $posCart, PosCartItem $posCartItem)
@@ -317,9 +353,7 @@ class PosController extends Controller
             (int) $request->user()->id,
         );
 
-        return redirect()
-            ->route('admin.pos.index')
-            ->with('success', __('Item removed from the POS cart.'));
+        return $this->routineResponse($request, $posCart, __('Item removed from the POS cart.'));
     }
 
     public function updateItemDiscount(Request $request, PosCart $posCart, PosCartItem $posCartItem)
@@ -342,9 +376,7 @@ class PosController extends Controller
             (int) $request->user()->id,
         );
 
-        return redirect()
-            ->route('admin.pos.index')
-            ->with('success', __('POS line discount updated.'));
+        return $this->routineResponse($request, $posCart, __('POS line discount updated.'));
     }
 
     public function clearItemDiscount(Request $request, PosCart $posCart, PosCartItem $posCartItem)
@@ -355,9 +387,7 @@ class PosController extends Controller
             (int) $request->user()->id,
         );
 
-        return redirect()
-            ->route('admin.pos.index')
-            ->with('success', __('POS line discount removed.'));
+        return $this->routineResponse($request, $posCart, __('POS line discount removed.'));
     }
 
     public function updateCartDiscount(Request $request, PosCart $posCart)
@@ -379,18 +409,14 @@ class PosController extends Controller
             (int) $request->user()->id,
         );
 
-        return redirect()
-            ->route('admin.pos.index')
-            ->with('success', __('POS sale discount updated.'));
+        return $this->routineResponse($request, $posCart, __('POS sale discount updated.'));
     }
 
     public function clearCartDiscount(Request $request, PosCart $posCart)
     {
         $this->posService->clearCartDiscount($posCart, (int) $request->user()->id);
 
-        return redirect()
-            ->route('admin.pos.index')
-            ->with('success', __('POS sale discount removed.'));
+        return $this->routineResponse($request, $posCart, __('POS sale discount removed.'));
     }
 
     public function clear(Request $request, PosCart $posCart)
