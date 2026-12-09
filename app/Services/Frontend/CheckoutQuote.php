@@ -49,7 +49,7 @@ final class CheckoutQuote
     private static function digest(int $userId, string $sessionId, array $destination, array $summary, array $shipping): string
     {
         return hash('sha256', json_encode([
-            'version' => 1,
+            'version' => 2,
             'user' => $userId,
             'session' => hash('sha256', $sessionId),
             'destination' => [
@@ -59,6 +59,7 @@ final class CheckoutQuote
             ],
             'shipping' => [
                 $shipping['method_id'], $shipping['zone_id'], $shipping['rate_id'],
+                $shipping['pickup'], $shipping['eta_min_days'], $shipping['eta_max_days'], $shipping['eta_basis'],
             ],
             'quote' => self::breakdown($summary, $shipping),
         ], JSON_THROW_ON_ERROR));

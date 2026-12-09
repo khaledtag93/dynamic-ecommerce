@@ -46,6 +46,7 @@ class CheckoutController extends Controller
     {
         try {
             $cart = $this->cartService->summary($this->cartService->currentPricingItems($this->cartService->items()));
+            $this->cartService->assertCheckoutStock($cart['items']);
         } catch (ValidationException $e) {
             return redirect()->route('cart.index')->withErrors($e->errors());
         }
@@ -113,6 +114,8 @@ class CheckoutController extends Controller
                 'cart' => __('Your cart is empty.'),
             ]);
         }
+
+        $this->cartService->assertCheckoutStock($cart['items']);
 
         $quote = $this->shippingService->quote(
             $data['delivery_method'],

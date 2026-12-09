@@ -7,6 +7,7 @@ use App\Models\Category;
 use App\Models\Coupon;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\PromotionRule;
 use App\Models\ShippingMethod;
 use App\Models\ShippingRate;
@@ -113,6 +114,83 @@ class CheckoutQuoteProtectionTest extends TestCase
         $this->post(route('checkout.store'), $data + ['quote_reference' => $fresh['quote_reference']])->assertSessionHasNoErrors();
         $this->assertSame('110.00', $user->orders()->sole()->grand_total);
         $this->assertSame(1, (int) $coupon->fresh()->used_count);
+    }
+
+    public function test_checkout_rejects_stale_catalog_option_and_allows_explicit_valid_selection(): void
+    {
+        [$user, $product, $cart] = $this->fixture();
+        $data = $this->payload($user);
+        $original = $this->quote($data);
+        $variant = ProductVariant::create([
+            'product_id'=>$product->id,'sku'=>'QA-OPTION-'.Str::random(8),
+            'price'=>60,'cost_price'=>20,'stock'=>3,'status'=>true,'is_default'=>true,
+        ]);
+        $this->postJson(route('cart.store',$product),['variant_id'=>$variant->id,'quantity'=>1])
+            ->assertUnprocessable()->assertJsonValidationErrors('cart');
+        $product->update(['has_variants'=>true]);
+        $this->patchJson(route('cart.update',$cart),['quantity'=>3])->assertUnprocessable()->assertJsonValidationErrors('cart');
+        $this->postJson(route('checkout.shipping-quote'),array_intersect_key($data,array_flip(['delivery_method','shipping_city','shipping_country'])))
+            ->assertUnprocessable()->assertJsonValidationErrors('cart');
+        $this->post(route('checkout.store'),$data+['quote_reference'=>$original['quote_reference']])
+            ->assertRedirect(route('cart.index'))->assertSessionHasErrors('cart');
+        $this->assertSame(2,(int)$cart->fresh()->quantity);
+        $this->assertDatabaseCount('orders',0);
+        $this->assertDatabaseCount('payments',0);
+        $this->assertDatabaseCount('inventory_movements',0);
+        $this->assertSame(5,(int)$product->fresh()->quantity);
+        $this->delete(route('cart.destroy',$cart))->assertRedirect();
+        $this->postJson(route('cart.store',$product),['variant_id'=>$variant->id,'quantity'=>1])
+            ->assertOk()->assertJsonPath('item.variant_id',$variant->id);
+        $valid = $this->quote($data);
+        $this->assertSame(6000,$valid['breakdown']['total_cents']);
+        $product->update(['has_variants'=>false]);
+        $this->postJson(route('checkout.shipping-quote'),array_intersect_key($data,array_flip(['delivery_method','shipping_city','shipping_country'])))
+            ->assertUnprocessable()->assertJsonValidationErrors('cart');
+        $this->assertDatabaseCount('cart_items',1);
+        $this->assertSame(3,(int)$variant->fresh()->stock);
+        Http::assertNothingSent();
+    }
+
+    public function test_checkout_quote_rejects_insufficient_stock_without_consuming_cart_or_payment(): void
+    {
+        [$user, $product, $cart] = $this->fixture();
+        $data = $this->payload($user);
+        $old = $this->quote($data);
+        $product->update(['quantity'=>1]);
+        $this->get(route('checkout.index'))->assertRedirect(route('cart.index'))->assertSessionHasErrors('cart');
+        $this->postJson(route('checkout.shipping-quote'),array_intersect_key($data,array_flip(['delivery_method','shipping_city','shipping_country'])))
+            ->assertUnprocessable()->assertJsonValidationErrors('cart');
+        $this->post(route('checkout.store'),$data+['quote_reference'=>$old['quote_reference']])
+            ->assertRedirect(route('cart.index'))->assertSessionHasErrors('cart');
+        $this->assertDatabaseCount('orders',0);
+        $this->assertDatabaseCount('payments',0);
+        $this->assertDatabaseCount('inventory_movements',0);
+        $this->assertSame(1,(int)$product->fresh()->quantity);
+        $this->assertSame(2,(int)$cart->fresh()->quantity);
+        $product->update(['quantity'=>5]);
+        $fresh = $this->quote($data);
+        $this->assertSame(10000,$fresh['breakdown']['total_cents']);
+        Http::assertNothingSent();
+    }
+
+    public function test_checkout_requires_reconfirmation_when_delivery_estimate_changes_without_price_change(): void
+    {
+        [$user, $product, $cart] = $this->fixture();
+        $data = $this->payload($user);
+        $method = ShippingMethod::where('code',Order::DELIVERY_METHOD_PICKUP)->firstOrFail();
+        $method->update(['eta_min_days'=>1,'eta_max_days'=>2]);
+        $old = $this->quote($data);
+        $method->update(['eta_min_days'=>3,'eta_max_days'=>4]);
+        $this->reject($data,$old['quote_reference'],$product,$cart);
+        $fresh = $this->quote($data);
+        $this->assertSame($old['breakdown']['total_cents'],$fresh['breakdown']['total_cents']);
+        $this->post(route('checkout.store'),$data+['quote_reference'=>$fresh['quote_reference']])->assertSessionHasNoErrors();
+        $order = $user->orders()->sole();
+        $this->assertSame('100.00',$order->grand_total);
+        $this->assertSame(4,(int)data_get($order->shipping_snapshot,'eta_max_days'));
+        $this->assertSame(3,(int)$product->fresh()->quantity);
+        $this->assertSame('100.00',$order->payments()->sole()->amount);
+        Http::assertNothingSent();
     }
 
     private function fixture(): array

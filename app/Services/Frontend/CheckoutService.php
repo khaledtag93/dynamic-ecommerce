@@ -7,7 +7,6 @@ use App\Models\Order;
 use App\Models\User;
 use App\Notifications\OrderPlacedNotification;
 use App\Services\Commerce\CouponService;
-use App\Services\Commerce\InventoryAvailabilityService;
 use App\Services\Commerce\InventoryService;
 use App\Services\Channels\WhatsApp\WhatsAppManager;
 use App\Services\Commerce\PaymentService;
@@ -25,7 +24,6 @@ class CheckoutService
     public function __construct(
         protected CartService $cartService,
         protected CouponService $couponService,
-        protected InventoryAvailabilityService $inventoryAvailabilityService,
         protected InventoryService $inventoryService,
         protected PaymentService $paymentService,
         protected ProfitService $profitService,
@@ -64,29 +62,7 @@ class CheckoutService
             }
 
             $coupon = $summary['coupon'] ?? null;
-            foreach ($summary['items'] as $item) {
-                if (! $item->product) {
-                    throw ValidationException::withMessages([
-                        'cart' => __('Product data is missing for :product. Please review your cart.', [
-                            'product' => $item->product_name,
-                        ]),
-                    ]);
-                }
-
-                $currentStock = $this->inventoryAvailabilityService->sellableQuantity(
-                    $item->product,
-                    $item->variant
-                );
-
-                if ($currentStock < $item->quantity) {
-                    throw ValidationException::withMessages([
-                        'cart' => __('Not enough stock for :product. Available: :stock. Please update your cart.', [
-                            'product' => $item->product_name,
-                            'stock' => $currentStock,
-                        ]),
-                    ]);
-                }
-            }
+            $this->cartService->assertCheckoutStock($summary['items']);
 
             $billingSameAsShipping = (bool) ($data['billing_same_as_shipping'] ?? true);
             $paymentMethod = (string) ($data['payment_method'] ?? Order::PAYMENT_METHOD_COD);

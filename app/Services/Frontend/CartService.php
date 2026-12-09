@@ -73,10 +73,7 @@ class CartService
             if (! $product) {
                 throw ValidationException::withMessages(['cart' => __('Product data is missing for :product. Please review your cart.', ['product' => $item->product_name])]);
             }
-            if (! $product->status || ($item->product_variant_id !== null
-                && (! $variant || ! $variant->status || (int) $variant->product_id !== (int) $product->id))) {
-                throw ValidationException::withMessages(['cart' => __('This product is no longer available for purchase.')]);
-            }
+            $this->assertCurrentPurchaseTarget($product, $variant, $item->product_variant_id);
             $price = $this->moneyToCents($variant ? $variant->current_price : $product->current_price);
             if ($rejectChanged && $price !== $this->moneyToCents($item->unit_price)) {
                 throw ValidationException::withMessages(['quote_reference' => __('Your checkout quote has changed or expired. Review the updated total and confirm again.')]);
@@ -89,6 +86,37 @@ class CartService
 
             return $snapshot;
         });
+    }
+
+    /** Validate the exact saved option, never silently substitute a different item. */
+    private function assertCurrentPurchaseTarget(Product $product, ?ProductVariant $variant, mixed $variantId): void
+    {
+        if (! $product->status) {
+            throw ValidationException::withMessages(['cart' => __('This product is no longer available for purchase.')]);
+        }
+
+        if ((bool) $product->has_variants !== ($variantId !== null)
+            || ($variantId !== null && (! $variant || ! $variant->status
+                || (int) $variant->id !== (int) $variantId
+                || (int) $variant->product_id !== (int) $product->id))) {
+            throw ValidationException::withMessages(['cart' => __('The selected product option is no longer available.')]);
+        }
+    }
+
+    /** Advisory before confirmation; placement calls this again on locked catalog rows. */
+    public function assertCheckoutStock(\Illuminate\Support\Collection $items): void
+    {
+        foreach ($items as $item) {
+            $currentStock = $this->inventoryAvailabilityService->sellableQuantity($item->product, $item->variant);
+            if ($currentStock < (int) $item->quantity) {
+                throw ValidationException::withMessages([
+                    'cart' => __('Not enough stock for :product. Available: :stock. Please update your cart.', [
+                        'product' => $item->product_name,
+                        'stock' => $currentStock,
+                    ]),
+                ]);
+            }
+        }
     }
 
     public function summary(?\Illuminate\Support\Collection $items = null): array
@@ -153,6 +181,12 @@ class CartService
         $variant = null;
 
         if ($variantId !== null) {
+            if (! $product->has_variants) {
+                throw ValidationException::withMessages([
+                    'cart' => __('The selected product option is no longer available.'),
+                ]);
+            }
+
             $variant = ProductVariant::query()
                 ->with('attributes.attribute')
                 ->where('product_id', $product->id)
@@ -261,11 +295,7 @@ class CartService
             ]);
         }
 
-        if ($item->variant && ! (bool) $item->variant->status) {
-            throw ValidationException::withMessages([
-                'cart' => __('The selected product option is no longer available.'),
-            ]);
-        }
+        $this->assertCurrentPurchaseTarget($item->product, $item->variant, $item->product_variant_id);
 
         $availableStock = $this->inventoryAvailabilityService->sellableQuantity(
             $item->product,
