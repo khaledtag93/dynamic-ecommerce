@@ -3,11 +3,13 @@
 
     $productUrl = route('frontend.products.show', $product->slug);
     $imageUrl = $product->main_image_url ?: asset('images/storefront-placeholder.svg');
-    $basePrice = (float) ($product->base_price ?? 0);
-    $currentPrice = (float) ($product->current_price ?? 0);
-    $salePrice = (float) ($product->sale_price ?? 0);
-    $hasDiscount = $salePrice > 0 && $basePrice > 0 && $salePrice < $basePrice;
-    $discountPercent = $hasDiscount ? max(1, (int) round((($basePrice - $salePrice) / $basePrice) * 100)) : 0;
+    $requiresOption = (bool) $product->has_variants;
+    $displayVariant = $product->preferredStorefrontVariant();
+    $hasDisplayPrice = !$requiresOption || $displayVariant !== null;
+    $basePrice = (float) ($displayVariant ? $displayVariant->price : $product->base_price);
+    $currentPrice = (float) ($displayVariant?->current_price ?? $product->current_price);
+    $hasDiscount = $hasDisplayPrice && $currentPrice > 0 && $basePrice > $currentPrice;
+    $discountPercent = $hasDiscount ? max(1, (int) round((($basePrice - $currentPrice) / $basePrice) * 100)) : 0;
     $categoryName = $product->category->name ?? '';
     $categoryNameText = trim((string) $categoryName);
     $isDemoCategory = $categoryNameText === '' || Str::contains(Str::lower($categoryNameText), ['demo', 'growth', 'validation']);
@@ -42,13 +44,21 @@
         </h3>
 
         <div class="commerce-product-card-v4__price">
-            <strong>EGP {{ number_format($currentPrice, 2) }}</strong>
+            @if($hasDisplayPrice)
+                <strong><bdi dir="ltr">EGP {{ number_format($currentPrice, 2) }}</bdi></strong>
+                @if($requiresOption && $displayVariant)<small class="text-muted">{{ $displayVariant->variant_name }}</small>@endif
+            @else
+                <strong>{{ __('View details') }}</strong>
+            @endif
             @if($hasDiscount)
                 <span>EGP {{ number_format($basePrice, 2) }}</span>
             @endif
         </div>
 
         <div class="commerce-product-card-v4__actions">
+            @if($requiresOption)
+                <a class="commerce-product-card-v4__cart" data-choose-product-option href="{{ $productUrl }}"><span>{{ __('Choose variant') }}</span><i class="bi bi-arrow-up-right"></i></a>
+            @else
             <form action="{{ route('cart.store', $product) }}" method="POST" data-submit-loading data-live-cart-add>
                 @csrf
                 <button class="commerce-product-card-v4__cart" type="submit" data-loading-text="{{ __('Adding...') }}" {{ $product->in_stock ? '' : 'disabled' }}>
@@ -56,9 +66,10 @@
                     <i class="bi bi-bag-plus"></i>
                 </button>
             </form>
+            @endif
 
             @if($showQuickView)
-                <button type="button" class="commerce-product-card-v4__view lc-quick-view-trigger" data-bs-toggle="modal" data-bs-target="#quickViewModal" data-product-name="{{ e($product->name) }}" data-product-url="{{ $productUrl }}" data-image-url="{{ $imageUrl }}" data-description="{{ e($product->description ?: __('Clear details, price, and availability.')) }}" data-category="{{ e($displayCategoryName) }}" data-price="EGP {{ number_format($currentPrice, 2) }}" data-base-price="{{ $hasDiscount ? 'EGP ' . number_format($basePrice, 2) : '' }}" data-discount="{{ $hasDiscount ? __('Save :percent%', ['percent' => $discountPercent]) : '' }}" data-stock="{{ $product->in_stock ? ($isLowStock ? __('Only :count left', ['count' => $stockQty]) : __('Ready to ship')) : __('Currently unavailable') }}" data-add-to-cart="{{ route('cart.store', $product) }}" data-product-in-stock="{{ $product->in_stock ? '1' : '0' }}" aria-label="{{ __('Quick view') }}: {{ $product->name }}">
+                <button type="button" class="commerce-product-card-v4__view lc-quick-view-trigger" data-bs-toggle="modal" data-bs-target="#quickViewModal" data-product-name="{{ e($product->name) }}" data-product-url="{{ $productUrl }}" data-image-url="{{ $imageUrl }}" data-description="{{ e($product->description ?: __('Clear details, price, and availability.')) }}" data-category="{{ e($displayCategoryName) }}" data-price="{{ $hasDisplayPrice ? 'EGP '.number_format($currentPrice, 2) : __('View details') }}" data-requires-option="{{ $requiresOption ? '1' : '0' }}" data-base-price="{{ $hasDiscount ? 'EGP ' . number_format($basePrice, 2) : '' }}" data-discount="{{ $hasDiscount ? __('Save :percent%', ['percent' => $discountPercent]) : '' }}" data-stock="{{ $product->in_stock ? ($isLowStock ? __('Only :count left', ['count' => $stockQty]) : __('Ready to ship')) : __('Currently unavailable') }}" data-add-to-cart="{{ route('cart.store', $product) }}" data-product-in-stock="{{ $product->in_stock ? '1' : '0' }}" aria-label="{{ __('Quick view') }}: {{ $product->name }}">
                     <i class="bi bi-search"></i>
                 </button>
             @else
