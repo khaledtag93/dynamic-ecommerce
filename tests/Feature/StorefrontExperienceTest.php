@@ -408,8 +408,7 @@ class StorefrontExperienceTest extends TestCase
             ->assertOk()
             ->assertSee('.quick-view-image{object-fit:contain;', false)
             ->assertDontSee('.quick-view-image{object-fit:cover;', false)
-            ->assertSee('<strong>0</strong>', false)
-            ->assertSee('Products found')
+            ->assertSee(__('Products found: :count', ['count' => '0']))
             ->assertDontSee('0 products found');
     }
 
