@@ -18,7 +18,20 @@
         </div>
 
         @include('frontend.account.partials.navigation')
-        <form method="GET" action="{{ route('orders.index') }}" data-live-filter class="d-none"></form>
+        <form method="GET" action="{{ route('orders.index') }}" data-live-filter class="lc-card p-3 mb-3">
+            <div class="d-flex flex-wrap gap-2 align-items-end">
+                <div class="flex-grow-1">
+                    <label for="customerOrderStatus" class="form-label">{{ __('Order status') }}</label>
+                    <select id="customerOrderStatus" name="status" data-live-filter-control class="form-select">
+                        @foreach([''=>__('All orders'),'active'=>__('Active orders'),'completed'=>__('Completed'),'cancelled'=>__('Cancelled')] as $key=>$label)
+                            <option value="{{ $key }}" @selected($filter === $key)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <button class="btn lc-btn-primary">{{ __('Apply') }}</button>
+                <a class="btn lc-btn-soft" data-live-reset href="{{ route('orders.index') }}">{{ __('Reset') }}</a>
+            </div>
+        </form>
         @include('frontend.orders._results')
         <div class="small mt-2 text-center" role="status" aria-live="polite" data-live-status
              data-loading="{{ __('Updating results...') }}"

@@ -238,18 +238,28 @@ public function store(Request $request): RedirectResponse
 
     public function orders(Request $request)
     {
-        $orders = Order::query()
-            ->withCount('items')
-            ->where('user_id', auth()->id())
-            ->latest('id')
-            ->paginate(10)
-            ->withQueryString();
+        $groups = [
+            'active'=>[Order::STATUS_PENDING, Order::STATUS_PROCESSING],
+            'completed'=>[Order::STATUS_COMPLETED],
+            'cancelled'=>[Order::STATUS_CANCELLED],
+        ];
+        $filter = (string) $request->string('status');
+        $filter = array_key_exists($filter, $groups) ? $filter : '';
+        $owned = Order::query()->where('user_id', auth()->id());
+        $counts = (clone $owned)->selectRaw('status, COUNT(*) AS total')->groupBy('status')->pluck('total','status');
+        $orderCounts = [''=>(int) $counts->sum()];
+        foreach ($groups as $key=>$statuses) {
+            $orderCounts[$key] = (int) collect($statuses)->sum(fn ($status) => $counts->get($status,0));
+        }
+        $orders = $owned->withCount('items')
+            ->when($filter !== '', fn ($query) => $query->whereIn('status', $groups[$filter]))
+            ->latest('id')->paginate(10)->withQueryString();
 
         if ($request->header('X-Live-List') === '1') {
-            return response()->view('frontend.orders._results', compact('orders'));
+            return response()->view('frontend.orders._results', compact('orders','filter','orderCounts'));
         }
 
-        return view('frontend.orders.index', compact('orders'));
+        return view('frontend.orders.index', compact('orders','filter','orderCounts'));
     }
 
     public function showOrder(Order $order)
@@ -318,6 +328,7 @@ public function store(Request $request): RedirectResponse
                         'delivery_status' => $cancelledOrder->delivery_status,
                         'delivery_status_label' => $cancelledOrder->delivery_status_label,
                         'can_user_cancel' => $cancelledOrder->can_user_cancel,
+                        'payment_instructions' => $this->paymentService->checkoutInstructionsFor($cancelledOrder),
                     ],
                 ]);
             }

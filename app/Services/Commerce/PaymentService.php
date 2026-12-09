@@ -980,6 +980,16 @@ class PaymentService
 
     public function checkoutInstructionsFor(Order $order): ?string
     {
+        // Show recorded order/payment state, not an invitation to pay again.
+        if ($order->status === Order::STATUS_CANCELLED) {
+            return __('This order is cancelled. Contact support if you need clarification about any payment or refund.');
+        }
+        if (in_array($order->payment_status, [Order::PAYMENT_STATUS_PARTIALLY_REFUNDED, Order::PAYMENT_STATUS_REFUNDED], true)) {
+            return __('A refund status is recorded for this order. Contact support for any questions about settlement.');
+        }
+        if ($order->payment_status === Order::PAYMENT_STATUS_PAID) {
+            return __('Payment is recorded as paid. No further payment is requested.');
+        }
         $settings = $this->storeSettingsService->all();
 
         if ($order->payment_method === Order::PAYMENT_METHOD_BANK_TRANSFER) {
@@ -991,13 +1001,16 @@ class PaymentService
         if ($order->payment_method === Order::PAYMENT_METHOD_ONLINE) {
             return $this->onlineGatewayConfigured()
                 ? __('Your online payment is ready. Tap the payment button to continue to the secure gateway. If you return before finishing, you can safely retry from your order details.')
-                : __('Online payment is enabled, but the gateway credentials are still incomplete in the admin settings.');
+                : __('Online payment is currently unavailable. Contact support with your order number.');
         }
 
         return match ($order->payment_method) {
             Order::PAYMENT_METHOD_POS_CASH => __('Paid in cash at the store counter.'),
             Order::PAYMENT_METHOD_POS_CARD => __('Paid by card terminal at the store counter.'),
-            default => __('You can pay the courier when the shipment reaches you.'),
+            Order::PAYMENT_METHOD_COD => ($order->delivery_method === Order::DELIVERY_METHOD_PICKUP || data_get($order->shipping_snapshot, 'pickup') === true)
+                ? __('Pay at the store when collecting your order.')
+                : __('You can pay the courier when the shipment reaches you.'),
+            default => __('Contact support for payment instructions.'),
         };
     }
 

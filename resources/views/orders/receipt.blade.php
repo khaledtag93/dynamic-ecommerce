@@ -364,7 +364,7 @@
                 <span>{{ __('Phone') }}</span>
                 <strong>{{ $order->customer_phone ?: '—' }}</strong>
             </div>
-            @if($order->sales_channel === $order::SALES_CHANNEL_POS)
+            @if($order->sales_channel === $order::SALES_CHANNEL_POS || $order->delivery_method === $order::DELIVERY_METHOD_PICKUP || data_get($order->shipping_snapshot, 'pickup') === true)
                 <div class="receipt-meta">
                     <span>{{ __('Fulfillment') }}</span>
                     <strong>{{ __('Store pickup') }}</strong>

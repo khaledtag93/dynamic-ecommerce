@@ -1,4 +1,9 @@
 <div data-live-results aria-busy="false">
+<div class="d-flex flex-wrap gap-2 mb-3" aria-label="{{ __('Order status') }}">
+    @foreach([''=>__('All orders'),'active'=>__('Active orders'),'completed'=>__('Completed'),'cancelled'=>__('Cancelled')] as $key=>$label)
+        <a href="{{ route('orders.index', $key === '' ? [] : ['status'=>$key]) }}" data-live-link @if($filter === $key) aria-current="true" @endif class="btn btn-sm {{ $filter === $key ? 'lc-btn-primary' : 'lc-btn-soft' }}">{{ $label }} · {{ $orderCounts[$key] }}</a>
+    @endforeach
+</div>
 @if($orders->count())
     <div class="d-flex flex-column gap-3">
         @foreach($orders as $order)
@@ -25,9 +30,14 @@
 @else
     <div class="lc-card lc-empty-state">
         <div class="lc-empty-icon"><i class="bi bi-receipt"></i></div>
-        <h3 class="fw-bold mb-2">{{ __('No orders yet') }}</h3>
-        <p class="text-muted mb-4">{{ __('Once you place your first order, it will appear here with full status tracking.') }}</p>
-        <a href="{{ route('frontend.home') }}" class="btn lc-btn-primary">{{ __('Shop now') }}</a>
+        @if($filter !== '')
+            <h3 class="fw-bold mb-2">{{ __('No orders match this status') }}</h3>
+            <a href="{{ route('orders.index') }}" data-live-link class="btn lc-btn-primary">{{ __('All orders') }}</a>
+        @else
+            <h3 class="fw-bold mb-2">{{ __('No orders yet') }}</h3>
+            <p class="text-muted mb-4">{{ __('Once you place your first order, it will appear here with full status tracking.') }}</p>
+            <a href="{{ route('frontend.home') }}" class="btn lc-btn-primary">{{ __('Shop now') }}</a>
+        @endif
     </div>
 @endif
 @if($orders->hasPages())<div class="pt-4 d-flex justify-content-center">{{ $orders->links() }}</div>@endif

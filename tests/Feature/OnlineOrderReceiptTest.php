@@ -14,6 +14,33 @@ class OnlineOrderReceiptTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_customer_order_history_and_payment_guidance_follow_owned_order_state(): void
+    {
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $active = $this->makeOrder($owner,'EGP');
+        $active->update(['order_number'=>'QA-OWN-ACTIVE','status'=>Order::STATUS_PENDING,'payment_status'=>Order::PAYMENT_STATUS_UNPAID,'delivery_status'=>Order::DELIVERY_STATUS_PENDING,'delivery_method'=>Order::DELIVERY_METHOD_PICKUP]);
+        $completed = $this->makeOrder($owner,'EGP');
+        $completed->update(['order_number'=>'QA-OWN-PAID']);
+        $cancelled = $this->makeOrder($owner,'EGP');
+        $cancelled->update(['order_number'=>'QA-OWN-CANCELLED','status'=>Order::STATUS_CANCELLED,'payment_method'=>Order::PAYMENT_METHOD_ONLINE,'payment_status'=>Order::PAYMENT_STATUS_FAILED]);
+        $foreign = $this->makeOrder($other,'EGP');
+        $foreign->update(['order_number'=>'QA-FOREIGN-ACTIVE','status'=>Order::STATUS_PENDING]);
+        $this->actingAs($owner)->withSession(['locale'=>'en']);
+        $url = route('orders.index',['status'=>'active']);
+        $this->get($url)->assertOk()->assertSee('QA-OWN-ACTIVE')->assertDontSee('QA-FOREIGN-ACTIVE')->assertDontSee('QA-OWN-PAID')
+            ->assertViewHas('orderCounts',fn ($counts) => $counts['']===3 && $counts['active']===1 && $counts['completed']===1 && $counts['cancelled']===1);
+        $this->get($url,['X-Live-List'=>'1'])->assertOk()->assertSee('QA-OWN-ACTIVE')->assertDontSee('QA-FOREIGN-ACTIVE')->assertDontSee('QA-OWN-CANCELLED');
+        $this->get(route('orders.show',$active))->assertOk()->assertSee('Pay at the store when collecting your order.')->assertDontSee('Receipt Street');
+        $this->get(route('orders.receipt',$active))->assertOk()->assertSee('Store pickup')->assertDontSee('Receipt Street');
+        $this->get(route('orders.show',$completed))->assertOk()->assertSee('Payment is recorded as paid. No further payment is requested.')->assertDontSee('You can pay the courier when the shipment reaches you.');
+        $this->get(route('orders.success',$cancelled))->assertOk()->assertSee('This order is cancelled. Contact support if you need clarification about any payment or refund.');
+        $this->get(route('orders.show',$foreign))->assertNotFound();
+        $this->withSession(['locale'=>'ar'])->get($url)->assertOk()->assertSee('الطلبات النشطة')->assertSee('QA-OWN-ACTIVE')->assertDontSee('QA-FOREIGN-ACTIVE');
+        $this->assertDatabaseCount('orders',4);
+        $this->assertDatabaseCount('payments',0);
+    }
+
     public function test_customer_can_print_only_their_own_order_receipt_with_persisted_currency_and_values(): void
     {
         $customer = User::factory()->create();

@@ -137,6 +137,10 @@
                         <div class="text-muted small">{{ __('This purchase was completed at the store counter. No shipping address is required.') }}</div>
                         <hr>
                         <div class="d-flex justify-content-between flex-wrap gap-2"><span class="text-muted">{{ __('Fulfillment') }}</span><strong>{{ __('Store pickup') }}</strong></div>
+                    @elseif($order->delivery_method === $order::DELIVERY_METHOD_PICKUP || data_get($order->shipping_snapshot, 'pickup') === true)
+                        <h4 class="fw-bold mb-3">{{ __('Store pickup') }}</h4>
+                        <p class="text-muted small">{{ __('This order is for collection at the store. Contact support to confirm pickup arrangements.') }}</p>
+                        <div class="d-flex justify-content-between flex-wrap gap-2"><span class="text-muted">{{ __('Delivery method') }}</span><strong>{{ $order->delivery_method_label }}</strong></div>
                     @else
                         <h4 class="fw-bold mb-3">{{ __('Shipping address') }}</h4>
                         <div class="text-muted small">{{ $order->shipping_address_line_1 }}<br>@if($order->shipping_address_line_2){{ $order->shipping_address_line_2 }}<br>@endif{{ $order->shipping_city }} {{ $order->shipping_state }}<br>{{ $order->shipping_country }}</div>
@@ -150,7 +154,7 @@
 
                 <div class="lc-card p-4 mb-4">
                     <h4 class="fw-bold mb-3">{{ __('Payment instructions') }}</h4>
-                    <div class="text-muted small">{{ $paymentInstructions }}</div>
+                    <div class="text-muted small" data-order-payment-instructions>{{ $paymentInstructions }}</div>
                     @if($order->payment_method === \App\Models\Order::PAYMENT_METHOD_ONLINE && $latestPayment)
                         <hr>
                         <div class="small text-muted mb-2">{{ __('Payment status') }}</div>
@@ -274,6 +278,8 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             document.querySelectorAll('[data-order-payment-retry], [data-order-payment-retry-notice]').forEach((element) => element.remove());
+            const instructions = document.querySelector('[data-order-payment-instructions]');
+            if (instructions && typeof order.payment_instructions === 'string') instructions.textContent = order.payment_instructions;
             form.remove();
         } catch (error) {
             release();

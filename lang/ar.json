@@ -6361,5 +6361,14 @@
     "Sample sale checks completed": "اكتملت مراجعة عناصر البيع التجريبي",
     "One unit before discounts and tax. No cart, order or payment was created. Provider connectivity, legal requirements and actual checkout acceptance remain separate.": "وحدة واحدة قبل الخصومات والضريبة. لم يتم إنشاء سلة أو طلب أو دفعة. اتصال المزود والمتطلبات القانونية واعتماد إتمام الشراء الفعلي تظل منفصلة.",
     "Choose an available payment method.": "اختر طريقة دفع متاحة.",
-    "Search by catalog name or SKU. Up to 30 matching products are shown.": "ابحث باسم المنتج في الكتالوج أو رمز SKU. يتم عرض حتى 30 منتجًا مطابقًا."
+    "Search by catalog name or SKU. Up to 30 matching products are shown.": "ابحث باسم المنتج في الكتالوج أو رمز SKU. يتم عرض حتى 30 منتجًا مطابقًا.",
+    "This order is cancelled. Contact support if you need clarification about any payment or refund.": "تم إلغاء هذا الطلب. تواصل مع الدعم إذا كنت بحاجة لتوضيح بشأن أي دفعة أو استرداد.",
+    "A refund status is recorded for this order. Contact support for any questions about settlement.": "تم تسجيل حالة استرداد لهذا الطلب. تواصل مع الدعم للاستفسار عن التسوية.",
+    "Payment is recorded as paid. No further payment is requested.": "تم تسجيل الدفع كمكتمل. لا توجد مطالبة بدفع إضافي.",
+    "Online payment is currently unavailable. Contact support with your order number.": "الدفع الإلكتروني غير متاح حاليًا. تواصل مع الدعم باستخدام رقم الطلب.",
+    "Pay at the store when collecting your order.": "ادفع في المتجر عند استلام طلبك.",
+    "Contact support for payment instructions.": "تواصل مع الدعم لمعرفة تعليمات الدفع.",
+    "Active orders": "الطلبات النشطة",
+    "No orders match this status": "لا توجد طلبات بهذه الحالة",
+    "This order is for collection at the store. Contact support to confirm pickup arrangements.": "هذا الطلب للاستلام من المتجر. تواصل مع الدعم لتأكيد ترتيبات الاستلام."
 }
