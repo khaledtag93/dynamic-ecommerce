@@ -41,8 +41,8 @@
                         @foreach($users as $user)
                             <tr>
                                 <td>
-                                    <div class="fw-semibold">{{ $user->name }}</div>
-                                    <div class="text-muted small">{{ $user->email }}</div>
+                                    <div class="fw-semibold"><span translate="no">{{ $user->name }}</span></div>
+                                    <div class="text-muted small"><span translate="no">{{ $user->email }}</span></div>
                                 </td>
                                 <td>
                                     <span class="badge admin-status-badge {{ (int) $user->role_as === 1 ? 'badge-soft-info' : 'badge-soft-secondary' }}">
