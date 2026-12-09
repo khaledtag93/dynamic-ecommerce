@@ -13,14 +13,14 @@
     .pos-shift-panel > summary { cursor:pointer; padding:.75rem 1rem; font-weight:700; }
     .pos-shift-panel[open] > summary { border-bottom:1px solid var(--admin-border); }
     .pos-checkout-sticky { min-width:0; }
-    @container (min-width: 920px) { .pos-shell { grid-template-columns:minmax(0,1.45fr) minmax(320px,.85fr); } .pos-checkout-sticky { position:sticky; top:1rem; } }
-    @container (max-width: 919px) { .pos-checkout-sticky { position:static; } }
+    @container (min-width: 800px) { .pos-shell { grid-template-columns:minmax(0,1.4fr) minmax(280px,.9fr); } .pos-checkout-sticky { position:sticky; top:1rem; } }
+    @container (max-width: 799px) { .pos-checkout-sticky { position:static; } }
     @container (max-width: 1100px) { .pos-cart-line { grid-template-columns:repeat(2,minmax(0,1fr)) !important; } .pos-cart-line__item { grid-column:1/-1; } .pos-discount-form { grid-template-columns:1fr !important; } }
     @media (max-width: 575.98px) { .pos-taskbar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:.5rem; gap:.35rem; } .pos-task-total { grid-column:1/-1; margin-inline-start:0; text-align:end; } .pos-taskbar .btn { min-width:0; justify-content:center; white-space:normal; font-size:.85rem; padding:.4rem; } .pos-shift-panel > summary { padding:.6rem .75rem; } }
     .pos-checkout-sticky { align-self:start; }
     .pos-scan-field { min-height: 3.35rem; font-size: 1.05rem; }
     .pos-cart-line { display: grid; grid-template-columns: minmax(0, 1.5fr) 100px minmax(132px,1fr) 105px 44px; gap: .8rem; align-items: center; padding: 1rem 0; border-bottom: 1px solid var(--admin-border); }
-    .pos-sale-list { max-height:clamp(15rem,48dvh,34rem); overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; min-width:0; }
+    .pos-sale-list { max-height:clamp(15rem,48dvh,34rem); overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; min-width:0; overflow-anchor:none; }
     .pos-quantity-control { display:flex; align-items:center; gap:.2rem; min-width:0; }
     .pos-quantity-control input { min-width:0; padding-inline:.25rem; text-align:center; }
     .pos-qty-step { display:none; flex:0 0 auto; }
