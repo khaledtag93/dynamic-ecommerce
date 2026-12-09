@@ -99,7 +99,7 @@
                 <div class="col-md-6"><div class="admin-inline-label">{{ __('Amount') }}</div><div class="fw-semibold"><bdi dir="ltr">{{ $payment->display_currency }} {{ number_format((float) $payment->amount, 2) }}</bdi></div></div>
                 <div class="col-md-6"><div class="admin-inline-label">{{ __('Created') }}</div><div>{{ optional($payment->created_at)->format('d M Y, h:i A') ?: '—' }}</div></div>
                 <div class="col-md-6"><div class="admin-inline-label">{{ __('Paid at') }}</div><div>{{ optional($payment->paid_at)->format('d M Y, h:i A') ?: '—' }}</div></div>
-                <div class="col-md-6"><div class="admin-inline-label">{{ __('Reference') }}</div><div>{{ $payment->transaction_reference ?: '—' }}</div></div>
+                <div class="col-md-6"><div class="admin-inline-label">{{ __('Reference') }}</div><div><span translate="no">{{ $payment->transaction_reference ?: '—' }}</span></div></div>
                 @if($payment->method === \App\Models\Order::PAYMENT_METHOD_BANK_TRANSFER)
                     <div class="col-md-6"><div class="admin-inline-label">{{ __('Bank transfer reference') }}</div><div>{{ data_get($payment->meta, 'bank_transfer_reference') ?: '—' }}</div></div>
                 @endif
@@ -107,7 +107,7 @@
             @if($payment->notes)
                 <hr>
                 <div class="admin-inline-label">{{ __('Notes') }}</div>
-                <div>{{ $payment->notes }}</div>
+                <div><span translate="no">{{ $payment->notes }}</span></div>
             @endif
         </div></div>
 
@@ -115,8 +115,8 @@
             <div class="admin-card mb-4"><div class="admin-card-body">
                 <h4 class="mb-3">{{ __('Order snapshot') }}</h4>
                 <div class="row g-4">
-                    <div class="col-md-6"><div class="admin-inline-label">{{ __('Order') }}</div>@if(auth()->user()?->hasPermission('orders.view'))<a href="{{ route('admin.orders.show', $payment->order) }}" class="fw-semibold" data-payment-order-link>{{ $payment->order->order_number }}</a>@else<span class="fw-semibold">{{ $payment->order->order_number }}</span>@endif</div>
-                    <div class="col-md-6"><div class="admin-inline-label">{{ __('Customer') }}</div><div>{{ $payment->order->customer_name }}</div></div>
+                    <div class="col-md-6"><div class="admin-inline-label">{{ __('Order') }}</div>@if(auth()->user()?->hasPermission('orders.view'))<a href="{{ route('admin.orders.show', $payment->order) }}" class="fw-semibold" data-payment-order-link><span translate="no">{{ $payment->order->order_number }}</span></a>@else<span class="fw-semibold"><span translate="no">{{ $payment->order->order_number }}</span></span>@endif</div>
+                    <div class="col-md-6"><div class="admin-inline-label">{{ __('Customer') }}</div><div><span translate="no">{{ $payment->order->customer_name }}</span></div></div>
                     <div class="col-md-6"><div class="admin-inline-label">{{ __('Order status') }}</div><span class="badge admin-status-badge {{ $payment->order->status_badge_class }}">{{ $payment->order->status_label }}</span></div>
                     <div class="col-md-6"><div class="admin-inline-label">{{ __('Payment status') }}</div><span class="badge admin-status-badge {{ $payment->order->payment_status_badge_class }}">{{ $payment->order->payment_status_label }}</span></div>
                 </div>
@@ -131,7 +131,7 @@
                 <div class="col-md-6"><div class="admin-inline-label">{{ __('Payment key created at') }}</div><div>{{ data_get($payment->meta, 'paymob_payment_key_created_at') ?: '—' }}</div></div>
                 <div class="col-md-6"><div class="admin-inline-label">{{ __('HMAC valid') }}</div><div>{{ data_get($payment->meta, 'paymob_hmac_valid') === true ? __('Yes') : (data_get($payment->meta, 'paymob_hmac_valid') === false ? __('No') : '—') }}</div></div>
                 <div class="col-md-6"><div class="admin-inline-label">{{ __('Last gateway transition') }}</div><div>{{ data_get($payment->meta, 'last_gateway_transition.status') ? \Illuminate\Support\Str::headline(data_get($payment->meta, 'last_gateway_transition.status')) : '—' }}</div><div class="small text-muted">{{ data_get($payment->meta, 'last_gateway_transition.at') ?: '—' }}</div></div>
-                <div class="col-md-6"><div class="admin-inline-label">{{ __('Gateway transaction reference') }}</div><div class="text-break">{{ data_get($payment->meta, 'last_gateway_transition.transaction_id') ?: $payment->transaction_reference ?: '—' }}</div></div>
+                <div class="col-md-6"><div class="admin-inline-label">{{ __('Gateway transaction reference') }}</div><div class="text-break"><span translate="no">{{ data_get($payment->meta, 'last_gateway_transition.transaction_id') ?: $payment->transaction_reference ?: '—' }}</span></div></div>
                 @if($payment->method === \App\Models\Order::PAYMENT_METHOD_ONLINE)
                     <div class="col-md-6"><div class="admin-inline-label">{{ __('Merchant settlement') }}</div><div>{{ __('Not tracked in Flowra V1') }}</div></div>
                 @endif
