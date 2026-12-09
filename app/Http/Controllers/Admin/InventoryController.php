@@ -29,7 +29,14 @@ class InventoryController extends Controller
         $escapedSearch = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search);
         $like = '%' . $escapedSearch . '%';
 
+        $scope = $request->validate([
+            'order_id' => ['nullable', 'integer', 'min:1'],
+            'purchase_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+
         $filters = [
+            'order_id' => $scope['order_id'] ?? null,
+            'purchase_id' => $scope['purchase_id'] ?? null,
             'search' => $search,
             'type' => (string) $request->string('type'),
             'reference' => (string) $request->string('reference'),
@@ -41,11 +48,14 @@ class InventoryController extends Controller
             ->when($filters['search'], function ($query) use ($like) {
                 $query->where(function ($inner) use ($like) {
                     $inner->where('reason', 'like', $like)
-                        ->orWhereHas('product', fn ($product) => $product->where('name', 'like', $like))
+                        ->orWhereHas('product', fn ($product) => $product->where(fn ($item) => $item->where('name', 'like', $like)->orWhere('sku', 'like', $like)))
                         ->orWhereHas('variant', fn ($variant) => $variant->where('sku', 'like', $like))
-                        ->orWhereHas('order', fn ($order) => $order->where('order_number', 'like', $like));
+                        ->orWhereHas('order', fn ($order) => $order->where('order_number', 'like', $like))
+                        ->orWhereHas('purchase', fn ($purchase) => $purchase->where('reference', 'like', $like));
                 });
             })
+            ->when($filters['order_id'], fn ($query, $id) => $query->where('order_id', $id))
+            ->when($filters['purchase_id'], fn ($query, $id) => $query->where('purchase_id', $id))
             ->when($filters['type'], fn ($query, $type) => $query->where('type', $type))
             ->when($filters['reference'] === 'order', fn ($query) => $query->whereNotNull('order_id'))
             ->when($filters['reference'] === 'purchase', fn ($query) => $query->whereNotNull('purchase_id'))
