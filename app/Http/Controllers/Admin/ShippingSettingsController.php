@@ -82,7 +82,7 @@ class ShippingSettingsController extends Controller
             'country_code' => Str::upper(trim((string) $request->input('country_code'))),
         ]);
 
-        $data = $request->validate([
+        $data = $request->validateWithBag('shipping_zone_create', [
             'code' => ['required', 'string', 'max:60', Rule::unique('shipping_zones', 'code')],
             'name' => ['required', 'string', 'max:120'],
             'name_ar' => ['nullable', 'string', 'max:120'],
@@ -117,7 +117,7 @@ class ShippingSettingsController extends Controller
             'country_code' => Str::upper(trim((string) $request->input('country_code'))),
         ]);
 
-        $data = $request->validate([
+        $data = $request->validateWithBag('shipping_zone_'.$shippingZone->id, [
             'code' => ['required', 'string', 'max:60', Rule::unique('shipping_zones', 'code')->ignore($shippingZone->id)],
             'name' => ['required', 'string', 'max:120'],
             'name_ar' => ['nullable', 'string', 'max:120'],
@@ -141,7 +141,7 @@ class ShippingSettingsController extends Controller
             if ($conflict) {
                 return back()->withErrors([
                     'country_code' => __('One or more cities in this zone already belong to another zone in the target country.'),
-                ]);
+                ], 'shipping_zone_'.$shippingZone->id)->withInput();
             }
         }
 
@@ -166,7 +166,7 @@ class ShippingSettingsController extends Controller
 
     public function storeCity(Request $request, ShippingZone $shippingZone)
     {
-        $data = $request->validate([
+        $data = $request->validateWithBag('shipping_city_'.$shippingZone->id, [
             'name' => ['required', 'string', 'max:120'],
         ]);
 
@@ -174,7 +174,7 @@ class ShippingSettingsController extends Controller
         $normalized = $this->shippingService->normalizeCity($name);
 
         if ($normalized === '') {
-            return back()->withErrors(['name' => __('Enter a valid city name.')]);
+            return back()->withErrors(['name' => __('Enter a valid city name.')], 'shipping_city_'.$shippingZone->id)->withInput();
         }
 
         $duplicate = ShippingZoneCity::query()
@@ -185,7 +185,7 @@ class ShippingSettingsController extends Controller
         if ($duplicate) {
             return back()->withErrors([
                 'name' => __('This city is already assigned to a shipping zone for the selected country.'),
-            ]);
+            ], 'shipping_city_'.$shippingZone->id)->withInput();
         }
 
         $city = ShippingZoneCity::query()->create([
@@ -243,6 +243,7 @@ class ShippingSettingsController extends Controller
                 'preview_discount' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'lte:preview_subtotal'],
             ]);
             if ($validator->fails()) {
+                $previewInput = array_filter($request->only(['preview_method', 'preview_city', 'preview_country', 'preview_subtotal', 'preview_discount']), fn ($value) => is_scalar($value));
                 $previewErrors = $validator->errors()->all();
             } else {
                 $previewInput = $validator->validated();
@@ -286,8 +287,11 @@ class ShippingSettingsController extends Controller
     public function upsertRate(Request $request)
     {
         $threshold = $request->input('free_shipping_threshold');
+        $zoneId = filter_var($request->input('shipping_zone_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $methodId = filter_var($request->input('shipping_method_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $bag = $zoneId && $methodId ? 'shipping_rate_'.$zoneId.'_'.$methodId : 'default';
 
-        $data = $request->validate([
+        $data = $request->validateWithBag($bag, [
             'shipping_zone_id' => ['required', 'integer', Rule::exists('shipping_zones', 'id')],
             'shipping_method_id' => [
                 'required',
