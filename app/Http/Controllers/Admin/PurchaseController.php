@@ -38,6 +38,9 @@ class PurchaseController extends Controller
         $escapedSearch = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search);
         $like = '%' . $escapedSearch . '%';
 
+        $canManageSupplierSettlement = $request->user()->hasPermission('purchasing.settlements.manage');
+        abort_if($request->query('status') === 'settlement_due' && ! $canManageSupplierSettlement, 403);
+
         $filters = [
             'search' => $search,
             'status' => (string) $request->string('status'),
@@ -45,8 +48,11 @@ class PurchaseController extends Controller
             'per_page' => max(15, min(100, (int) $request->integer('per_page', 15))),
         ];
 
-        $purchases = Purchase::query()
-            ->with('supplier')
+        $query = Purchase::query();
+        if ($canManageSupplierSettlement) {
+            $this->purchaseSettlementService->withCurrentPayableEvidence($query);
+        }
+        $purchases = $query->with('supplier')
             ->when($filters['search'], function ($query) use ($like) {
                 $query->where(function ($inner) use ($like) {
                     $inner->where('reference', 'like', $like)
@@ -56,12 +62,16 @@ class PurchaseController extends Controller
                 });
             })
             ->when($filters['status'], function ($query, $status) {
-                $status === 'awaiting'
-                    ? $query->whereIn('status', [Purchase::STATUS_ORDERED, Purchase::STATUS_PARTIALLY_RECEIVED])
-                    : $query->where('status', $status);
+                if ($status === 'settlement_due') {
+                    $this->purchaseSettlementService->onlyOutstanding($query);
+                } elseif ($status === 'awaiting') {
+                    $query->whereIn('purchases.status', [Purchase::STATUS_ORDERED, Purchase::STATUS_PARTIALLY_RECEIVED]);
+                } else {
+                    $query->where('purchases.status', $status);
+                }
             })
             ->when($filters['supplier_id'], fn ($query, $supplierId) => $query->where('supplier_id', $supplierId))
-            ->latest('id')
+            ->latest('purchases.id')
             ->paginate($filters['per_page'])
             ->withQueryString();
 
@@ -69,8 +79,13 @@ class PurchaseController extends Controller
             'awaiting' => Purchase::whereIn('status', [Purchase::STATUS_ORDERED, Purchase::STATUS_PARTIALLY_RECEIVED])->count(),
         ];
 
+        if ($canManageSupplierSettlement) {
+            $dueQuery = $this->purchaseSettlementService->withCurrentPayableEvidence(Purchase::query());
+            $queueStats['settlement_due'] = $this->purchaseSettlementService->onlyOutstanding($dueQuery)->count();
+        }
+
         if ($request->header('X-Live-List') === '1') {
-            return response()->view('admin.purchases._results', compact('purchases', 'filters', 'queueStats'));
+            return response()->view('admin.purchases._results', compact('purchases', 'filters', 'queueStats', 'canManageSupplierSettlement'));
         }
 
         $procurementValueByCurrency = Purchase::query()
@@ -90,7 +105,7 @@ class PurchaseController extends Controller
 
         $suppliers = Supplier::orderBy('name')->get(['id', 'name', 'company']);
 
-        return view('admin.purchases.index', compact('purchases', 'filters', 'stats', 'queueStats', 'suppliers'));
+        return view('admin.purchases.index', compact('purchases', 'filters', 'stats', 'queueStats', 'suppliers', 'canManageSupplierSettlement'));
     }
 
     public function create()

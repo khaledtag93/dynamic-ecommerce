@@ -27,6 +27,35 @@ class PurchaseSettlementService
             'status' => $this->statusFor($payableCents, $paidCents),
         ];
     }
+    /**
+     * Aggregate current operational receipt and settlement evidence for a
+     * permission-gated work queue. Never use this projection to authorize
+     * payments: record() independently validates the locked ledger.
+     */
+    public function withCurrentPayableEvidence(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        $received = PurchaseReceiptItem::query()
+            ->join('purchase_receipts', 'purchase_receipts.id', '=', 'purchase_receipt_items.purchase_receipt_id')
+            ->whereNull('purchase_receipts.reversed_at')
+            ->selectRaw('purchase_receipts.purchase_id AS evidence_purchase_id, SUM(purchase_receipt_items.quantity * purchase_receipt_items.unit_cost) AS received_value')
+            ->groupBy('purchase_receipts.purchase_id');
+        $paid = PurchaseSettlement::query()
+            ->where('status', PurchaseSettlement::STATUS_ACTIVE)
+            ->selectRaw('purchase_id AS evidence_purchase_id, SUM(amount) AS paid_value')
+            ->groupBy('purchase_id');
+
+        return $query->leftJoinSub($received, 'receipt_evidence', 'receipt_evidence.evidence_purchase_id', '=', 'purchases.id')
+            ->leftJoinSub($paid, 'payment_evidence', 'payment_evidence.evidence_purchase_id', '=', 'purchases.id')
+            ->select('purchases.*')
+            ->selectRaw('COALESCE(receipt_evidence.received_value, 0) AS operational_received_value, COALESCE(payment_evidence.paid_value, 0) AS operational_paid_value')
+            ->selectRaw('CASE WHEN COALESCE(receipt_evidence.received_value, 0) > COALESCE(payment_evidence.paid_value, 0) THEN COALESCE(receipt_evidence.received_value, 0) - COALESCE(payment_evidence.paid_value, 0) ELSE 0 END AS operational_balance_due');
+    }
+
+    public function onlyOutstanding(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->whereRaw('COALESCE(receipt_evidence.received_value, 0) > COALESCE(payment_evidence.paid_value, 0)');
+    }
+
     public function record(
         Purchase $purchase,
         mixed $amount,

@@ -35,7 +35,7 @@ class ShippingEngineTest extends TestCase
     public function test_merchant_shipping_preview_uses_current_quote_without_mutating_commerce(): void
     {
         [, $method, $rate] = $this->configureRate(city: 'Cairo', amount: 60, threshold: 600, basis: ShippingRate::BASIS_AFTER_DISCOUNTS);
-        $before = $rate->getAttributes();
+        $before = $rate->fresh()->getAttributes();
         $input = ['quote_preview'=>'1','preview_method'=>$method->code,'preview_city'=>'Cairo','preview_country'=>'EG','preview_subtotal'=>'650.00','preview_discount'=>'100.00'];
         $url = route('admin.settings.shipping.rates', $input);
         $this->actingAs($this->createSuperAdmin())->withSession(['locale'=>'en'])

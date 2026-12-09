@@ -6,6 +6,9 @@
                 <h4 class="mb-1">{{ __('Procurement workspace') }}</h4>
                 <p class="text-muted small mb-0">{{ __('Find purchase orders quickly and focus on stock that still needs to be received.') }}</p>
             </div>
+            @if($canManageSupplierSettlement)
+                <a href="{{ route('admin.purchases.index', ['status'=>'settlement_due']) }}" data-live-link class="btn {{ $filters['status']==='settlement_due' ? 'btn-primary' : 'btn-light border' }} btn-sm" data-settlement-due-queue>{{ __('Supplier payments due') }} · {{ $queueStats['settlement_due'] }}</a>
+            @endif
             @if($queueStats['awaiting'] > 0)
                 <a href="{{ route('admin.purchases.index', ['status' => 'awaiting']) }}" data-live-link class="btn {{ $filters['status'] === 'awaiting' ? 'btn-primary' : 'btn-light border' }} btn-sm">{{ __('Awaiting receipt') }} · {{ $queueStats['awaiting'] }}</a>
             @endif
@@ -30,7 +33,8 @@
             </div>
         </div>
 
-        <div class="table-responsive">
+        @if($canManageSupplierSettlement)<p class="small text-muted">{{ __('Operational payable tracks received item cost only. Supplier invoices, shipping and tax matching, and general-ledger posting remain outside this boundary.') }}</p>@endif
+        <div class="table-responsive" role="region" aria-label="{{ __('Purchase list') }}" tabindex="0">
             <table class="table admin-table align-middle mb-0">
                 <thead>
                     <tr>
@@ -39,6 +43,7 @@
                         <th>{{ __('Status') }}</th>
                         <th>{{ __('Date') }}</th>
                         <th>{{ __('Total') }}</th>
+                        @if($canManageSupplierSettlement)<th>{{ __('Received value') }}</th><th>{{ __('Supplier paid') }}</th><th>{{ __('Balance due') }}</th>@endif
                         <th class="text-end">{{ __('Actions') }}</th>
                     </tr>
                 </thead>
@@ -53,6 +58,11 @@
                             <td><span class="badge admin-status-badge badge-soft-info">{{ \App\Models\Purchase::statusOptions()[$purchase->status] ?? ucfirst($purchase->status) }}</span></td>
                             <td>{{ optional($purchase->purchase_date)->format('d M Y') }}</td>
                             <td class="fw-bold">{{ $purchase->currency ?: 'EGP' }} {{ number_format($purchase->grand_total, 2) }}</td>
+                            @if($canManageSupplierSettlement)
+                                <td dir="ltr">{{ $purchase->currency }} {{ \Brick\Math\BigDecimal::of((string)$purchase->operational_received_value)->toScale(2) }}</td>
+                                <td dir="ltr">{{ $purchase->currency }} {{ \Brick\Math\BigDecimal::of((string)$purchase->operational_paid_value)->toScale(2) }}</td>
+                                <td dir="ltr" data-purchase-balance-due>{{ $purchase->currency }} {{ \Brick\Math\BigDecimal::of((string)$purchase->operational_balance_due)->toScale(2) }}</td>
+                            @endif
                             <td class="text-end">
                                 <div class="d-inline-flex gap-2 flex-wrap justify-content-end">
                                     <a href="{{ route('admin.purchases.show', $purchase) }}" class="btn-table-icon btn-edit" title="{{ __('View purchase') }}"><i class="mdi mdi-eye-outline"></i></a>
@@ -69,7 +79,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="6" class="py-5 text-center">
+                            <td colspan="{{ $canManageSupplierSettlement ? 9 : 6 }}" class="py-5 text-center">
                                 <div class="admin-empty-state py-4">
                                     <div class="admin-empty-icon"><i class="mdi mdi-cart-off"></i></div>
                                     <h5 class="mb-2">{{ __('No purchases found') }}</h5>

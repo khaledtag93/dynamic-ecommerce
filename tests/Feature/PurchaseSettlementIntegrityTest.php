@@ -32,6 +32,44 @@ class PurchaseSettlementIntegrityTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_supplier_payment_work_queue_matches_current_ledger_and_excludes_voided_payments(): void
+    {
+        $admin = $this->createSuperAdmin();
+        $product = $this->product();
+        $due = $this->purchase();
+        $settled = $this->purchase();
+        $draft = $this->purchase();
+        $line = $this->item($due, $product, 5, 10);
+        $this->item($settled, $product, 1, 10);
+        $receiving = app(PurchaseService::class);
+        $receiving->receivePartial($due, [$line->id => 2], (string) Str::uuid());
+        $receiving->receive($settled);
+        $service = app(PurchaseSettlementService::class);
+        $service->record($due, '7.50', 'cash', null, (string) Str::uuid());
+        $service->record($due, '2.50', 'cash', null, (string) Str::uuid());
+        $voided = $due->settlements()->latest('id')->firstOrFail();
+        $service->void($due, $voided, 'Synthetic correction');
+        $service->record($settled, '10.00', 'cash', null, (string) Str::uuid());
+
+        $url = route('admin.purchases.index', ['status'=>'settlement_due']);
+        $response = $this->actingAs($admin)->withSession(['locale'=>'en'])->get($url)->assertOk()
+            ->assertSee($due->reference)->assertDontSee($settled->reference)->assertDontSee($draft->reference)
+            ->assertSee('EGP 12.50')->assertSee('Supplier payments due');
+        $rows = $response->viewData('purchases');
+        $this->assertSame(1, $rows->total());
+        $this->assertSame($service->summary($due)['balance'], (string) \Brick\Math\BigDecimal::of((string)$rows->first()->operational_balance_due)->toScale(2));
+        $this->get($url, ['X-Live-List'=>'1'])->assertOk()->assertSee($due->reference)->assertDontSee($settled->reference)
+            ->assertSee('data-purchase-balance-due', false);
+        $this->assertDatabaseCount('purchase_settlements', 3);
+
+        $role = Role::create(['name'=>'QA inventory only','slug'=>'qa-inventory-only','is_system'=>false]);
+        $role->permissions()->sync(\App\Models\Permission::where('slug','inventory.manage')->pluck('id'));
+        $reader = User::factory()->create(['role_as'=>1]);
+        $reader->roles()->attach($role->id);
+        $this->actingAs($reader)->get($url)->assertForbidden();
+        $this->get(route('admin.purchases.index'))->assertOk()->assertDontSee('data-purchase-balance-due', false);
+    }
+
     public function test_received_value_drives_payable_and_payments_are_idempotent_and_bounded(): void
     {
         $product = $this->product();
