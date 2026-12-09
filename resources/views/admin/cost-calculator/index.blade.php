@@ -89,7 +89,9 @@
     #cost-results .cost-summary-card { display:flex; flex-direction:column; align-items:flex-start; justify-content:space-between; min-height:88px; padding:.75rem; }
     #cost-results .cost-summary-card > .text-muted.small { margin-top:0!important; padding-top:0; border-top:0; }
     @container (max-width: 880px) {
-        #materialsTable, #extrasTable, #materialsTable tbody, #extrasTable tbody { display:block; width:100%; }
+        /* These are field groups, not intrinsically wide data tables at this panel width. */
+        #materialsTable, #extrasTable, #materialsTable tbody, #extrasTable tbody { display:block; width:100%; min-width:0; max-width:100%; }
+        #materialsTable tbody tr, #extrasTable tbody tr { min-width:0; max-width:100%; box-sizing:border-box; }
         #materialsTable thead, #extrasTable thead { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
         #materialsTable tbody tr, #extrasTable tbody tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem; padding:.75rem; margin-bottom:.65rem; border:1px solid var(--admin-border); border-radius:.75rem; }
         #materialsTable tbody td, #extrasTable tbody td { display:block; width:auto; padding:0; border:0; white-space:normal; }
