@@ -2310,6 +2310,13 @@ select option {
             margin-bottom: .8rem;
         }
         .admin-summary-list .summary-row:last-child { margin-bottom: 0; }
+        /* Keep pagination controls atomic in narrow/zoomed list layouts (including Livewire). */
+        nav[role="navigation"] > .d-sm-flex { flex-wrap: wrap; gap: .5rem; min-width: 0; }
+        .pagination { flex-wrap: wrap; gap: .25rem; max-width: 100%; }
+        .pagination .page-item { flex: 0 0 auto; min-width: max-content; }
+        .pagination .page-link { white-space: nowrap; word-break: normal; overflow-wrap: normal; }
+        .flowra-pagination-summary { min-width: 0; overflow-wrap: normal; word-break: normal; }
+        .flowra-pagination-summary bdi { white-space: nowrap; }
         .page-link {
             border-radius: .85rem !important;
             border-color: rgba(242,218,200,.95);
