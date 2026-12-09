@@ -6433,5 +6433,18 @@
     "Low stock alert": "تنبيه انخفاض المخزون",
     "Purchase in": "استلام مشتريات",
     "Order out": "صرف للطلب",
-    "Working...": "جارٍ التنفيذ..."
+    "Working...": "جارٍ التنفيذ...",
+    "The product selection changed. Please review and confirm the deletion again.": "تغيّر المنتج المحدد. يرجى المراجعة وتأكيد الحذف مرة أخرى.",
+    "The selected products changed. Please review and confirm the deletion again.": "تغيّرت المنتجات المحددة. يرجى المراجعة وتأكيد الحذف مرة أخرى.",
+    "Pagination navigation": "التنقل بين الصفحات",
+    "Previous page": "الصفحة السابقة",
+    "Next page": "الصفحة التالية",
+    "POS edits are pending. Please wait for the confirmed totals.": "توجد تعديلات قيد التنفيذ. انتظر تحديث الإجماليات المؤكدة.",
+    "The cart state could not be confirmed. Reload before continuing. Do not repeat the last action until you review the cart.": "تعذر تأكيد حالة السلة. أعد تحميل الصفحة قبل المتابعة، ولا تكرر الإجراء الأخير قبل مراجعة السلة.",
+    "Reload cart": "إعادة تحميل السلة",
+    "Some pending edits were not sent. Review the cart and repeat only the missing actions.": "لم تُرسل بعض التعديلات المعلقة. راجع السلة وكرر الإجراءات الناقصة فقط.",
+    "Enter a barcode.": "أدخل الباركود.",
+    "Enter a valid whole quantity.": "أدخل كمية صحيحة.",
+    "Updating sale…": "جارٍ تحديث البيع…",
+    "Sale updated.": "تم تحديث البيع."
 }
