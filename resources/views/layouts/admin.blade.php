@@ -16,6 +16,7 @@
         // The white-label Admin sidebar can be light or dark. Compute accessible
         // foreground/contrast surfaces from its configured background color.
         $sidebarHex = ltrim((string) ($storeSettings['admin_sidebar_color'] ?? '#0b1220'), '#');
+        if (preg_match('/^[0-9a-fA-F]{3}$/', $sidebarHex)) { $sidebarHex = preg_replace('/(.)/', '$1$1', $sidebarHex); }
         $sidebarHex = preg_match('/^[0-9a-fA-F]{6}$/', $sidebarHex) ? $sidebarHex : '0b1220';
         $sidebarChannels = [
             hexdec(substr($sidebarHex, 0, 2)) / 255,
@@ -30,6 +31,7 @@
         $sidebarIsLight = $sidebarLuminance > 0.18;
         // Keep the configured brand color while selecting readable primary-action ink.
         $primaryHex = ltrim((string) ($storeSettings['brand_primary_color'] ?? '#2563eb'), '#');
+        if (preg_match('/^[0-9a-fA-F]{3}$/', $primaryHex)) { $primaryHex = preg_replace('/(.)/', '$1$1', $primaryHex); }
         $primaryHex = preg_match('/^[0-9a-fA-F]{6}$/', $primaryHex) ? $primaryHex : '2563eb';
         $primaryLinear = array_map(function ($offset) use ($primaryHex) {
             $v = hexdec(substr($primaryHex, $offset, 2)) / 255;
