@@ -3241,6 +3241,7 @@
     "Product views": "مشاهدات المنتج",
     "Product, customer, email, or review text": "المنتج أو العميل أو البريد الإلكتروني أو نص التقييم",
     "Product, SKU, order number, or reason": "المنتج أو SKU أو رقم الطلب أو السبب",
+    "Product, SKU, order number, purchase reference, or reason": "المنتج أو رمز SKU أو رقم الطلب أو مرجع الشراء أو السبب",
     "Production workspace": "مساحة عمل إنتاجية",
     "Production-safe toggles": "مفاتيح آمنة للإنتاج",
     "products": "منتجات",
