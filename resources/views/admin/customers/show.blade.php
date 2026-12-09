@@ -50,8 +50,8 @@
                 <div class="admin-card-body">
                     <div class="d-flex justify-content-between align-items-start gap-2 mb-3"><div><div class="admin-inline-label">{{ __('Account summary') }}</div><div class="text-muted small">{{ __('Identity, access, and customer relationship context.') }}</div></div><span class="badge admin-status-badge {{ $summary['realized_orders_count'] > 0 ? 'badge-soft-success' : 'badge-soft-secondary' }}">{{ $summary['realized_orders_count'] > 0 ? __('Buyer') : __('Registered') }}</span></div>
                     <div class="mb-3">
-                        <div class="fw-bold">{{ $user->name }}</div>
-                        <div class="text-muted">{{ $user->email }}</div>
+                        <div class="fw-bold"><span translate="no">{{ $user->name }}</span></div>
+                        <div class="text-muted"><span translate="no">{{ $user->email }}</span></div>
                         <div class="text-muted small mt-1">{{ __('Joined') }} {{ $user->created_at?->format('d M Y, h:i A') }}</div>
                     </div>
                     <div class="row g-2 mb-4">
@@ -119,7 +119,7 @@
                                     @foreach($user->orders as $order)
                                         <tr>
                                             <td>
-                                                <div class="fw-bold">{{ $order->order_number }}</div>
+                                                <div class="fw-bold"><span translate="no">{{ $order->order_number }}</span></div>
                                                 @if(in_array($order->sales_channel, [\App\Models\Order::SALES_CHANNEL_POS, \App\Models\Order::SALES_CHANNEL_STOREFRONT], true))
                                                     <div class="small text-muted" data-customer-sales-channel="{{ $order->sales_channel }}">{{ $order->sales_channel === \App\Models\Order::SALES_CHANNEL_POS ? __('Point of Sale') : __('Storefront') }}</div>
                                                 @endif
