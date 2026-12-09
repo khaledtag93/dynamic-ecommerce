@@ -106,6 +106,8 @@ class OperationalConfigurationDraftIntegrityTest extends TestCase
             $this->assertSame($total, DB::table($table)->count());
         }
         $unauthorized = User::factory()->create(['role_as'=>1]);
+        $unauthorized->roles()->attach(\App\Models\Role::where('slug', 'cashier')->firstOrFail());
+        $this->assertFalse($unauthorized->hasPermission('imports.manage'));
         $this->actingAs($unauthorized)->get($url)->assertForbidden();
         $this->post(route('admin.imports.store'), ['type'=>'products'])->assertForbidden();
         $this->assertSame($count+1, ImportJob::count());

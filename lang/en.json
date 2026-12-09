@@ -5658,5 +5658,7 @@
     "Sellable stock": "Sellable stock",
     "Incoming quantities are not available for sale. Review existing purchase orders before choosing a new quantity and cost.": "Incoming quantities are not available for sale. Review existing purchase orders before choosing a new quantity and cost.",
     "Optional JSON object mapping target fields to source column names. No file is uploaded or processed.": "Optional JSON object mapping target fields to source column names. No file is uploaded or processed.",
-    "The leave request changed. Refresh and review it again.": "The leave request changed. Refresh and review it again."
+    "The leave request changed. Refresh and review it again.": "The leave request changed. Refresh and review it again.",
+    "Changes were not saved.": "Changes were not saved.",
+    "Saved theme currently used by the admin and storefront. Preview changes are not published until saved.": "Saved theme currently used by the admin and storefront. Preview changes are not published until saved."
 }
